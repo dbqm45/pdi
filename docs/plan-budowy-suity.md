@@ -637,7 +637,6 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Refinement R2–R6 nie ruszone; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11) **[decyzja]**.
 - MCP `check_task` (prekontrola zlecenia dla tf); tabele z Confluence z nagłówkami; reguła „próg na granicy”.
 - Logowanie suity: połączenie kont z Admin Console, więcej organizacji na jednej instalacji.
-- Mylące ostrzeżenie `No CI_READ_TOKEN` w trybie kont (odczyty i tak wymagają logowania) — zadanie zaproponowane.
 
 **DI Release (ShipScope)**
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
@@ -656,9 +655,10 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 **DI Identity (di-identity)**
 - AC2: połączenia między aplikacjami w Admin Console **[decyzja]** (rekomendacja: tak); zaproszenia e-mailem (brak
   SMTP) **[serwer]**.
-- Strona logowania nadal ma formularz nazwy i hasła (osoby nie mają haseł): ukryć albo „najpierw e-mail”.
-- README: sekcja „Niesprawdzone” wymienia jako otwarte powiązanie dostawcy z organizacją, które jest już zrobione
-  (AC1b.2, SAML) — poprawić.
+- Przekierowanie po domenie e-mail do dostawcy organizacji (AC1b.2) nie działa na Keycloak 26.4, także na jego
+  domyślnym przepływie i z domeną zweryfikowaną (znalezione 2026-11-30 testem na prawdziwym Keycloak; dziś taka
+  osoba idzie do Google, jej dostawca działa przyciskiem albo `kc_idp_hint`) — do zbadania. Strona logowania bez
+  formularza hasła: `dbqm45/di-identity#18`.
 
 **DI Channels (di-channels)**
 - Wersjonowanie: wciąż 0.0.0, brak workflow wydań (obraz ma tylko `latest`/`sha-…`) **[decyzja]**.
@@ -676,11 +676,10 @@ status MVP (M7–M11, S1–S5) niezapisany.
 
 ### 8.3 Niespójności w dokumentach (do poprawy przy okazji)
 
-- tf `docs/todo.md:1663` ma otwarte „zatwierdzenie związane z dowodem”, zrobione po stronie pdi (`TODO.md:122`).
-- ci_for_sdlc `docs/REFINEMENT-PLAN.md:78` podaje blokadę na di-channels, której już nie ma; nagłówki `TODO.md` i
-  `ROADMAP.md` mówią „stan 28.10.2026”.
-- Release Control `implementation-status.md` (2026-10-26) w FR-003 pisze „do FR-001”, a FR-001 jest zrobione.
-- ShipScope `FEATURES.pl.md` pisze, że ślad audytowy nie istnieje (jest: `audit_events`); znaczniki konfliktu w
-  `design-docs/TODO.md` — poprawka: dbqm45/evdt-service-shipscope#144.
+Poprawione 2026-11-30: tf „zatwierdzenie związane z dowodem” (`dbqm45/tf#477`); ci_for_sdlc blokada R1c na
+di-channels i data listy `TODO.md` (`dbqm45/ci_for_sdlc#158`; data w `ROADMAP.md` dotyczy jednej pozycji i zostaje);
+Release Control FR-003 (`dbqm45/evdt-shipscope-flags#9`); ShipScope ślad audytowy w `FEATURES` (`#145`) i znaczniki
+konfliktu w `design-docs/TODO.md` (`#144`). Ostrzeżenie `No CI_READ_TOKEN` w trybie kont było już poprawione
+(ci_for_sdlc #156).
 - Tabela §1 tego planu jest stanem z 2026-11-22; bieżący stan to §4 i ta sekcja.
 
