@@ -57,7 +57,7 @@ jobs:
           docker run -d --name mcp --network host -e PDI_SUITE_ISSUER=https://id.smoke.invalid/realms/suite \
             -e PDI_SUITE_ORGANIZATION=smoke -e PDI_MCP_PUBLIC_URL=https://mcp.smoke.invalid -e PDI_MCP_LISTEN=127.0.0.1 \
             pdi:candidate pdi-mcp --http
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             receiver=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ || true)
             resource=$(curl -s -H 'Host: mcp.smoke.invalid' http://127.0.0.1:8790/.well-known/oauth-protected-resource/mcp || true)
             if [ "$receiver" = 405 ] && echo "$resource" | grep -q '"resource":"https://mcp.smoke.invalid/mcp"'; then exit 0; fi
