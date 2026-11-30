@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 import anyio.to_thread
 from mcp.server.auth.provider import AccessToken, TokenVerifier
+from mcp.server.transport_security import TransportSecuritySettings
 
 from pdi.suite_login import (
     CLOCK_SKEW_SECONDS,
@@ -32,6 +33,7 @@ from pdi.suite_login import (
 )
 
 DEFAULT_PORT = 8790
+LOOPBACK = "127.0.0.1"
 AUDIENCE = "di-decision"
 CLIENT_ID = "di-decision-mcp"
 # Jedyny zakres, o który prosi klient MCP (metadane zasobu): bez tego wziąłby całą listę wystawcy, z `email` (DI3) i
@@ -50,12 +52,30 @@ class McpAuthConfig:
     resource_url: str
     audience: str = AUDIENCE
     client_id: str = CLIENT_ID
+    listen: str = LOOPBACK
+    port: int = DEFAULT_PORT
+
+    def transport_security(self) -> TransportSecuritySettings | None:
+        """Ochrona przed DNS rebinding za proxy: tylko publiczny host i jego origin.
+
+        None lokalnie: SDK sam ją włącza dla 127.0.0.1 (Host i Origin tylko localhost)."""
+        parts = urllib.parse.urlsplit(self.resource_url)
+        if parts.scheme != "https":
+            return None
+        return TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[parts.netloc],
+            allowed_origins=[f"{parts.scheme}://{parts.netloc}"],
+        )
 
 
 def config_from_env(env: Mapping[str, str]) -> McpAuthConfig | None:
-    """Ustawienia z `PDI_SUITE_ISSUER`, `PDI_SUITE_ORGANIZATION` i `PDI_MCP_PORT`; None bez wystawcy.
+    """Ustawienia z `PDI_SUITE_ISSUER`, `PDI_SUITE_ORGANIZATION`, `PDI_MCP_PORT`, `PDI_MCP_PUBLIC_URL` i
+    `PDI_MCP_LISTEN`; None bez wystawcy. Wystawca https, http tylko na localhost.
 
-    Serwer słucha tylko na 127.0.0.1 (lokalnie, przed hostingiem). Wystawca https, http tylko na localhost."""
+    Lokalnie serwer słucha na 127.0.0.1, a zasobem jest `http://127.0.0.1:<port>/mcp`. Za proxy TLS (kontener na
+    serwerze) `PDI_MCP_PUBLIC_URL` to publiczny adres https bez ścieżki: zasobem jest `<adres>/mcp`, a Host i Origin
+    żądań muszą być tym adresem. Nasłuch poza 127.0.0.1 (`PDI_MCP_LISTEN`, np. 0.0.0.0) tylko z publicznym adresem."""
     issuer = (env.get("PDI_SUITE_ISSUER") or "").strip()
     if not issuer:
         return None
@@ -67,7 +87,29 @@ def config_from_env(env: Mapping[str, str]) -> McpAuthConfig | None:
     if parts.scheme != "https" and not (parts.scheme == "http" and local):
         raise ValueError("PDI_SUITE_ISSUER musi być https (http tylko na localhost).")
     port = int((env.get("PDI_MCP_PORT") or "").strip() or DEFAULT_PORT)
-    return McpAuthConfig(issuer=issuer, organization=organization, resource_url=f"http://127.0.0.1:{port}/mcp")
+    listen = (env.get("PDI_MCP_LISTEN") or "").strip() or LOOPBACK
+    public = (env.get("PDI_MCP_PUBLIC_URL") or "").strip()
+    if not public:
+        if listen != LOOPBACK:
+            raise ValueError(
+                "Nasłuch poza 127.0.0.1 (PDI_MCP_LISTEN) wymaga PDI_MCP_PUBLIC_URL: adresu https za proxy."
+            )
+        resource_url = f"http://{LOOPBACK}:{port}/mcp"
+    else:
+        site = urllib.parse.urlsplit(public)
+        if site.scheme != "https":
+            raise ValueError("PDI_MCP_PUBLIC_URL musi być https.")
+        if (
+            not site.hostname
+            or site.username
+            or site.password
+            or site.path not in ("", "/")
+            or site.query
+            or site.fragment
+        ):
+            raise ValueError("PDI_MCP_PUBLIC_URL to sam adres https bez ścieżki, np. https://mcp.example.com.")
+        resource_url = f"https://{site.netloc}/mcp"
+    return McpAuthConfig(issuer=issuer, organization=organization, resource_url=resource_url, listen=listen, port=port)
 
 
 @dataclass(frozen=True)

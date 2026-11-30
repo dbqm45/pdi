@@ -195,6 +195,42 @@ def test_mh07_config_from_env() -> None:
         mcp_auth.config_from_env({**env, "PDI_SUITE_ISSUER": "http://id.example.com/realms/suite"})
     with pytest.raises(ValueError, match="PDI_SUITE_ORGANIZATION"):
         mcp_auth.config_from_env({"PDI_SUITE_ISSUER": ISSUER})
+    # Lokalnie: nasłuch i ochrona przed DNS rebinding jak dotąd (SDK dla 127.0.0.1).
+    assert got is not None and (got.listen, got.port) == ("127.0.0.1", 8790)
+    assert got.transport_security() is None
+
+
+def test_mh07b_public_url_behind_a_proxy() -> None:
+    env = {
+        "PDI_SUITE_ISSUER": "https://id.example.com/realms/suite",
+        "PDI_SUITE_ORGANIZATION": ORG,
+        "PDI_MCP_PUBLIC_URL": "https://mcp.example.com/",
+        "PDI_MCP_LISTEN": "0.0.0.0",  # noqa: S104 - w kontenerze, za proxy TLS
+    }
+    got = mcp_auth.config_from_env(env)
+    assert got is not None
+    assert got.resource_url == "https://mcp.example.com/mcp"  # metadane zasobu: adres, który widzi klient
+    assert (got.listen, got.port) == ("0.0.0.0", 8790)  # noqa: S104
+    security = got.transport_security()
+    assert security is not None and security.enable_dns_rebinding_protection
+    assert security.allowed_hosts == ["mcp.example.com"]
+    assert security.allowed_origins == ["https://mcp.example.com"]
+    assert mcp_auth.config_from_env({**env, "PDI_MCP_PORT": "9001"}).port == 9001  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"PDI_MCP_PUBLIC_URL": "http://mcp.example.com"}, "https"),
+        ({"PDI_MCP_PUBLIC_URL": "https://mcp.example.com/pdi"}, "bez ścieżki"),
+        ({"PDI_MCP_PUBLIC_URL": "https://user@mcp.example.com"}, "bez ścieżki"),
+        ({"PDI_MCP_LISTEN": "0.0.0.0"}, "PDI_MCP_PUBLIC_URL"),  # noqa: S104
+    ],
+)
+def test_mh07c_public_settings_are_checked(extra: dict[str, str], message: str) -> None:
+    env = {"PDI_SUITE_ISSUER": ISSUER, "PDI_SUITE_ORGANIZATION": ORG, **extra}
+    with pytest.raises(ValueError, match=message):
+        mcp_auth.config_from_env(env)
 
 
 # --- przez HTTP, jak klient MCP ---
@@ -232,6 +268,53 @@ async def session_call(url: str, bearer: str, fn: Any) -> Any:
     ):
         await session.initialize()
         return await fn(session)
+
+
+def test_mh07d_behind_a_proxy_only_the_public_host_gets_through(registry: Registry) -> None:
+    port = _free_port()
+    public = mcp_auth.McpAuthConfig(issuer=ISSUER, organization=ORG, resource_url="https://mcp.example.com/mcp")
+    server = build_server(lambda: registry, auth=public, http=FakeIssuer())
+    app = server.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        host="0.0.0.0",  # noqa: S104
+        transport_security=public.transport_security(),
+    )
+    uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=uv.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if uv.started:
+            break
+        time.sleep(0.05)
+
+    def status(headers: dict[str, str]) -> int:
+        request = urllib.request.Request(  # noqa: S310
+            f"http://127.0.0.1:{port}/mcp",
+            data=b"{}",
+            method="POST",
+            headers={"content-type": "application/json", "authorization": f"Bearer {token()}", **headers},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=5) as r:  # noqa: S310
+                return int(r.status)
+        except urllib.error.HTTPError as e:
+            return int(e.code)
+
+    try:
+        assert status({"host": "127.0.0.1"}) == 421  # DNS rebinding: tylko publiczny host
+        assert status({"host": "mcp.example.com", "origin": "https://evil.example"}) == 403
+        assert status({"host": "mcp.example.com"}) not in (403, 421)  # dalej już jak każde żądanie MCP
+        with urllib.request.urlopen(  # noqa: S310
+            urllib.request.Request(  # noqa: S310
+                f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/mcp", headers={"host": "mcp.example.com"}
+            ),
+            timeout=5,
+        ) as r:
+            assert json.load(r)["resource"] == "https://mcp.example.com/mcp"
+    finally:
+        uv.should_exit = True
+        thread.join(timeout=5)
 
 
 def test_mh08_without_a_token_401_points_to_the_resource_metadata(served: str) -> None:

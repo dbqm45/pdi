@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+# Sekrety dla compose.yaml (deploy/compose.env.example) — nigdy do repozytorium
+.env
+.env.*

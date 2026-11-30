@@ -1,0 +1,16 @@
+# Obraz bierze tylko pyproject.toml, uv.lock, README.md, contract/ i src/ (Dockerfile); sekrety i reszta zostają poza.
+**/.env
+**/.env.*
+**/__pycache__
+.venv
+.git
+.github
+tests
+docs
+design
+eval
+examples
+integrations
+model
+outreach
+tools

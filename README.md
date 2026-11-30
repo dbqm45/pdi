@@ -517,6 +517,35 @@ tylko komenda `uv run --directory <pdi> sdlc mcp pdi|shipscope`, która przy sta
 żadnej wartości tam nie ma. Klucz `TOKEN_ENCRYPTION_KEY` ShipScope zostaje w jego `server/.env`, gdzie zapisuje go
 `npm run dev`.
 
+## Kontener (odbiornik i zdalny MCP na serwerze)
+
+Na maszynie z Dockerem, za proxy TLS (Caddy suity albo inne): `Dockerfile` buduje jeden obraz, a `compose.yaml`
+uruchamia z niego `pdi-receiver` (zdarzenia od ShipScope, tf, DI Definition) i `pdi-mcp --http` (zdalny MCP z
+tokenami suity) na wspólnym woluminie rejestru `/data/registry`. Porty tylko na `127.0.0.1` maszyny (8787, 8790).
+
+```bash
+cp deploy/compose.env.example .env      # sekrety nadawców, adresy, wystawca suity; nigdy do repozytorium
+docker compose up -d --build
+```
+
+- **Zdalny MCP za proxy:** `PDI_MCP_PUBLIC_URL` (np. `https://mcp.example.com`) to zasób OAuth `<adres>/mcp` w
+  metadanych; ochrona przed DNS rebinding przepuszcza tylko ten Host i Origin. `PDI_MCP_LISTEN` (w compose `0.0.0.0`)
+  działa tylko z publicznym adresem. Bez obu zmiennych `pdi-mcp --http` zostaje lokalny jak dotąd (127.0.0.1).
+- **Agent suity** (token `client_credentials` z `private_key_jwt`, ADR 17 §2.6) musi prosić o `scope=openid`, bo MCP
+  wymaga tego zakresu; bez niego dostaje 403 `insufficient_scope`.
+- **Rejestr:** wolumin; z katalogiem `.git` każdy zapis jest commitem (obraz ma `git`), bez niego zwykłe pliki.
+  Kopię zapasową woluminu robi host.
+- **Czego nie ma w kontenerze:** konsoli (zostaje lokalna, jedna osoba, `127.0.0.1`, do usługi pdi, DA4) i lokalnego
+  uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera); fazy idą przez GitHub Actions (`PDI_DISPATCH_REPO`).
+- `tests/test_container.py` pilnuje obrazu i compose; CI buduje obraz. Każdy commit na `main` po zielonych testach
+  publikuje go (po smoke teście odbiornika i metadanych MCP) jako `ghcr.io/dbqm45/pdi:latest` i `:sha-<commit>`;
+  tagu wersji brak, bo pdi nie ma jeszcze workflow wydań.
+
+Próba 2026-11-30 (lokalny Docker, Keycloak z próby `di-identity`, `https://id.suite.test`): podpisane
+`decision.recorded` od DI Definition zapisane jako `DEC-0001` (ponowienie: `duplicate`, zły podpis: 401); agent
+suity z rolą `viewer` dostał przez `Host: mcp.suite.test` 20 narzędzi do odczytu bez `record_decision`, a
+`find_decisions` znalazł `DEC-0001` z woluminu wspólnego z odbiornikiem.
+
 ## Kierunek (od 2026-10-23)
 
 - [`docs/15-jedna-platforma.md`](docs/15-jedna-platforma.md) — **propozycja: jeden produkt dla ludzi** zamiast czterech aplikacji: menu według pytań (Now, Problems, Work, Product, Releases, …), proces zamiast Jiry jako źródło, katalog funkcjonalności z przełącznikami per środowisko; backend łączony stopniowo, tf zawsze osobno. Makieta: [`design/platforma/`](design/platforma/README.md).
