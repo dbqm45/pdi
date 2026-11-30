@@ -54,6 +54,7 @@ import yaml
 
 from pdi import (
     agenda,
+    agents_pause,
     autonomy,
     consult,
     delays,
@@ -989,7 +990,27 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
         )
     triage = _triage_cards(deps, token) + _stale_cards(deps, token)
     body = "".join(rows) if rows else "<p><small>brak pozycji bramek i ocen</small></p>"
-    return f"<h1>Skrzynka</h1>{triage}{body}"
+    return f"<h1>Skrzynka</h1>{_agents_html(deps, token)}{triage}{body}"
+
+
+def _agents_html(deps: Deps, token: str) -> str:
+    """Wyłącznik agentów organizacji (AN6): stan i jeden przycisk; zmienia editor albo admin (sprawdza POST)."""
+    state = agents_pause.status(deps.inbox.registry)
+    hidden = f'<input type="hidden" name="t" value="{_escape(token)}">'
+    if state["paused"]:
+        return (
+            '<section class="card"><h2>Agenci <span class="pill">wstrzymani</span></h2>'
+            f"<p>Od {_escape(state['since'])}, {_escape(state['by'])}: {_escape(state['reason'])}. "
+            "Fabryka nie zaczyna faz, a trwające przerywają przy następnym narzędziu.</p>"
+            f'<form method="post" action="/agents/resume?t={_escape(token)}">{hidden}'
+            '<button type="submit">Wznów agentów</button></form></section>'
+        )
+    return (
+        '<details class="card"><summary>Agenci działają — wstrzymaj wszystkich (zły model, wyciek, koszt)</summary>'
+        f'<form method="post" action="/agents/pause?t={_escape(token)}">{hidden}'
+        '<div class="row"><label>Powód</label><input name="reason" required maxlength="500"></div>'
+        '<button type="submit">Wstrzymaj agentów organizacji</button></form></details>'
+    )
 
 
 TRIAGE_OPEN = ("new", "clarifying", "ready_for_triage")
@@ -1760,8 +1781,10 @@ def make_server(
             room_results = suite is not None and url.path == "/discuss/results"  # wyniki pokoju sprintdecka
             logout = suite is not None and url.path == "/logout"
             draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject)$", url.path)
+            agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             if (
-                draft_action is None
+                agents_action is None
+                and draft_action is None
                 and match is None
                 and triage is None
                 and stale_review is None
@@ -1805,6 +1828,20 @@ def make_server(
 
             if suite is None and not _token_ok(token, one("t")):
                 return self._html(404, "<h1>404</h1>")
+            if agents_action is not None:
+                try:
+                    if agents_action.group(1) == "pause":
+                        reason = _sanitize_text(one("reason"), limit=agents_pause.REASON_MAX)
+                        agents_pause.pause(deps.inbox.registry, by=self._decider(), reason=reason)
+                    else:
+                        agents_pause.resume(deps.inbox.registry, by=self._decider())
+                except ValueError as e:
+                    return self._html(400, f"<h1>400</h1><p>{_escape(str(e))}</p>")
+                self.send_response(303)
+                self.send_header("location", f"/inbox?t={token}" if suite is None else "/inbox")
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return None
             if draft_action is not None:
                 return self._draft_action(draft_action.group(1), draft_action.group(2), one)
             if team is not None:

@@ -1066,3 +1066,24 @@ def test_sending_back_a_changed_artifact_is_allowed(registry: Registry, checkout
     finally:
         server.shutdown()
     assert status == 200
+
+
+def test_agents_kill_switch_from_the_inbox(registry: Registry) -> None:
+    """AN6: jeden przycisk wstrzymuje agentów organizacji, z powodem i osobą; drugi ich wznawia."""
+    from pdi import agents_pause
+
+    server, url = _serve(console.Deps(registry, checkout=None))
+    try:
+        status, body, _ = _get(f"{url}/inbox?t={TOKEN}")
+        assert status == 200 and b"Wstrzymaj agent" in body
+        assert _post(f"{url}/agents/pause?t={TOKEN}", {"t": TOKEN, "reason": ""})[0] == 400
+        assert _post(f"{url}/agents/pause?t={TOKEN}", {"t": TOKEN, "reason": "koszt modelu"})[0] == 200
+        state = agents_pause.status(registry)
+        assert state["paused"] is True and state["reason"] == "koszt modelu"
+        status, body, _ = _get(f"{url}/inbox?t={TOKEN}")
+        assert b"wstrzymani" in body and "Wznów".encode() in body
+        assert _post(f"{url}/agents/resume?t={TOKEN}", {"t": TOKEN})[0] == 200
+        assert agents_pause.status(registry)["paused"] is False
+        assert _post(f"{url}/agents/pause?t=wrong", {"t": "wrong", "reason": "x"})[0] == 404
+    finally:
+        server.shutdown()

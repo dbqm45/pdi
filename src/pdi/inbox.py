@@ -28,6 +28,7 @@ from typing import Any, TypeAlias
 import yaml
 
 from pdi import (
+    agents_pause,
     autonomy,
     capture,
     contract,
@@ -727,6 +728,10 @@ class Inbox:
         state["paused"] = {"since": at, "item": item_id, "reason": "decyzja po 2 × terminie (OM1)"}
         return self.changes.save(state)
 
+    def agents_paused(self) -> str | None:
+        """Powód wstrzymania agentów organizacji (AN6) albo None, gdy działają."""
+        return agents_pause.describe(self.registry)
+
     def _resume_change(self, item: Item, state: dict[str, Any] | None) -> dict[str, Any] | None:
         """Decyzja na pozycji, która wstrzymała zmianę, zdejmuje wstrzymanie; zwraca stan do zapisu albo None."""
         change = item.get("change")
@@ -870,7 +875,11 @@ class Inbox:
             touched.append(self._write_outbox(event))
             result["event"] = event
             paused_by = (state.get("paused") or {}).get("item")
-            if run and paused_by and paused_by != item_id:
+            org_paused = self.agents_paused() if run else None
+            if org_paused:
+                # AN6: wstrzymani agenci organizacji nie zaczynają następnej fazy żadnej zmiany.
+                state["dispatch"] = {"status": "skipped", "at": at, "error": org_paused}
+            elif run and paused_by and paused_by != item_id:
                 # OM1 §5: wstrzymana zmiana nie zaczyna następnej fazy, dopóki zaległa pozycja nie dostanie decyzji.
                 state["dispatch"] = {"status": "skipped", "at": at, "error": f"zmiana wstrzymana przez {paused_by}"}
             elif run:
