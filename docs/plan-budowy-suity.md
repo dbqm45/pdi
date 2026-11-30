@@ -1,7 +1,7 @@
 # Plan budowy Delivery Intelligence Suite jako całości
 
 Data: 2026-11-22 · Status: **propozycja; dwie decyzje właściciela z 2026-11-22 przyjęte** (osobne repozytorium
-dla każdej części suity; usługa tożsamości suity), pozostałe pytania w §6 · Nic z tego planu nie jest rozpoczęte. · Opis stanu: artefakt „Delivery Intelligence Suite v3”,
+dla każdej części suity; usługa tożsamości suity), pozostałe pytania w §6 · Realizacja: stan na końcu §4 (ostatni 2026-11-30), co zostało — §8 · Opis stanu z 2026-11-22: artefakt „Delivery Intelligence Suite v3”,
 https://claude.ai/artifact/ChP4fFzYQS95Pc8VPf8MG9
 
 Ten dokument uzupełnia [`plan-program-ai-wg-aplikacji.md`](plan-program-ai-wg-aplikacji.md). Tamten rozpisuje
@@ -532,6 +532,12 @@ Stan 2026-11-24: zrobione **N2** (di-contract #8, kontrakt 0.19.0: `reversibilit
 Stan 2026-11-25: **DI Release Control podłączona do di-identity lokalnie** (pierwsza aplikacja wg ADR 17 §3), bez hostingu. Keycloak 26.4.7 z realmem `suite` z `di-identity` 0.1.3 (`configure`), organizacja `acme`, konto testowe z hasłem tylko w lokalnym Keycloaku; Release Control 0.7.5 z ustawieniami z jej `.env.example` loguje osobę z rolą `di-release-control:editor` jako Editor, bez e-maila (DI3), i odmawia osobie bez roli oraz spoza organizacji. Kod potrzebny tylko do czytelnej odmowy (`?login_error=not-member`) i poprawki testów e2e przy `.env` ustawionym na suitę: gałąź `claude/peaceful-franklin-z36yh1` w `evdt-shipscope-flags`, PR po zgodzie właściciela. Znalezione po drodze: test `di-identity` na prawdziwym Keycloaku uruchamia `configure` bez `REDIRECT_*` i zeruje adresy przekierowań we wspólnym lokalnym Keycloaku (osobny realm testowy — do zrobienia); `suite.yaml` podaje Release Control 0.7.3 (jest 0.7.5) — zaktualizować po wydaniu; [niezweryfikowane] przy logowaniu przez Google `preferred_username` może być adresem e-mail, co obeszłoby DI3 — sprawdzić z prawdziwym klientem Google.
 Tego samego dnia, scalone: Release Control 0.7.6 (`evdt-shipscope-flags#7`), `di-identity#6` (test na Keycloaku we własnym realmie, nie zeruje już lokalnego realmu `suite`), `di-contract#21`–`#23` (`suite.yaml`, bez `__pycache__`). **DI Definition na tożsamości suity** (krok 2 ADR 17 §3): `ci_for_sdlc#154`, wersja 0.1.72 — „Log in with the suite” obok Atlassian, tylko członkowie `CI_SUITE_ORGANIZATION`, rola z tokenu (`admin` → Admin, `editor` → Member, `viewer` → Viewer), Owner dla osoby z `admin`, gdy organizacja go nie ma, bez e-maila (DI3); sprawdzone na żywo na lokalnym Keycloaku. Plan i ograniczenia: `ci_for_sdlc/docs/SUITE-LOGIN-PLAN.md` (jedna organizacja instalacji na suicie; konta suity i Atlassian tej samej osoby osobno do AC1). **DI Release na tożsamości suity, krok 1** (krok 3 ADR 17 §3): `evdt-service-shipscope#138`, wersja 0.2.70 — logowanie przez suitę obok GitHub, osoba suity jako osobny użytkownik (migracja 051, bez e-maila), workspace powiązany z organizacją suity przez admina, członkostwo z tokenu przy każdym logowaniu (`admin` → admin, `editor`/`viewer` → member, bez ostatniego admina); sprawdzone na żywo. Plan i kroki 2–3 (połączenie konta GitHub bez zmiany sesji, wyłączenie logowania GitHub): `evdt-service-shipscope/design-docs/SUITE-LOGIN-PLAN.pl.md`. Następne wg §3: konsola pdi (DI Decision).
 
+Stan 2026-11-30: **suita gotowa do uruchomienia na jednej maszynie; brakuje tylko maszyny i kont.** Zrobione (wszystko scalone, wydania i obrazy z `main`):
+- **Wdrożenie całej suity:** nowe repo `dbqm45/di-deploy` (#1) — `compose.yaml` z Caddy (domena na aplikację), jednym Postgresem (baza i rola bez superużytkownika na aplikację, `init.sql` idempotentny), DI Identity, DI Release, DI Decision (odbiornik + zdalny MCP), DI Channels, DI Definition i DI Release Control; skrypty `init.sh` (sekrety, wspólne sekrety par aplikacji, adresy), `suite-secrets.sh`, `smoke.sh`, `backup.sh`/`restore-check.sh`, `db-init.sh`; próba generalna na lokalnym Dockerze z domenami `*.suite.test`: smoke 15/15, logowanie przez suitę do strony realmu we wszystkich aplikacjach, tf → pdi → DI Channels, DI Definition → pdi → agent przez MCP, Slack → DI Channels → DI Definition, kopia pięciu baz odtworzona. Dostawca otwarty (Hetzner wg DA4a albo AWS — rozważane „wszystko u jednego dostawcy”).
+- **Obrazy w GHCR, publiczne,** publikowane przez workflow każdego produktu po testach (smoke start/migracje/`/health`): `di-identity`, `evdt-service-shipscope`, `pdi`, `di-channels`, `evdt-shipscope-flags/{api,web,migrate}`, `ci_for_sdlc`, `di-service-template`.
+- **Kontrakt 0.27.0 wszędzie:** tf #475, ci_for_sdlc #157, ShipScope #143, di-identity #17, szablon #5; `suite.yaml` zgodny z repozytoriami (`check_suite.py --live`, di-contract #41).
+- **Poprawki znalezione przy próbach:** konsola i realm `master` Keycloak były publiczne (blokada w `Caddyfile` nie działała, di-identity #16); konsola przez tunel SSH (`KC_HOSTNAME_ADMIN`); zdalny MCP pdi za proxy (`PDI_MCP_PUBLIC_URL`, pdi #239); SIGTERM w DI Channels (#15); dostawca Google bierze nazwę użytkownika z identyfikatora, nie z e-maila (to rozwiązuje wątpliwość DI3 z 2026-11-25; sprawdzić z prawdziwym klientem).
+
 Równolegle z tą tabelą idą kroki D1–D9 z §3a (decyzje widoczne w całej suicie). Kroki N1–N5 z §3b (routing i terminy) idą za krokami 8 i 17.
 Kroki AN1–AN7 z §3c idą w terminach podanych w tabeli tam (AN1 przed krokiem 14). Kroki DV1–DV8 z §3d idą równolegle, w kolejności podanej tam. Etapy AC2–AC4 Admin Console (§2b) idą za krokami 14b, 8 i 16. Poza tabelą, do wstawienia po decyzjach: `consulted` w decyzji i „Ask team” (T4), zdarzenie `test-result`
 i wysyłka z `qa summary` (DI Quality), konektor DI Release → DI Release Control, bramki B4/B5 z fabryki.
@@ -584,3 +590,97 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 - **DI Quality:** w planie programu go nie ma; tutaj jest pytaniem nr 7.
 - **Stan kopii kontraktu, tożsamości i połączenia DI Release z DI Release Control** nie jest w planie programu
   opisany; §1 tego dokumentu go dopisuje.
+
+## 8. Co zostało (stan 2026-11-30)
+
+Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30). Oznaczenia: **[serwer]** — potrzebna maszyna,
+domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście: od najważniejszego.
+
+### 8.1 Uruchomienie na serwerze (tylko właściciel)
+
+1. Maszyna z Dockerem (6–8 GB RAM) i wybór dostawcy: Hetzner (DA4a) albo AWS **[decyzja] [serwer]**.
+2. Siedem rekordów DNS: `id.`, `shipscope.`, `pdi.`, `mcp.`, `channels.`, `definition.`, `control.` **[serwer]**.
+3. Klient OAuth Google (DI2); GitHub App i Atlassian (DI Release, DI Definition); aplikacja Slack (DI Channels) **[serwer]**.
+4. Na maszynie wg `di-deploy/README.md`; potem sprawdzić to, czego próba nie mogła: Let's Encrypt, logowanie
+   prawdziwym kontem Google, ShipScope → pdi przez publiczny adres (`safeFetch` odrzuca adresy prywatne).
+5. Po starcie: stały administrator Keycloak zamiast tymczasowego (tunel SSH), kopie poza maszyną (`BACKUP_REMOTE`,
+   np. Storage Box albo S3) **[decyzja]**, kwartalny `restore-check.sh` w kalendarzu, zewnętrzny monitor
+   (`/health` każdej aplikacji, `/health/worker` i `/status.json` ShipScope) — w di-deploy nie ma jeszcze monitoringu.
+6. Connector MCP w Claude.ai: adres zwrotny Claude.ai w kliencie `di-decision-mcp` **[serwer]**.
+
+### 8.2 Według aplikacji
+
+**DI Decision (pdi)**
+- Konsola jako usługa (DA4): dziś lokalna, jedna osoba; blokuje DI Team poza jednym komputerem, decyzję z
+  komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
+- AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości, AN4 katalog usług (przed N5), AN5
+  procedura incydentu AI; N1 (drugi decydent), N5 (trzy poziomy powiadomień); DV2 część 2 (polityka bramek wg
+  ryzyka, po danych); DV8 (po `test-result` z DI Quality).
+- Karta zatwierdzenia jako MCP App (4 pozycje w `TODO.md`); checki PR jako Definition of Done (plan przyjęty,
+  wdrożenie odłożone, otwarte pytania o zakres **[decyzja]**).
+- **[decyzja]** instalacja tf w pdi (F0); szybki tor obok tf (`propozycja-szybki-tor.md`); DI Team jako osobny
+  produkt (G6/P1); kto emituje dryf specyfikacji (G7); otwarte w `decyzje.md`: D4, D6, D7, DA3, DA5, DA6, G5, G8, D-F3.
+
+**DI Agent Factory (tf)**
+- AN6: honorowanie „agenci wstrzymani” w trwającej fazie (wyłącznik w Keycloak jest).
+- Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
+- Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
+- Przegląd luk integracji z pdi L1–L10 (`docs/todo.md:442`, pisane przy kontrakcie 0.10.0); spójność spec/plan/zadania
+  w mode-pdi; adaptery decyzji Teams/Confluence/Miro bez właściciela.
+- **[decyzja]** przepisanie historii (commit `40b0a3d` z `Co-authored-by`); ustawienia firmy z DI Suite.
+
+**DI Definition (ci_for_sdlc)**
+- Zamknięta beta (T1–T9: hosting w UE, aplikacja Atlassian, limit AI, kopie, monitoring, usuwanie danych, przegląd
+  bezpieczeństwa) i sprawdzenia przed TRUST.md **[decyzja] [serwer]**.
+- Pierwszy płatny przebieg ewaluacji recenzenta AI (brak `ANTHROPIC_API_KEY`, ~0,1–0,2 USD); po nim cztery pozycje
+  recenzenta **[serwer]**.
+- Refinement R2–R6 nie ruszone; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11) **[decyzja]**.
+- MCP `check_task` (prekontrola zlecenia dla tf); tabele z Confluence z nagłówkami; reguła „próg na granicy”.
+- Logowanie suity: połączenie kont z Admin Console, więcej organizacji na jednej instalacji.
+- Mylące ostrzeżenie `No CI_READ_TOKEN` w trybie kont (odczyty i tak wymagają logowania) — zadanie zaproponowane.
+
+**DI Release (ShipScope)**
+- Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
+  zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
+- Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
+- `JIRA_WEBHOOK_REQUIRE_EXP=1` na produkcji po kilku tygodniach bez tokenu bez `exp`; metryki API bez duplikatów
+  wdrożeń; mapowanie środowisk typu `production-approval`.
+- Rola tylko do odczytu dla osób z suity (dziś `viewer` → member) **[decyzja]**; reguła ochrony `main`
+  (wymaga planu GitHub albo publicznego repo) **[serwer]**; test układu w przeglądarce w CI; tryb jasny (36/91 kolorów).
+
+**DI Release Control (evdt-shipscope-flags)**
+- Hosting — rozwiązany przez di-deploy po wyborze dostawcy; pierwszy konsument i walidacja FR-012 w usługach
+  pilotażowych (warunek przed FL1, pytanie 8) **[decyzja]**.
+- Lista sesji z wylogowaniem dla Admina (rola obowiązuje do końca 12-godzinnej sesji) **[decyzja]**.
+
+**DI Identity (di-identity)**
+- AC2: połączenia między aplikacjami w Admin Console **[decyzja]** (rekomendacja: tak); zaproszenia e-mailem (brak
+  SMTP) **[serwer]**.
+- Strona logowania nadal ma formularz nazwy i hasła (osoby nie mają haseł): ukryć albo „najpierw e-mail”.
+- README: sekcja „Niesprawdzone” wymienia jako otwarte powiązanie dostawcy z organizacją, które jest już zrobione
+  (AC1b.2, SAML) — poprawić.
+
+**DI Channels (di-channels)**
+- Wersjonowanie: wciąż 0.0.0, brak workflow wydań (obraz ma tylko `latest`/`sha-…`) **[decyzja]**.
+- Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci).
+
+**DI Quality (qa-platform)** — brak połączenia z suitą: zdarzenie `test-result` w kontrakcie (pytanie 7
+**[decyzja]**), wpis w `suite.yaml`, logowanie przez suitę; usługa centralna i UI dopiero po lokalnym przepływie.
+
+**DI Contract (di-contract)** — schematy incydentu (AN2), wyniku testów i katalogu usług (AN4) nie istnieją;
+konwencje `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
+
+**sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
+retencja przed pilotażem) **[serwer]**; brak API poza trasami pdi; silnik jako usługa dla „Ask team” **[decyzja]**;
+status MVP (M7–M11, S1–S5) niezapisany.
+
+### 8.3 Niespójności w dokumentach (do poprawy przy okazji)
+
+- tf `docs/todo.md:1663` ma otwarte „zatwierdzenie związane z dowodem”, zrobione po stronie pdi (`TODO.md:122`).
+- ci_for_sdlc `docs/REFINEMENT-PLAN.md:78` podaje blokadę na di-channels, której już nie ma; nagłówki `TODO.md` i
+  `ROADMAP.md` mówią „stan 28.10.2026”.
+- Release Control `implementation-status.md` (2026-10-26) w FR-003 pisze „do FR-001”, a FR-001 jest zrobione.
+- ShipScope `FEATURES.pl.md` pisze, że ślad audytowy nie istnieje (jest: `audit_events`); znaczniki konfliktu w
+  `design-docs/TODO.md` — poprawka: dbqm45/evdt-service-shipscope#144.
+- Tabela §1 tego planu jest stanem z 2026-11-22; bieżący stan to §4 i ta sekcja.
+
