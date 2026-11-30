@@ -1,0 +1,41 @@
+# DI Decision (pdi) na jednej maszynie: odbiornik zdarzeń i zdalny serwer MCP z jednego obrazu (Dockerfile), rejestr
+# decyzji na wspólnym woluminie. Przed nimi proxy TLS (Caddy suity albo inne): odbiornik pod jednym adresem https,
+# MCP pod drugim (PDI_MCP_PUBLIC_URL). Porty tylko na 127.0.0.1 maszyny.
+#
+#   cp deploy/compose.env.example .env      # uzupełnij; nigdy do repozytorium
+#   docker compose up -d --build
+#
+# Konsola zostaje lokalna (jedna osoba, 127.0.0.1) do usługi pdi (DA4). README.md, „Kontener”.
+services:
+  receiver:
+    build: .
+    image: pdi:${PDI_IMAGE_TAG:-local}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PDI_REGISTRY_PATH: /data/registry
+      PDI_RECEIVER_HOST: 0.0.0.0
+      PDI_RECEIVER_PORT: "8787"
+    volumes:
+      - registry:/data/registry
+    ports:
+      - "127.0.0.1:${PDI_RECEIVER_PORT_HOST:-8787}:8787"
+
+  mcp:
+    image: pdi:${PDI_IMAGE_TAG:-local}
+    restart: unless-stopped
+    env_file: .env
+    command: ["pdi-mcp", "--http"]
+    environment:
+      PDI_REGISTRY_PATH: /data/registry
+      PDI_MCP_LISTEN: 0.0.0.0
+      PDI_MCP_PORT: "8790"
+    volumes:
+      - registry:/data/registry
+    ports:
+      - "127.0.0.1:${PDI_MCP_PORT_HOST:-8790}:8790"
+    depends_on:
+      - receiver
+
+volumes:
+  registry:
