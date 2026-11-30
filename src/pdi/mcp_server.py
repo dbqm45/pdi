@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import os
 import sys
-import urllib.parse
 from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal, NotRequired
@@ -813,7 +812,7 @@ def _draft(args: dict[str, Any]) -> Decision:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """`pdi-mcp` — stdio; `pdi-mcp --http` — HTTP na 127.0.0.1 z tokenami suity (PDI_SUITE_ISSUER, …)."""
+    """`pdi-mcp` — stdio; `pdi-mcp --http` — HTTP z tokenami suity (PDI_SUITE_ISSUER, …; mcp_auth.config_from_env)."""
     args = sys.argv[1:] if argv is None else argv
     if args[:1] != ["--http"]:
         build_server().run("stdio")
@@ -826,10 +825,14 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(
             "pdi-mcp --http wymaga logowania przez suitę: ustaw PDI_SUITE_ISSUER i PDI_SUITE_ORGANIZATION."
         )
-    port = int(urllib.parse.urlsplit(config.resource_url).port or mcp_auth.DEFAULT_PORT)
-    app = build_server(auth=config).streamable_http_app(stateless_http=True, json_response=True)
+    app = build_server(auth=config).streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        host=config.listen,
+        transport_security=config.transport_security(),
+    )
     print(f"pdi MCP: {config.resource_url} (tokeny z {config.issuer})", file=sys.stderr)  # noqa: T201
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    uvicorn.run(app, host=config.listen, port=config.port, log_level="warning", proxy_headers=False)
 
 
 if __name__ == "__main__":
