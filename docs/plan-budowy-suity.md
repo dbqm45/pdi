@@ -418,7 +418,7 @@ obszary IT są zapisane niżej jako opcja do rozważenia po zakończeniu tego pl
 | AN3 | **Pomiar wartości i baseline.** Dane są rozproszone, nie ma baseline'u sprzed AI ani jednego widoku | opis każe mierzyć autonomię razem z jakością; mamy oba sygnały, ale nikt ich nie składa | metryki z istniejących danych: odsetek autonomii i interwencji per typ decyzji (licznik DA2/A3), jakość (szkice zatwierdzone bez zmian, pętle `not_met` z DZ6), koszt na zmianę (`cost_usd`), lead time (DI Release); baseline zapisany przed pierwszym zespołem pilotażu; widok w konsoli DI Decision | po D2 (indeks decyzji); księga wartości w DI AI Registry później |
 | AN4 | **Katalog usług i właścicieli** (wycinek obszaru ⑤) | N5 kieruje pytania do „właściciela modułu”, a takiego źródła nie ma | plik w kontrakcie: usługa → właściciel → zależności → repo; czytają go DI Channels (routing), DI Release (usługi) i DI Decision (zatwierdzający) | przed N5 |
 | AN5 | **Bezpieczeństwo AI w działaniu.** Jest prewencja (hooki tf, sandbox, lista modeli), nie ma reakcji (Z6) | DI Definition i DI Channels czytają tekst od ludzi (Jira, Confluence, Slack od kroku 16): to droga prompt injection | procedura incydentu AI (krótki dokument); treść z zewnątrz oznaczana jako dane w promptach; test z wstrzyknięciem w zestawie ewaluacyjnym recenzenta (C2) | dokument teraz; test przy C2 |
-| AN6 | **Wyłącznik agentów, nie tylko funkcji.** FL1 wyłącza funkcję AI w produkcie; nie ma „zatrzymaj wszystkie przebiegi agentów w organizacji” | jeden przycisk na wypadek złego modelu, wycieku albo kosztu | stan organizacji „agenci wstrzymani” w DI Decision, honorowany przez tf przy starcie i w trakcie fazy | razem z honorowaniem stanu „wstrzymana” w trwającej fazie tf — **część w Keycloak zrobiona 2026-11-23** (`agent disable-all` w `di-identity`); brakuje honorowania w trwającej fazie tf |
+| AN6 | **Wyłącznik agentów, nie tylko funkcji.** FL1 wyłącza funkcję AI w produkcie; nie ma „zatrzymaj wszystkie przebiegi agentów w organizacji” | jeden przycisk na wypadek złego modelu, wycieku albo kosztu | stan organizacji „agenci wstrzymani” w DI Decision, honorowany przez tf przy starcie i w trakcie fazy | razem z honorowaniem stanu „wstrzymana” w trwającej fazie tf — **część w Keycloak zrobiona 2026-11-23** (`agent disable-all` w `di-identity`); **2026-11-30: stan, przycisk i odczyt w pdi, honorowanie przy starcie i w trwającej fazie tf** ([plan](plan-an6-wylacznik-agentow.md)) |
 | AN7 | **Autonomia procesu, nie tylko decyzji.** Poziomy DA1 dotyczą pojedynczej decyzji; L4–L5 opisu dotyczą całego procesu | pytanie, kiedy cała zmiana może przejść bez bramek B1–B3, nie ma odpowiedzi | pytanie otwarte (nr 12 w §6), nie krok; mapowanie L0–L5 ↔ poziomy 3→0 w dokumencie operating modelu przy N1 | przy N1 — **połączone z DV2 (§3d)**: polityka „jaka zmiana, jakie bramki” zamiast samego pytania |
 
 **Zasada pomiaru (dopisana 2026-11-23):** metryki suity liczymy tylko na poziomie zmiany, procesu i zespołu,
@@ -604,8 +604,9 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 4. Na maszynie wg `di-deploy/README.md`; potem sprawdzić to, czego próba nie mogła: Let's Encrypt, logowanie
    prawdziwym kontem Google, ShipScope → pdi przez publiczny adres (`safeFetch` odrzuca adresy prywatne).
 5. Po starcie: stały administrator Keycloak zamiast tymczasowego (tunel SSH), kopie poza maszyną (`BACKUP_REMOTE`,
-   np. Storage Box albo S3) **[decyzja]**, kwartalny `restore-check.sh` w kalendarzu, zewnętrzny monitor
-   (`/health` każdej aplikacji, `/health/worker` i `/status.json` ShipScope) — w di-deploy nie ma jeszcze monitoringu.
+   np. Storage Box albo S3) **[decyzja]**, kwartalny `restore-check.sh` w kalendarzu, monitoring: `scripts/monitor.sh`
+   w cronie z webhookiem Slacka (`ALERT_WEBHOOK_URL`) i zewnętrzny „dead man's switch” (`MONITOR_PING_URL`, np.
+   healthchecks.io) — skrypt jest w di-deploy od 2026-11-30 (`dbqm45/di-deploy#2`), konta i adresy **[serwer]**.
 6. Connector MCP w Claude.ai: adres zwrotny Claude.ai w kliencie `di-decision-mcp` **[serwer]**.
 
 ### 8.2 Według aplikacji
@@ -622,7 +623,6 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
   produkt (G6/P1); kto emituje dryf specyfikacji (G7); otwarte w `decyzje.md`: D4, D6, D7, DA3, DA5, DA6, G5, G8, D-F3.
 
 **DI Agent Factory (tf)**
-- AN6: honorowanie „agenci wstrzymani” w trwającej fazie (wyłącznik w Keycloak jest).
 - Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
 - Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
 - Przegląd luk integracji z pdi L1–L10 (`docs/todo.md:442`, pisane przy kontrakcie 0.10.0); spójność spec/plan/zadania

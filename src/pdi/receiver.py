@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pdi import form
+from pdi import agents_pause, form
 from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import BadSignature, Inbox, InvalidEvent, verify_signature
@@ -35,6 +35,7 @@ from pdi.waiting import ChannelsConfig
 
 PATH = "/events/shipscope"
 PREFIX = "/events/"
+AGENTS_STATUS = "/agents/status"
 # Nadawca → (zmienna z sekretem, prefiks nagłówków).
 SENDERS = {
     "shipscope": ("PDI_SHIPSCOPE_SIGNING_SECRET", "x-shipscope"),
@@ -113,6 +114,8 @@ def make_server(
 
         def do_GET(self) -> None:  # noqa: N802
             url = urlsplit(self.path)
+            if url.path == AGENTS_STATUS:
+                return self._agents_status(url.query)
             sender = url.path.removeprefix(PREFIX) if url.path.startswith(PREFIX) else ""
             if sender in SENDERS:
                 return self._ping(sender)
@@ -122,6 +125,28 @@ def make_server(
                     return self._answer(404, {"error": "Nie ma takiej strony."})
                 return self._html(200, form.form_page(given))
             self._answer(405, {"error": "Tylko POST."})
+
+        def _agents_status(self, query: str) -> None:
+            """Wyłącznik agentów (AN6) dla tf: podpis sekretem tf nad `<timestamp>.<ścieżka z zapytaniem>`."""
+            if "tf" not in secrets:
+                return self._answer(404, {"error": "Nie ma takiej strony."})
+            if self.headers.get("x-pdi-event") != "agents.status":
+                return self._answer(400, {"error": "Nagłówek x-pdi-event musi być agents.status."})
+            try:
+                verify_signature(
+                    secrets["tf"],
+                    self.headers.get("x-pdi-timestamp"),
+                    self.path.encode(),
+                    self.headers.get("x-pdi-signature"),
+                    now=clock(),
+                )
+            except BadSignature as e:
+                return self._answer(401, {"error": str(e)})
+            change = (parse_qs(query).get("change") or [""])[0] or None
+            try:
+                self._answer(200, agents_pause.status(inbox.registry, change))
+            except ValueError as e:
+                self._answer(400, {"error": str(e)})
 
         def _ping(self, sender: str) -> None:
             """Podpisany ping nadawcy: sprawdza sekret, niczego nie zapisuje."""

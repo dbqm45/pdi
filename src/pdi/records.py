@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import madr
+from pdi import agents_pause, madr
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
 
@@ -33,8 +33,24 @@ def main(argv: list[str] | None = None) -> None:
     changes.add_argument("--app", choices=SUITE_APPS)
     changes.add_argument("--scope", help="origin.scope, np. repo owner/name")
     changes.add_argument("--limit", type=int, default=200)
+    agents = sub.add_parser("agents", help="wyłącznik agentów organizacji (AN6): status, pause, resume")
+    agents.add_argument("action", choices=["status", "pause", "resume"])
+    agents.add_argument("--by", help="kto (pause, resume)")
+    agents.add_argument("--reason", help="dlaczego (pause)")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "agents":
+        try:
+            if args.action == "pause":
+                answer = agents_pause.pause(registry, by=args.by or "", reason=args.reason or "")
+            elif args.action == "resume":
+                answer = agents_pause.resume(registry, by=args.by or "")
+            else:
+                answer = agents_pause.status(registry)
+        except ValueError as e:
+            parser.exit(2, f"{e}\n")
+        print(json.dumps(answer, ensure_ascii=False))
+        return
     if args.command == "changes":
         try:
             result = registry.changes_since(
