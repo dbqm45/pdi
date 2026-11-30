@@ -537,7 +537,9 @@ docker compose up -d --build
   Kopię zapasową woluminu robi host.
 - **Czego nie ma w kontenerze:** konsoli (zostaje lokalna, jedna osoba, `127.0.0.1`, do usługi pdi, DA4) i lokalnego
   uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera); fazy idą przez GitHub Actions (`PDI_DISPATCH_REPO`).
-- `tests/test_container.py` pilnuje obrazu i compose; CI buduje obraz.
+- `tests/test_container.py` pilnuje obrazu i compose; CI buduje obraz. Każdy commit na `main` po zielonych testach
+  publikuje go (po smoke teście odbiornika i metadanych MCP) jako `ghcr.io/dbqm45/pdi:latest` i `:sha-<commit>`;
+  tagu wersji brak, bo pdi nie ma jeszcze workflow wydań.
 
 Próba 2026-11-30 (lokalny Docker, Keycloak z próby `di-identity`, `https://id.suite.test`): podpisane
 `decision.recorded` od DI Definition zapisane jako `DEC-0001` (ponowienie: `duplicate`, zły podpis: 401); agent

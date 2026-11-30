@@ -29,3 +29,50 @@ jobs:
       - name: Build the container image (Dockerfile, compose.yaml)
         if: matrix.python == '3.13'
         run: docker build --tag pdi:ci .
+
+  # The container image of every commit on main whose tests passed: smoke-tested (the receiver answers, the remote
+  # MCP server serves its OAuth resource metadata for the public address) and pushed to GitHub Container Registry as
+  # ghcr.io/dbqm45/pdi :latest and :sha-<commit>. No version tag: pdi has no release workflow yet. Plain docker
+  # commands, no third-party actions; dbqm45/di-deploy runs this image.
+  image:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          docker build --tag pdi:candidate \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - name: Smoke test
+        run: |
+          docker run -d --name receiver --network host -e PDI_TF_SIGNING_SECRET=smoke pdi:candidate
+          docker run -d --name mcp --network host -e PDI_SUITE_ISSUER=https://id.smoke.invalid/realms/suite \
+            -e PDI_SUITE_ORGANIZATION=smoke -e PDI_MCP_PUBLIC_URL=https://mcp.smoke.invalid -e PDI_MCP_LISTEN=127.0.0.1 \
+            pdi:candidate pdi-mcp --http
+          for i in $(seq 1 30); do
+            receiver=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ || true)
+            resource=$(curl -s -H 'Host: mcp.smoke.invalid' http://127.0.0.1:8790/.well-known/oauth-protected-resource/mcp || true)
+            if [ "$receiver" = 405 ] && echo "$resource" | grep -q '"resource":"https://mcp.smoke.invalid/mcp"'; then exit 0; fi
+            sleep 2
+          done
+          docker logs receiver; docker logs mcp
+          exit 1
+      - name: Push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for tag in latest "sha-$GITHUB_SHA"; do
+            docker tag pdi:candidate "$image:$tag"
+            docker push --quiet "$image:$tag"
+            echo "pushed $image:$tag"
+          done
