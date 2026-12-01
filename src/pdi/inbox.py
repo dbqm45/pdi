@@ -9,7 +9,9 @@ zapisuje się w rejestrze, przesuwa stan, zostawia `gate.decided` w `outbox/` i 
 zmienia politykę `autonomy.yaml`. `decision.recorded` z ci_for_sdlc (A2b, kontrakt 0.7.0) nie tworzy pozycji: to
 decyzja już podjęta u nadawcy, więc trafia wprost do rejestru (licznik akceptacji z A3 ją liczy). Przebiegi agentów
 (`run.started` / `run.progress` / `run.finished` z tf, kontrakt 0.15.0) też nie tworzą pozycji: trafiają do
-`agent-runs/` (`pdi.runs`) dla tablicy DI Team. Plany:
+`agent-runs/` (`pdi.runs`) dla tablicy DI Team. Wyniki testów (`tests.completed` z DI Quality, kontrakt 0.28.0)
+też nie: trafiają do `test-results/` (`pdi.di_quality`) i są pokazywane przy bramce zmiany jako dowód, bez
+blokowania. Plany:
 docs/plan-g15-pdi.md, docs/plan-f4-pdi.md, docs/plan-f5-ocena-skutku.md, docs/plan-a3-licznik-akceptacji.md,
 docs/plan-a2b-pdi.md.
 """
@@ -32,6 +34,7 @@ from pdi import (
     autonomy,
     capture,
     contract,
+    di_quality,
     dispatch_local,
     escalate,
     flow,
@@ -57,6 +60,7 @@ ACCEPTED = {
     "shipscope": ("release.stage_changed", "feature.released", "decision.recorded"),
     "tf": ("gate.requested", "metric.breached", "run.started", "run.progress", "run.finished", "decision.recorded"),
     "ci_for_sdlc": ("gate.requested", "readiness.changed", "decision.recorded"),
+    di_quality.SENDER: (di_quality.EVENT_TYPE,),
 }
 # `decision.recorded` bez pola `origin` (kontrakt sprzed 0.16.0) przyjmujemy tylko od nadawców, którzy wysyłali
 # je wcześniej; nowi nadawcy podają pochodzenie (D2, contract/decision-record.md §8).
@@ -155,6 +159,7 @@ class Inbox:
         self.registry = registry
         self.changes = ChangeStore(registry)
         self.runs = runs.RunStore(registry)
+        self.test_results = di_quality.ResultStore(registry)
         self._dir = registry.root / "inbox"
         self._outbox = registry.root / "outbox"
         self._dispatch = dispatch or DispatchConfig(repo=None)
@@ -190,6 +195,8 @@ class Inbox:
             return self._record_decision(event)
         if event["type"] in runs.EVENT_TYPES:
             return self._record_run(event)
+        if event["type"] == di_quality.EVENT_TYPE:
+            return self._record_tests(event)
         payload = event["payload"]
         if self._known(event["id"]):
             return {"status": "duplicate", "item": self.get(event["id"])}
@@ -288,6 +295,22 @@ class Inbox:
             what = f"{run['run']} {event['type']}" + (f" ({run['status']})" if event["type"] == "run.finished" else "")
             warning = self.registry.commit([path], f"run {what}")
         return {"status": status, "item": None, "run": run, **({"warning": warning} if warning else {})}
+
+    def _record_tests(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Wynik testów z DI Quality (kontrakt 0.28.0): plik `test-results/<execution_id>.yaml`, bez pozycji.
+
+        Tylko dowód przy bramce: nie zmienia stanu zmiany, bramek, gotowości ani uruchamiania faz.
+        """
+        try:
+            status, result, path = self.test_results.apply(event)
+        except ValueError as e:
+            raise InvalidEvent(str(e)) from e
+        warning = None
+        if status == "recorded":
+            what = result.get("change") or result["subject"]["repo"]
+            warning = self.registry.commit([path], f"tests {result['execution_id']}: {result['outcome']} ({what})")
+        answer = {"status": status, "item": None, "execution_id": result["execution_id"]}
+        return {**answer, **({"warning": warning} if warning else {})}
 
     def _record_decision(self, event: dict[str, Any]) -> dict[str, Any]:
         """Decyzja podjęta u nadawcy → rejestr: `recorded` albo `duplicate` (to samo zdarzenie) z numerem `DEC`."""

@@ -8,16 +8,19 @@ from typing import Any
 
 import pytest
 
+from pdi.di_quality import ResultStore
 from pdi.inbox import Inbox
 from pdi.receiver import MAX_BODY, PATH, connection_line, main, make_server
 from pdi.registry import Registry
 from pdi.runs import RunStore
+from tests.test_di_quality import quality_event
 from tests.test_inbox import SECRET, gate_event, metric_event, readiness_event, released_event, sign, stage_event
 from tests.test_runs import finished, started
 
 TF_SECRET = "sekret-tf"  # noqa: S105 — sekret testowy
 FORM_TOKEN = "tok-formularza"  # noqa: S105 — token testowy
 CI_SECRET = "s-ci"  # noqa: S105 — sekret testowy
+QUALITY_SECRET = "s-quality"  # noqa: S105 — sekret testowy
 
 NOW = datetime(2026, 10, 23, 9, 30, tzinfo=UTC)
 TS = str(int(NOW.timestamp()))
@@ -169,6 +172,7 @@ def test_main_requires_secret(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) ->
 
     monkeypatch.delenv("PDI_TF_SIGNING_SECRET", raising=False)
     monkeypatch.delenv("PDI_CI_FOR_SDLC_SIGNING_SECRET", raising=False)
+    monkeypatch.delenv("PDI_DI_QUALITY_SIGNING_SECRET", raising=False)
 
     with pytest.raises(SystemExit, match="PDI_SHIPSCOPE_SIGNING_SECRET.*PDI_TF_SIGNING_SECRET"):
         main()
@@ -243,13 +247,86 @@ def test_main_reads_secrets_per_sender(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.delenv("PDI_SHIPSCOPE_SIGNING_SECRET", raising=False)
     monkeypatch.setenv("PDI_TF_SIGNING_SECRET", TF_SECRET)
     monkeypatch.setenv("PDI_CI_FOR_SDLC_SIGNING_SECRET", "s-ci")
+    monkeypatch.setenv("PDI_DI_QUALITY_SIGNING_SECRET", QUALITY_SECRET)
     monkeypatch.setattr("pdi.receiver.make_server", fake_make_server)
 
     with pytest.raises(Exception) as stopped:  # noqa: PT011 — Stop powstaje w podstawionym serwerze
         main()
 
     assert stopped.type is started["stop"]
-    assert started["secrets"] == {"tf": TF_SECRET, "ci_for_sdlc": "s-ci"}
+    assert started["secrets"] == {"tf": TF_SECRET, "ci_for_sdlc": "s-ci", "di-quality": QUALITY_SECRET}
+
+
+# --- DI Quality: tests.completed (kontrakt 0.28.0) ---
+
+
+@pytest.fixture
+def quality_server(registry: Registry) -> Iterator[HTTPServer]:
+    srv = make_server(Inbox(registry), {"tf": TF_SECRET, "di-quality": QUALITY_SECRET}, port=0, clock=lambda: NOW)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+def post_quality(server: HTTPServer, event: dict[str, Any], **kwargs: Any) -> tuple[int, dict[str, Any]]:
+    options: dict[str, Any] = {"path": "/events/di-quality", "event": event["type"], "prefix": "x-pdi"}
+    return post(server, encode(event), **{**options, "secret": QUALITY_SECRET, **kwargs})
+
+
+def test_di_quality_result_is_200_and_stored(quality_server: HTTPServer, registry: Registry) -> None:
+    status, answer = post_quality(quality_server, quality_event())
+    again, again_answer = post_quality(quality_server, quality_event())
+
+    assert (status, answer) == (200, {"status": "recorded", "item": None, "execution_id": "exec-1"})
+    assert (again, again_answer["status"]) == (200, "duplicate")
+    assert [r["execution_id"] for r in ResultStore(registry).for_change("CHG-12")] == ["exec-1"]
+    assert Inbox(registry).items(None) == []
+
+
+def test_di_quality_needs_its_own_signature(quality_server: HTTPServer, registry: Registry) -> None:
+    wrong_secret, _ = post_quality(quality_server, quality_event(), secret=TF_SECRET)
+    bad_signature, _ = post_quality(quality_server, quality_event(), signature="v1=00")
+
+    assert (wrong_secret, bad_signature) == (401, 401)
+    assert ResultStore(registry).all() == []
+
+
+def test_di_quality_path_without_secret_is_404(server: HTTPServer) -> None:
+    status, answer = post_quality(server, quality_event())
+
+    assert status == 404
+    assert "/events/di-quality" not in answer["error"]
+
+
+def test_di_quality_sends_only_test_results(quality_server: HTTPServer) -> None:
+    gate = gate_event(source="di-quality")
+
+    status, answer = post_quality(quality_server, gate)
+
+    assert status == 400
+    assert "gate.requested nie jest przyjmowane od source di-quality" in answer["error"]
+
+
+def test_test_results_only_through_the_di_quality_path(quality_server: HTTPServer) -> None:
+    from_tf = {**quality_event(), "source": "tf"}
+
+    via_tf, tf_answer = post_quality(quality_server, from_tf, path="/events/tf", secret=TF_SECRET)
+    wrong_source, source_answer = post_quality(quality_server, from_tf)
+
+    assert via_tf == 400 and "tests.completed nie jest przyjmowane od source tf" in tf_answer["error"]
+    assert wrong_source == 400 and "source" in source_answer["error"]
+
+
+def test_di_quality_schema_invalid_is_400_without_echoing(quality_server: HTTPServer, registry: Registry) -> None:
+    event = quality_event(failures=[{"test": "t", "message": "sekretny-tekst" * 100}])
+
+    status, answer = post_quality(quality_server, event)
+
+    assert status == 400
+    assert "payload.failures.0.message" in answer["error"] and "sekretny-tekst" not in answer["error"]
+    assert ResultStore(registry).all() == []
 
 
 # --- F3: formularz zgłoszeń ---
