@@ -12,12 +12,14 @@ from datetime import date
 from typing import Any, Literal, NotRequired
 
 import uvicorn
+from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.routes import create_protected_resource_routes
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp_types import ToolAnnotations
+from mcp_types import ListToolsResult, PaginatedRequestParams, ToolAnnotations
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 from typing_extensions import TypedDict  # pydantic na 3.11 wymaga TypedDict z typing_extensions
@@ -42,6 +44,7 @@ from pdi.dispatch import DispatchConfig
 from pdi.drafts import DecisionDrafts, DraftNotFound, DraftRefused
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import Inbox
+from pdi.mcp_app import APP_ONLY_TOOLS, DRAFT_CARD_HTML, DRAFT_CARD_URI
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
 from pdi.problems import InvalidProblem, ProblemNotFound, ProblemStore
 from pdi.registry import CannotSupersede, Decision, DecisionNotFound, InvalidDecision, Registry
@@ -196,15 +199,29 @@ DRAFT_FIELDS = (
 
 _WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True)
 _READ = ToolAnnotations(read_only_hint=True)
+_CARD_FIELDS = ("statement", "why", "kind", "options", "evidence", "assumptions", "consequences")
 
 
-class _AuthorizedServer(MCPServer):
+class _PdiServer(MCPServer):
+    """Serwer pdi: narzędzia karty MCP App (`mcp_app.APP_ONLY_TOOLS`) tylko dla klienta, który w tym żądaniu
+    deklaruje rozszerzenie MCP Apps. Klient bez niego pokazałby je modelowi jak zwykłe narzędzia, a wtedy model mógłby
+    sam zatwierdzić szkic; host z rozszerzeniem nie pokazuje modelowi narzędzi z `visibility: ["app"]`."""
+
+    async def _handle_list_tools(self, ctx: Any, params: PaginatedRequestParams | None) -> ListToolsResult:
+        result = await super()._handle_list_tools(ctx, params)
+        if client_supports_apps(ctx):
+            return result
+        return ListToolsResult(tools=[t for t in result.tools if t.name not in APP_ONLY_TOOLS])
+
+
+class _AuthorizedServer(_PdiServer):
     """Serwer HTTP z tokenami suity: lista i wywołania narzędzi według roli osoby z tokenu."""
 
-    def __init__(self, config: mcp_auth.McpAuthConfig, http: Http | None) -> None:
+    def __init__(self, config: mcp_auth.McpAuthConfig, http: Http | None, apps: Apps) -> None:
         super().__init__(
             "pdi",
             instructions=INSTRUCTIONS,
+            extensions=[apps],
             token_verifier=mcp_auth.SuiteTokenVerifier(config, http=http),
             auth=AuthSettings(
                 issuer_url=AnyHttpUrl(config.issuer),
@@ -267,13 +284,51 @@ def build_server(
     auth: mcp_auth.McpAuthConfig | None = None,
     http: Http | None = None,
 ) -> MCPServer:
-    server = MCPServer("pdi", instructions=INSTRUCTIONS) if auth is None else _AuthorizedServer(auth, http)
-
     def open_registry() -> Registry:
         try:
             return registry()
         except RuntimeError as e:
             raise ToolError(str(e)) from e
+
+    def card_decider(ctx: Context) -> dict[str, str]:
+        """Kto kliknął w karcie: osoba z tokenu suity (HTTP) albo właściciel lokalnego pdi (stdio)."""
+        if not client_supports_apps(ctx):
+            raise ToolError("This tool is only for the approval card (MCP Apps); approve the draft in the pdi console.")
+        who = mcp_auth.current_caller.get()
+        if who is not None:
+            return {"name": who.name, "sub": who.sub}
+        return {"name": os.environ.get("PDI_DECIDED_BY") or "stdio"}
+
+    # Karta zatwierdzenia (mcp_app.py): narzędzia tylko dla karty, nigdy dla modelu (AI szkicuje, człowiek zatwierdza).
+    apps = Apps()
+    apps.add_html_resource(DRAFT_CARD_URI, DRAFT_CARD_HTML, name="Decision draft", prefers_border=True)
+
+    @apps.tool(resource_uri=DRAFT_CARD_URI, visibility=["app"], annotations=_WRITE)
+    def approve_decision_draft(draft_id: str, sha256: str, ctx: Context) -> dict[str, Any]:
+        """Zatwierdzenie szkicu przyciskiem w karcie (tylko karta, nie model): ta sama zgoda co w konsoli, na ten
+        identyfikator i skrót treści. Potem karta wywołuje record_decision."""
+        by = card_decider(ctx)
+        try:
+            entry = DecisionDrafts(open_registry()).approve(draft_id, sha256, by=by)
+        except (DraftRefused, DraftNotFound) as e:
+            raise ToolError(str(e)) from e
+        return {"draft_id": entry["id"], "status": entry["status"], "approved_by": by["name"]}
+
+    @apps.tool(resource_uri=DRAFT_CARD_URI, visibility=["app"], annotations=_WRITE)
+    def reject_decision_draft(draft_id: str, sha256: str, reason: str, ctx: Context) -> dict[str, Any]:
+        """Odrzucenie szkicu przyciskiem w karcie (tylko karta, nie model); powód wraca do modelu."""
+        by = card_decider(ctx)
+        try:
+            entry = DecisionDrafts(open_registry()).reject(draft_id, sha256, by=by, reason=reason)
+        except (DraftRefused, DraftNotFound) as e:
+            raise ToolError(str(e)) from e
+        return {"draft_id": entry["id"], "status": entry["status"], "reason": entry["rejected_reason"]}
+
+    server = (
+        _PdiServer("pdi", instructions=INSTRUCTIONS, extensions=[apps])
+        if auth is None
+        else _AuthorizedServer(auth, http, apps)
+    )
 
     def open_inbox() -> Inbox:
         config = dispatch()
@@ -290,7 +345,7 @@ def build_server(
     def open_problems() -> ProblemStore:
         return ProblemStore(open_registry(), notify=ReporterNotifyConfig.from_env(), dispatch=dispatch())
 
-    @server.tool(annotations=_WRITE)
+    @server.tool(annotations=_WRITE, meta={"ui": {"resourceUri": DRAFT_CARD_URI}})
     def present_decision_draft(
         statement: str,
         why: str,
@@ -344,13 +399,18 @@ def build_server(
         except (InvalidDecision, DecisionNotFound, CannotSupersede) as e:
             raise ToolError(str(e)) from e
         console = (os.environ.get("PDI_CONSOLE_URL") or "").rstrip("/")
+        shown = entry["decision"]
         return {
             "draft_id": entry["id"],
             "sha256": entry["sha256"],
             "status": entry["status"],
+            # Dla karty MCP App: co człowiek zatwierdza (to samo, co konsola pokazuje przy szkicu).
+            "draft": {k: shown[k] for k in _CARD_FIELDS if k in shown},
+            "supersedes": entry.get("supersedes"),
             "approve_url": f"{console}/drafts/{entry['id']}" if console else None,
-            "next": f"Poproś człowieka o zatwierdzenie {entry['id']} w konsoli pdi (link albo `sdlc open` → Drafts); "
-            "po zatwierdzeniu wywołaj record_decision z draft_id i sha256.",
+            "next": f"Poproś człowieka o zatwierdzenie {entry['id']} w konsoli pdi (link albo `sdlc open` → Drafts) "
+            "albo w karcie szkicu, gdy host ją pokazuje (karta sama zapisuje decyzję); po zatwierdzeniu w konsoli "
+            "wywołaj record_decision z draft_id i sha256.",
         }
 
     @server.tool(annotations=_WRITE)

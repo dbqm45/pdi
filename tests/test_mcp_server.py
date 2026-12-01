@@ -76,6 +76,9 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "propose_process_changes",
         "change_context",
         "stale_problems",
+        # Karta MCP App (mcp_app.py): tylko dla karty; klient bez MCP Apps ich nie dostaje (test_mcp_app.py).
+        "approve_decision_draft",
+        "reject_decision_draft",
     }
     assert tools["list_decision_changes"].annotations.read_only_hint is True
     assert tools["flow_delays"].annotations.read_only_hint is True
