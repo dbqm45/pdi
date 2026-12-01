@@ -616,7 +616,8 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
   komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
 - AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości, AN4 katalog usług (przed N5), AN5
   procedura incydentu AI; N1 (drugi decydent), N5 (trzy poziomy powiadomień); DV2 część 2 (polityka bramek wg
-  ryzyka, po danych); DV8 (po `test-result` z DI Quality).
+  ryzyka, po danych); DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie
+  bramki złym wynikiem testów — po zebraniu danych **[decyzja]**.
 - Karta zatwierdzenia jako MCP App (4 pozycje w `TODO.md`); checki PR jako Definition of Done (plan przyjęty,
   wdrożenie odłożone, otwarte pytania o zakres **[decyzja]**).
 - **[decyzja]** instalacja tf w pdi (F0); szybki tor obok tf (`propozycja-szybki-tor.md`); DI Team jako osobny
@@ -635,7 +636,8 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Pierwszy płatny przebieg ewaluacji recenzenta AI (brak `ANTHROPIC_API_KEY`, ~0,1–0,2 USD); po nim cztery pozycje
   recenzenta **[serwer]**.
 - Refinement R2–R6 nie ruszone; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11) **[decyzja]**.
-- MCP `check_task` (prekontrola zlecenia dla tf); tabele z Confluence z nagłówkami; reguła „próg na granicy”.
+- Tabele z Confluence z nagłówkami; reguła „próg na granicy”. (MCP `check_task` zrobione 2026-12-01:
+  `dbqm45/ci_for_sdlc#159`, w tf tryb `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
 - Logowanie suity: połączenie kont z Admin Console, więcej organizacji na jednej instalacji.
 
 **DI Release (ShipScope)**
@@ -653,21 +655,20 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Lista sesji z wylogowaniem dla Admina (rola obowiązuje do końca 12-godzinnej sesji) **[decyzja]**.
 
 **DI Identity (di-identity)**
-- AC2: połączenia między aplikacjami w Admin Console **[decyzja]** (rekomendacja: tak); zaproszenia e-mailem (brak
-  SMTP) **[serwer]**.
-- Przekierowanie po domenie e-mail do dostawcy organizacji (AC1b.2) nie działa na Keycloak 26.4, także na jego
-  domyślnym przepływie i z domeną zweryfikowaną (znalezione 2026-11-30 testem na prawdziwym Keycloak; dziś taka
-  osoba idzie do Google, jej dostawca działa przyciskiem albo `kc_idp_hint`) — do zbadania. Strona logowania bez
-  formularza hasła: `dbqm45/di-identity#18`.
+- AC2 krok 1 zrobiony 2026-12-01 (`dbqm45/di-identity#19`: strona Applications, adresy w di-deploy `#3`); dalej:
+  stan połączeń z każdej aplikacji, tokeny i sekrety; ekran Connections (narzędzia zewnętrzne organizacji: GitHub,
+  Jira, Confluence, Figma, Miro) — do zaprojektowania. Zaproszenia e-mailem (brak SMTP) **[serwer]**.
+- Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
+  „nie działa” wzięło się z osoby testowej z hasłem, którą Keycloak 26.4 kieruje dalej (`#20`).
 
 **DI Channels (di-channels)**
-- Wersjonowanie: wciąż 0.0.0, brak workflow wydań (obraz ma tylko `latest`/`sha-…`) **[decyzja]**.
+- Wydania od 0.1.0 (`dbqm45/di-channels#16`, obraz `:0.1.0`).
 - Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci).
 
-**DI Quality (qa-platform)** — brak połączenia z suitą: zdarzenie `test-result` w kontrakcie (pytanie 7
-**[decyzja]**), wpis w `suite.yaml`, logowanie przez suitę; usługa centralna i UI dopiero po lokalnym przepływie.
+**DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
+kontrakt 0.28.0, wpis w `suite.yaml`); zostaje logowanie przez suitę; usługa centralna i UI dopiero po lokalnym przepływie.
 
-**DI Contract (di-contract)** — schematy incydentu (AN2), wyniku testów i katalogu usług (AN4) nie istnieją;
+**DI Contract (di-contract)** — schematy incydentu (AN2) i katalogu usług (AN4) nie istnieją (wynik testów: 0.28.0);
 konwencje `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
