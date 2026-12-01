@@ -149,7 +149,7 @@ Stan na 2026-10-27, sprawdzony na gałęziach `main` wszystkich repozytoriów.
 | A7 review uproszczone | do zrobienia | | AI review w CI jest (tf #86); brakuje trybu `review.light` i listy wrażliwych ścieżek; wymaga działającego CI |
 | A8 lustro Jira ↔ repo | do zrobienia | | |
 | K-1 Claude jako interfejs | zrobione | ci_for_sdlc #74; ShipScope #114 | trzy lokalne serwery stdio obok siebie: pdi (decyzje i skrzynka), ci_for_sdlc (`packages/mcp`, gotowość) i ShipScope (`adapters/mcp`, stan wydań); oba nowe tylko do odczytu, bez zatwierdzania (DA5 otwarta). Odczyty API ci_for_sdlc wymagają tokenu, gdy ustawiony jest `CI_READ_TOKEN`, a serwer MCP wysyła go jako `CI_SDLC_TOKEN` (K1b, ci_for_sdlc #80) |
-| K-2 skrzynka i oś zdarzeń w UI | do zrobienia | | skrzynka i graf śladu są w pdi po stronie danych; brakuje interfejsu |
+| K-2 skrzynka i oś zdarzeń w UI | zrobione (konsola lokalna) | pdi | konsola: `/inbox` (skrzynka z decyzjami przyciskiem), `/trace/<CHG>` (graf śladu z plikami i diffem), `/flow` (gdzie zmiana czeka); konsola jako usługa czeka na DA4 |
 | K-3 rozmowa w konsoli | do zrobienia | | |
 | K-4 graf śladu i panel w Jirze | do zrobienia | | makieta ekranów: [`design/konsola/`](../design/konsola/README.md) |
 

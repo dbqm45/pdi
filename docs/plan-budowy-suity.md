@@ -538,6 +538,18 @@ Stan 2026-11-30: **suita gotowa do uruchomienia na jednej maszynie; brakuje tylk
 - **Kontrakt 0.27.0 wszędzie:** tf #475, ci_for_sdlc #157, ShipScope #143, di-identity #17, szablon #5; `suite.yaml` zgodny z repozytoriami (`check_suite.py --live`, di-contract #41).
 - **Poprawki znalezione przy próbach:** konsola i realm `master` Keycloak były publiczne (blokada w `Caddyfile` nie działała, di-identity #16); konsola przez tunel SSH (`KC_HOSTNAME_ADMIN`); zdalny MCP pdi za proxy (`PDI_MCP_PUBLIC_URL`, pdi #239); SIGTERM w DI Channels (#15); dostawca Google bierze nazwę użytkownika z identyfikatora, nie z e-maila (to rozwiązuje wątpliwość DI3 z 2026-11-25; sprawdzić z prawdziwym klientem).
 
+Stan 2026-12-01: **role per organizacja, pakiety i Connections; próba generalna na nowych obrazach przeszła.** Zrobione:
+- **Role per organizacja** (plan `di-identity/docs/plan-role-per-organizacja.md`, kroki 1–6): Keycloak 26.7 (di-deploy #8);
+  rola trzymana w grupie organizacji `<klient>:<rola>`, claim `organization.<alias>.resource_access.<klient>.roles`
+  z zakresu `organization:*`; wszystkie aplikacje czytają rolę tylko z organizacji (szablon, di-identity, pdi #24,
+  DI Release, DI Definition, DI Release Control #11); `roles migrate [apply]` przenosi role nadane w całym realmie.
+- **Pakiety (DS2)**: Admin Console włącza i wyłącza aplikacje organizacji (`admin_applications_off`, migracja 004).
+- **Connections krok 1b**: konsola pyta każdą aplikację o stan połączeń podpisanym `GET /api/suite/connections`
+  (kontrakt 0.29.0; DI Release, DI Decision, DI Definition, DI Channels).
+- **Próba generalna, części 4–6** (`di-deploy/README.md`): aktualizacja działającej suity, Keycloak 26.4 → 26.7, migracja
+  ról na nowych obrazach; `smoke.sh` 15/15, token agenta z rolą tylko w organizacji, MCP pdi przyjmuje go.
+- `suite.yaml` z bieżącymi wersjami (di-contract #45).
+
 Równolegle z tą tabelą idą kroki D1–D9 z §3a (decyzje widoczne w całej suicie). Kroki N1–N5 z §3b (routing i terminy) idą za krokami 8 i 17.
 Kroki AN1–AN7 z §3c idą w terminach podanych w tabeli tam (AN1 przed krokiem 14). Kroki DV1–DV8 z §3d idą równolegle, w kolejności podanej tam. Etapy AC2–AC4 Admin Console (§2b) idą za krokami 14b, 8 i 16. Poza tabelą, do wstawienia po decyzjach: `consulted` w decyzji i „Ask team” (T4), zdarzenie `test-result`
 i wysyłka z `qa summary` (DI Quality), konektor DI Release → DI Release Control, bramki B4/B5 z fabryki.
@@ -682,5 +694,8 @@ di-channels i data listy `TODO.md` (`dbqm45/ci_for_sdlc#158`; data w `ROADMAP.md
 Release Control FR-003 (`dbqm45/evdt-shipscope-flags#9`); ShipScope ślad audytowy w `FEATURES` (`#145`) i znaczniki
 konfliktu w `design-docs/TODO.md` (`#144`). Ostrzeżenie `No CI_READ_TOKEN` w trybie kont było już poprawione
 (ci_for_sdlc #156).
+Poprawione 2026-12-01: K-2 w `plan-automatyzacja-i-konsola.md` (skrzynka i graf śladu są w konsoli), „jeszcze nie
+zrobione” w `17-tozsamosc-suity.md`, „role realmowe” w README di-identity (`dbqm45/di-identity#31`), opis logowania w
+CLAUDE.md Release Control (`dbqm45/evdt-shipscope-flags#12`).
 - Tabela §1 tego planu jest stanem z 2026-11-22; bieżący stan to §4 i ta sekcja.
 

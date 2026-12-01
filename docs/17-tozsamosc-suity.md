@@ -161,8 +161,9 @@ zapisany w `run.finished`, więc audyt wiąże commit z agentem i właścicielem
   `azp` wskazuje tę aplikację albo klienta z `OIDC_AUTHORIZED_PARTIES`; token agenta tylko od klienta `agent-…`.
 - **Organizacje w API:** wyszukiwanie z `exact=true` porównuje nazwę, nie alias; `di-identity` szuka po aliasie.
 - **Konto usługowe agenta** może być członkiem organizacji, a jego atrybuty (`kind`, `owner`) trafiają do tokenu.
-- **Jeszcze nie zrobione:** wdrożenie na Hetznerze, logowanie prawdziwym kontem Google, ukrycie formularza hasła na
-  stronie logowania, przekierowanie do dostawcy organizacji po domenie — w kolejnych krokach (README `di-identity`).
+- **Zrobione później:** strona logowania bez formularza hasła (di-identity #18), przekierowanie do dostawcy organizacji
+  po domenie (#20), role per organizacja (Keycloak 26.7, `docs/plan-role-per-organizacja.md` w di-identity).
+- **Jeszcze nie zrobione:** wdrożenie na serwerze (`dbqm45/di-deploy`) i logowanie prawdziwym kontem Google.
 
 ## 3. Przejście aplikacji
 
