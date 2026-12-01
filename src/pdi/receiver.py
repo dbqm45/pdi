@@ -7,7 +7,9 @@ wszędzie ten sam: `v1=<hex HMAC-SHA256(sekret nadawcy, "<timestamp>.<body>")>`.
 sekretu odpowiada 404. `GET /events/<nadawca>` z nagłówkiem `<prefiks>-event: ping` i podpisem nad pustą treścią
 odpowiada 200: tak ShipScope sprawdza połączenie z pdi (Settings → pdi, co godzinę). Z `PDI_SHIPSCOPE_URL`
 i `PDI_SHIPSCOPE_TOKEN` odbiornik czyta przy starcie i raz dziennie stan połączenia w ShipScope i wypisuje go na stderr;
-ten odczyt jest dla ShipScope potwierdzeniem, że pdi go czyta. Formularz zgłoszeń (F3):
+ten odczyt jest dla ShipScope potwierdzeniem, że pdi go czyta. Z `PDI_SUITE_CONNECTIONS_SECRET`
+i `PDI_SUITE_ORGANIZATION` `GET /api/suite/connections?organization=<alias>` podaje konsoli suity stan
+połączenia z GitHubem (`pdi.suite_connections`, podpis `X-DI-*` nad ścieżką z zapytaniem). Formularz zgłoszeń (F3):
 `GET /problems/new?t=<PDI_FORM_TOKEN>` i `POST /problems` (`pdi.form`), bez tokenu 404. Biblioteka standardowa, jeden
 wątek (plus wątek w tle odczytu ShipScope). ShipScope wysyła tylko na publiczne `https://`, więc
 przed odbiornikiem stoi proxy TLS albo tunel. Kod 2xx kończy ponowienia nadawcy.
@@ -26,7 +28,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pdi import agents_pause, form
+from pdi import agents_pause, form, suite_connections
 from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import BadSignature, Inbox, InvalidEvent, verify_signature
@@ -63,6 +65,8 @@ def make_server(
     port: int = DEFAULT_PORT,
     clock: Callable[[], datetime] = _utc_now,
     form_token: str | None = None,
+    console: suite_connections.ConsoleLink | None = None,
+    dispatch: DispatchConfig | None = None,
 ) -> HTTPServer:
     """Serwer HTTP odbiornika; `secrets`: nadawca → sekret podpisu; `form_token` włącza formularz zgłoszeń;
     `port=0` wybiera wolny port (testy)."""
@@ -121,6 +125,8 @@ def make_server(
             url = urlsplit(self.path)
             if url.path == AGENTS_STATUS:
                 return self._agents_status(url.query)
+            if url.path == suite_connections.SUMMARY_PATH:
+                return self._connections(url.query)
             sender = url.path.removeprefix(PREFIX) if url.path.startswith(PREFIX) else ""
             if sender in SENDERS:
                 return self._ping(sender)
@@ -152,6 +158,28 @@ def make_server(
                 self._answer(200, agents_pause.status(inbox.registry, change))
             except ValueError as e:
                 self._answer(400, {"error": str(e)})
+
+        def _connections(self, query: str) -> None:
+            """Stan połączenia z GitHubem dla konsoli suity: podpis nad `<timestamp>.<ścieżka z zapytaniem>`."""
+            if console is None:
+                return self._answer(404, {"error": "Nie ma takiej strony."})
+            try:
+                verify_signature(
+                    console.secret,
+                    self.headers.get("x-di-timestamp"),
+                    self.path.encode(),
+                    self.headers.get("x-di-signature"),
+                    now=clock(),
+                )
+            except BadSignature as e:
+                return self._answer(401, {"error": str(e)})
+            organization = suite_connections.organization_of(query)
+            if organization is None:
+                return self._answer(400, {"error": "organization: jeden alias organizacji suity."})
+            connection = suite_connections.github_connection(
+                dispatch or DispatchConfig(repo=None), inbox.changes.all(status=None)
+            )
+            self._answer(200, suite_connections.summary(organization, console.organization, connection, clock()))
 
         def _ping(self, sender: str) -> None:
             """Podpisany ping nadawcy: sprawdza sekret, niczego nie zapisuje."""
@@ -261,11 +289,21 @@ def main() -> None:
         reporters=ReporterNotifyConfig.from_env(),
         channels=ChannelsConfig.from_env(),
     )
-    server = make_server(inbox, secrets, host=host, port=port, form_token=form_token)
+    try:
+        console = suite_connections.ConsoleLink.from_env()
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    server = make_server(
+        inbox, secrets, host=host, port=port, form_token=form_token, console=console, dispatch=DispatchConfig.from_env()
+    )
     shipscope = ShipScopeConfig.from_env()
     if shipscope.url:
         watch_shipscope(shipscope)
-    paths = ", ".join([*(PREFIX + s for s in secrets), *(["/problems/new"] if form_token else [])])
+    paths = ", ".join([
+        *(PREFIX + s for s in secrets),
+        *(["/problems/new"] if form_token else []),
+        *([suite_connections.SUMMARY_PATH] if console else []),
+    ])  # fmt: skip
     sys.stderr.write(f"pdi-receiver: nasłuchuje na http://{host}:{port} ({paths})\n")
     server.serve_forever()
 
