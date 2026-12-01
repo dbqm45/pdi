@@ -105,13 +105,13 @@ Learnings” (C. Hobbs, 2026-10); wymagania sprawdzić w specyfikacji na modelco
 Apps pozwala serwerowi dołączyć do narzędzia interfejs (`ui://…`), który host (Claude.ai, desktop, VS Code)
 renderuje w rozmowie; przyciski wołają narzędzia przez hosta. Obsługę w hostach i pola specyfikacji sprawdzić
 na apps.extensions.modelcontextprotocol.io z datą przed planem [niezweryfikowane]. Dotyczy etapu 2 (zdalny connector).
-- [ ] **„AI szkicuje, człowiek zatwierdza” jako karta, nie jako „tak” w czacie:** `present_decision_draft` pokazuje
+- [x] (zrobione 2026-12-01: `src/pdi/mcp_app.py`, `tests/test_mcp_app.py`; specyfikacja stabilna 2026-01-26, obsługa w `mcp` 2.3; zatwierdzenie i odrzucenie to `approve_decision_draft`/`reject_decision_draft` z `visibility: ["app"]`, a `record_decision` woła karta po zgodzie) **„AI szkicuje, człowiek zatwierdza” jako karta, nie jako „tak” w czacie:** `present_decision_draft` pokazuje
   szkic (stwierdzenie, uzasadnienie, opcje, założenia ze statusami epistemicznymi) z przyciskami Zatwierdź / Popraw /
   Odrzuć. `record_decision` z widocznością tylko dla App (`_meta.ui.visibility: ["app"]`), więc model nie zapisze
   decyzji bez kliknięcia człowieka — to wzmacnia zasadę z §2 `docs/14-pdi-standalone.md` mechanizmem zamiast prośbą.
-- [ ] Zatwierdzenie przez ID szkicu i jego wersję (hash pól), nie przez przesłanie całego tekstu: karta sprzed
+- [x] (zrobione: zgoda na `draft_id` i `sha256` jak w konsoli, inny skrót → odmowa; powód odrzucenia i wynik zapisu wracają do modelu przez `ui/update-model-context`, „Ask for changes” przez `ui/message`) Zatwierdzenie przez ID szkicu i jego wersję (hash pól), nie przez przesłanie całego tekstu: karta sprzed
   poprawki zostaje odrzucona. Powód odrzucenia wraca do kontekstu modelu, żeby kolejny szkic go uwzględnił.
-- [ ] Fallback: host bez MCP Apps dostaje szkic jako treść strukturalną i dotychczasowe potwierdzenie w rozmowie.
+- [x] (zrobione: klient, który w żądaniu nie deklaruje `io.modelcontextprotocol/ui`, nie dostaje narzędzi karty na liście, a ich wywołanie odmawia; zostaje link do konsoli) Fallback: host bez MCP Apps dostaje szkic jako treść strukturalną i dotychczasowe potwierdzenie w rozmowie.
 - [ ] Pomiar: karta ma skrócić czas zapisu (W2, mediana ≤ 60 s) — porównać z `/record-decision` w dogfoodingu.
 
 ## Zatwierdzenie bramki związane z dowodem (zapisane 2026-10-29)
