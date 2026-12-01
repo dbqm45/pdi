@@ -37,5 +37,7 @@ ich zależności wynikają z tego, co pokazują.
 - Każdy pakiet z co najmniej dwiema aplikacjami zawiera **DI Identity z Admin Console**: jedno logowanie, role per
   aplikacja, ekrany Applications i Connections. Pojedyncza aplikacja może mieć własne logowanie.
 - DI Channels, DI Team i DI Assistant nie są oferowane osobno, tylko w pakiecie z aplikacjami, których wymagają;
-  Admin Console nie pozwoli ich włączyć bez tych aplikacji (do zrobienia razem z rolami per aplikacja).
+  Admin Console nie pozwala ich włączyć bez tych aplikacji: strona Applications włącza i wyłącza aplikacje per
+  organizacja i pokazuje pakiety (`dbqm45/di-identity` `docs/plan-admin-console-packages.md`; dziś reguła dla DI
+  Channels, DI Team i DI Assistant dojdą, gdy staną się klientami DI Identity).
 - Pakiety mogą się łączyć: Release i Agentic delivery to po prostu pięć aplikacji, bez osobnej oferty.
