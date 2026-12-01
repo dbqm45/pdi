@@ -172,7 +172,8 @@ def test_start_asks_with_pkce_state_and_nonce_without_email() -> None:
     q = dict(urllib.parse.parse_qsl(parts.query))
     assert f"{parts.scheme}://{parts.netloc}{parts.path}" == f"{ISSUER}/protocol/openid-connect/auth"
     assert q["client_id"] == "di-decision"
-    assert q["scope"] == "openid profile"
+    # `organization:*`: claim `organization` także dla osoby w kilku organizacjach, przed i po rolach per organizacja.
+    assert q["scope"] == "openid profile organization:*"
     assert q["redirect_uri"] == "http://127.0.0.1:8788/callback"
     assert q["code_challenge_method"] == "S256"
     assert q["code_challenge"] == _b64(hashlib.sha256(checks.verifier.encode()).digest())
@@ -359,3 +360,67 @@ def test_main_needs_no_console_token_with_the_suite(monkeypatch: pytest.MonkeyPa
         console.main()
     assert built["suite"] is not None
     assert built["suite"].config.organization == "acme"
+
+
+# --- role per organizacja (di-identity docs/plan-role-per-organizacja.md, krok 2) ---
+
+
+def _signed_in(claims: dict[str, Any]) -> suite_login.Person:
+    fake = FakeIssuer()
+    fake.claims = claims
+    client = suite_login.SuiteClient(CONFIG, redirect_uri="http://127.0.0.1:8788/callback", http=fake)
+    url, checks = client.start()
+    return client.finish(dict(urllib.parse.parse_qsl(fake.approve(url)))["code"], checks)
+
+
+def _per_org(organization: Any, resource_access: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"sub": "sub-1", "name": "Ola Test", "organization": organization, "resource_access": resource_access or {}}
+
+
+def test_a_list_claim_works_as_today() -> None:
+    person = _signed_in(_person(["viewer"], ["globex", "acme"]))
+    assert person.organizations == ("globex", "acme") and person.roles == ("viewer",)
+    assert suite_login.access(person, CONFIG) == "read"
+
+
+def test_an_object_claim_gives_the_roles_of_the_configured_organization() -> None:
+    claim = {"acme": {"resource_access": {"di-decision": {"roles": ["editor"]}}, "groups": ["/di-decision/editor"]}}
+    # Zwykły `resource_access` po przejściu nie ma tych ról; gdyby miał inne, wygrywa organizacja.
+    person = _signed_in(_per_org(claim, {"di-decision": {"roles": ["viewer"]}}))
+    assert person.organizations == ("acme",) and person.roles == ("editor",)
+    assert suite_login.access(person, CONFIG) == "decide"
+
+
+def test_roles_of_another_organization_are_not_granted() -> None:
+    claim = {"acme": {"groups": []}, "globex": {"resource_access": {"di-decision": {"roles": ["admin"]}}}}
+    person = _signed_in(_per_org(claim))
+    assert person.organizations == ("acme", "globex") and person.roles == ()
+    with pytest.raises(suite_login.Refused, match="no role"):
+        suite_login.access(person, CONFIG)
+    only_globex = _signed_in(_per_org({"globex": {"resource_access": {"di-decision": {"roles": ["admin"]}}}}))
+    with pytest.raises(suite_login.Refused, match="not a member"):
+        suite_login.access(only_globex, CONFIG)
+
+
+def test_a_person_in_two_organizations_gets_the_roles_of_this_one() -> None:
+    claim = {
+        "globex": {"resource_access": {"di-decision": {"roles": ["admin"]}}, "groups": []},
+        "acme": {"resource_access": {"di-decision": {"roles": ["viewer"]}, "di-release": {"roles": ["admin"]}}},
+    }
+    person = _signed_in(_per_org(claim))
+    assert person.roles == ("viewer",)
+    assert suite_login.access(person, CONFIG) == "read"
+
+
+def test_an_object_claim_without_nested_roles_falls_back_to_top_level_roles() -> None:
+    person = _signed_in(_per_org({"acme": {"groups": []}}, {"di-decision": {"roles": ["editor"]}}))
+    assert suite_login.access(person, CONFIG) == "decide"
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [None, "acme", 7, {"acme": "editor"}, {"acme": {"resource_access": ["di-decision"]}},
+     {"acme": {"resource_access": {"di-decision": {"roles": [1, None]}}}}],
+)  # fmt: skip
+def test_odd_claim_shapes_give_no_nested_roles(claim: Any) -> None:
+    assert suite_login.client_roles({"organization": claim}, "acme", "di-decision") == ()

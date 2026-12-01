@@ -29,6 +29,8 @@ from pdi.suite_login import (
     UnknownKey,
     UrllibHttp,
     _strings,
+    client_roles,
+    organizations,
     signed_claims,
 )
 
@@ -36,9 +38,13 @@ DEFAULT_PORT = 8790
 LOOPBACK = "127.0.0.1"
 AUDIENCE = "di-decision"
 CLIENT_ID = "di-decision-mcp"
-# Jedyny zakres, o który prosi klient MCP (metadane zasobu): bez tego wziąłby całą listę wystawcy, z `email` (DI3) i
-# `offline_access`, i Keycloak odmówiłby logowania. Role i organizacja przychodzą w domyślnych zakresach klienta.
-SCOPES = ["openid"]
+# Zakresy, o które prosi klient MCP (`scopes_supported` w metadanych zasobu): bez nich wziąłby całą listę wystawcy, z
+# `email` (DI3), i Keycloak odmówiłby logowania. `organization:*` daje claim `organization` także osobie w kilku
+# organizacjach (dziś lista, po przejściu na role per organizacja obiekt z rolami); nigdy z `organization:<alias>`.
+SCOPES = ["openid", "organization:*"]
+# Zakresy, których serwer wymaga w tokenie: tylko `openid`. Członkostwo i role sprawdza `caller()` z claimów, a tokeny
+# agentów (`client_credentials`) i tokeny sprzed zmiany nie muszą nieść `organization:*` w `scope`.
+REQUIRED_SCOPES = ["openid"]
 DISCOVERY_TTL_SECONDS = 3600
 JWKS_REFRESH_SECONDS = 300
 
@@ -129,14 +135,12 @@ def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
         (v for v in (claims.get("name"), claims.get("preferred_username")) if isinstance(v, str) and v.strip()), sub
     )
     kind: Literal["person", "agent"] = "agent" if claims.get("kind") == "agent" else "person"
-    access_claim = claims.get("resource_access")
-    own = access_claim.get(config.audience) if isinstance(access_claim, dict) else None
-    roles = _strings(own.get("roles")) if isinstance(own, dict) else ()
+    roles = client_roles(claims, config.organization, config.audience)
 
     def refused(reason: str) -> Caller:
         return Caller(sub=sub, name=name.strip()[:200], kind=kind, access=None, reason=reason)
 
-    if config.organization not in _strings(claims.get("organization")):
+    if config.organization not in organizations(claims.get("organization")):
         return refused("Your suite account is not a member of the organization that uses this pdi.")
     if "admin" in roles or "editor" in roles:
         access: Access = "write"

@@ -13,11 +13,13 @@ from typing import Any, Literal, NotRequired
 
 import uvicorn
 from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.routes import create_protected_resource_routes
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import AnyHttpUrl
+from starlette.applications import Starlette
 from typing_extensions import TypedDict  # pydantic na 3.11 wymaga TypedDict z typing_extensions
 
 from pdi import (
@@ -208,10 +210,25 @@ class _AuthorizedServer(MCPServer):
                 issuer_url=AnyHttpUrl(config.issuer),
                 resource_server_url=AnyHttpUrl(config.resource_url),
                 validate_token_resource=False,  # odbiorcę (`aud`) sprawdza SuiteTokenVerifier
-                required_scopes=mcp_auth.SCOPES,
+                required_scopes=mcp_auth.REQUIRED_SCOPES,
             ),
         )
         self.pdi_auth = config
+
+    def streamable_http_app(self, *args: Any, **kwargs: Any) -> Starlette:
+        """Aplikacja HTTP SDK z metadanymi zasobu ogłaszającymi `mcp_auth.SCOPES`.
+
+        SDK ogłasza w `scopes_supported` te same zakresy, których wymaga w tokenie; pdi ogłasza `organization:*`
+        (o nie prosi klient MCP), a wymaga tylko `openid` (`mcp_auth.REQUIRED_SCOPES`)."""
+        app = super().streamable_http_app(*args, **kwargs)
+        meta = create_protected_resource_routes(
+            resource_url=AnyHttpUrl(self.pdi_auth.resource_url),
+            authorization_servers=[AnyHttpUrl(self.pdi_auth.issuer)],
+            scopes_supported=list(mcp_auth.SCOPES),
+        )
+        paths = {r.path for r in meta}
+        app.router.routes[:] = [*meta, *(r for r in app.router.routes if getattr(r, "path", None) not in paths)]
+        return app
 
     def _caller(self) -> mcp_auth.Caller:
         token = get_access_token()

@@ -30,6 +30,9 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 DEFAULT_CLIENT_ID = "di-decision"
 CLOCK_SKEW_SECONDS = 60
+# `organization:*` daje claim `organization` także osobie w kilku organizacjach: dziś listę aliasów, po przejściu na
+# role per organizacja obiekt po aliasie z rolami. Nigdy razem z `organization:<alias>` (Keycloak: `invalid_scope`).
+SCOPE = "openid profile organization:*"
 TIMEOUT_SECONDS = 5
 LOGIN_TTL_SECONDS = 10 * 60
 SESSION_TTL_SECONDS = 12 * 60 * 60
@@ -162,6 +165,32 @@ def _strings(value: Any) -> tuple[str, ...]:
     return ()
 
 
+def organizations(value: Any) -> tuple[str, ...]:
+    """Aliasy organizacji z claimu `organization`: dziś lista aliasów, po przejściu na role per organizacja obiekt
+    po aliasie (docs/plan-konsola-tozsamosc.md, „Role per organizacja”). Każdy inny kształt to brak organizacji."""
+    if isinstance(value, dict):
+        return tuple(k for k in value if isinstance(k, str) and k)
+    return _strings(value)
+
+
+def client_roles(claims: Mapping[str, Any], organization: str, client_id: str) -> tuple[str, ...]:
+    """Role klienta `client_id` w organizacji `organization`.
+
+    Z `organization[<alias>].resource_access.<klient>.roles`, gdy claim jest obiektem i ta lista nie jest pusta;
+    inaczej (okres przejściowy, dzisiejszy realm) ze zwykłego `resource_access.<klient>.roles`. Nigdy role innej
+    organizacji."""
+    org_claim = claims.get("organization")
+    entry = org_claim.get(organization) if isinstance(org_claim, dict) else None
+    nested = entry.get("resource_access") if isinstance(entry, dict) else None
+    own = nested.get(client_id) if isinstance(nested, dict) else None
+    roles = _strings(own.get("roles")) if isinstance(own, dict) else ()
+    if roles:
+        return roles
+    top = claims.get("resource_access")
+    own = top.get(client_id) if isinstance(top, dict) else None
+    return _strings(own.get("roles")) if isinstance(own, dict) else ()
+
+
 def signed_claims(token: str, keys: Any) -> dict[str, Any]:
     """Treść JWT podpisanego RS256 kluczem z JWKS wystawcy (`keys`), wybranym po `kid`; inaczej SuiteSignInError.
 
@@ -222,7 +251,7 @@ class SuiteClient:
         query = urllib.parse.urlencode({
             "client_id": self.config.client_id,
             "response_type": "code",
-            "scope": "openid profile",
+            "scope": SCOPE,
             "redirect_uri": self.redirect_uri,
             "state": checks.state,
             "nonce": checks.nonce,
@@ -265,10 +294,10 @@ class SuiteClient:
         name = next(
             (v for v in (claims.get("name"), claims.get("preferred_username")) if isinstance(v, str) and v.strip()), sub
         )
-        access_claim = claims.get("resource_access")
-        own = access_claim.get(self.config.client_id) if isinstance(access_claim, dict) else None
-        roles = _strings(own.get("roles")) if isinstance(own, dict) else ()
-        return Person(sub=sub, name=name.strip()[:200], organizations=_strings(claims.get("organization")), roles=roles)
+        roles = client_roles(claims, self.config.organization, self.config.client_id)
+        return Person(
+            sub=sub, name=name.strip()[:200], organizations=organizations(claims.get("organization")), roles=roles
+        )
 
 
 @dataclass(frozen=True)
