@@ -5,7 +5,8 @@ nasłuchuje **tylko na 127.0.0.1**, z tokenem sesji w URL (jak formularz zgłosz
 `src/pdi/form.py`). Pokazuje tablicę w trzech pasach (Z7a), ślad zmiany z panelem „Pliki” i bocznym postępem
 na żywo (DZ18), skrzynkę z przyciskami decyzji, read-only rejestr/autonomię i tablicę „Now” (DI Team T3:
 przebiegi agentów z `agent-runs/` w kolumnach In progress / Awaiting decision / In review / Done,
-filtr „Started by”). Nic nie pisze do klonu produktu;
+filtr „Started by”). Przy bramce i na śladzie zmiany — wyniki testów z DI Quality (`pdi.di_quality`), tylko do
+wglądu. Nic nie pisze do klonu produktu;
 pliki pokazuje tylko z białej listy, bez symlinków i bez treści, która wygląda na sekret.
 
 Bezpieczeństwo:
@@ -58,6 +59,7 @@ from pdi import (
     autonomy,
     consult,
     delays,
+    di_quality,
     dispatch_local,
     drafts,
     escalate,
@@ -168,6 +170,7 @@ button.warn{background:#fff;color:#A1271D;border-color:#A1271D}
 .grid{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:flex-start}
 small{color:#5B6878}
 .err{color:#A1271D;font-weight:600}
+.tests{border-left:3px solid #DDE3EA;padding-left:8px;margin:6px 0}
 .ok{color:#17663A}
 """
 
@@ -230,6 +233,7 @@ class Deps:
         self.escalations = escalate.Escalations(registry.root, now=registry.now)  # T7
         self.sprint_results = sprintdeck.ResultsStore(registry.root)  # wyniki pokoju sprintdecka
         self.changes = ChangeStore(registry)
+        self.test_results = di_quality.ResultStore(registry)  # wyniki testów z DI Quality (kontrakt 0.28.0)
         self.checkout = checkout
         self.git = git or _git_run
 
@@ -554,6 +558,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         "<div class='grid'><div>"
         f"<h2>Kroki</h2>{steps_html}"
         f"<h2>Pliki zmiany</h2>{files}"
+        f"{_change_tests_html(deps, change, state)}"
         f"{_pr_loop_table(state.get('pr_loop'))}"
         "</div>"
         f"<aside class='side'>{progress_html}</aside>"
@@ -975,7 +980,7 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             f'<span class="pill">{_escape(item["kind"])}</span> '
             f'<span class="pill open">czeka</span></h2>'
             f"<p><strong>{_escape(item.get('summary'))}</strong></p>"
-            f"{_risk_html(item)}{_pin_html(item)}"
+            f"{_risk_html(item)}{_pin_html(item)}{_item_tests_html(deps, item)}"
             f"{_ask_html(deps, item, viewer)}{_escalate_html(deps, item, viewer)}"
             f'<form method="post" action="/inbox/{_escape(item["id"])}/decide?t={_escape(token)}">'
             f'<input type="hidden" name="t" value="{_escape(token)}">'
@@ -1280,6 +1285,107 @@ def _pin_html(item: dict[str, Any]) -> str:
         return ""
     commit = f" · commit {_escape(str(item.get('artifact_commit'))[:12])}" if item.get("artifact_commit") else ""
     return f"<p><small>artefakt: {_escape(str(digest)[:12])}{commit} — zgoda dotyczy tej wersji</small></p>"
+
+
+_TESTS_OUTCOME = {"passed": "przeszły", "failed": "nie przeszły", "error": "błąd przebiegu"}
+TESTS_SHOWN = 3  # najnowsze wyniki (po jednym na commit) na karcie bramki
+
+
+def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_shown: int) -> str:
+    """Jeden wynik testów z DI Quality jako dowód: wynik, liczby, commit (wobec artefaktu bramki), środowisko,
+    zakres, atrapy, czas, raport, odcisk i do `failures_shown` nieudanych testów. Wszystko z zewnątrz po escapie."""
+    counts = r.get("counts") or {}
+    subject = r.get("subject") or {}
+    outcome = str(r.get("outcome"))
+    label = _TESTS_OUTCOME.get(outcome, outcome)
+    numbers = f"{counts.get('passed', 0)}/{counts.get('total', 0)} przeszło · {counts.get('failed', 0)} nie przeszło"
+    for key, word in (("skipped", "pominięte"), ("errored", "z błędem")):
+        if counts.get(key):
+            numbers += f" · {counts[key]} {word}"
+    commit = str(subject.get("commit") or "")
+    parts = [_escape(numbers), f"commit <code>{_escape(commit[:12])}</code>"]
+    for key, word in (("environment", "środowisko"), ("version", "wersja")):
+        if subject.get(key):
+            parts.append(f"{word} {_escape(_sanitize_text(subject[key], limit=100))}")
+    if r.get("scope"):
+        parts.append(f"zakres {_escape(r['scope'])}")
+    finished = r.get("finished_at") or r.get("occurred_at")
+    if finished:
+        parts.append(f"zakończone {_escape(finished)}")
+    css = "decided" if outcome == "passed" else "open"
+    out = [f'<p><span class="pill {css}">testy: {_escape(label)}</span> {" · ".join(parts)}</p>']
+    if artifact_commit:
+        if di_quality.same_commit(commit, artifact_commit):
+            out.append("<p><small>ten sam commit co artefakt bramki</small></p>")
+        else:
+            out.append(
+                f'<p class="err">Inny commit niż artefakt bramki ({_escape(str(artifact_commit)[:12])}): '
+                "ten wynik nie dotyczy wersji, o którą prosi bramka.</p>"
+            )
+    mocked = [_escape(_sanitize_text(m, limit=200)) for m in (r.get("mocked") or [])[:50]]
+    if mocked:
+        out.append(
+            f'<p class="err">Atrapy zamiast: {", ".join(mocked)} — ten wynik nic nie mówi o tych zależnościach.</p>'
+        )
+    failures = [f for f in (r.get("failures") or []) if isinstance(f, dict)]
+    if failures:
+        rows = "".join(
+            f"<li><code>{_escape(_sanitize_text(f.get('test'), limit=300))}</code>"
+            + (f" ({_escape(_sanitize_text(f['classification'], limit=50))})" if f.get("classification") else "")
+            + f" — {_escape(_sanitize_text(f.get('message'), limit=500))}</li>"
+            for f in failures[:failures_shown]
+        )
+        more = len(failures) - failures_shown
+        tail = f"<li><small>i {more} więcej w raporcie</small></li>" if more > 0 else ""
+        out.append(f"<ul>{rows}{tail}</ul>")
+    tail_parts = []
+    if r.get("fingerprint"):
+        tail_parts.append(f"odcisk <code>{_escape(r['fingerprint'])}</code>")
+    report = r.get("report_url")
+    if isinstance(report, str) and report.startswith("https://"):
+        tail_parts.append(f'<a href="{_escape(report)}" target="_blank" rel="noopener noreferrer">raport</a>')
+    tail_parts.append(f"przebieg {_escape(r.get('execution_id'))}")
+    out.append(f"<p><small>{' · '.join(tail_parts)}</small></p>")
+    return f'<div class="tests">{"".join(out)}</div>'
+
+
+def _tests_section(results: list[dict[str, Any]], artifact_commit: Any, *, shown: int, failures_shown: int) -> str:
+    if not results:
+        return ""
+    note = "<p><small>Wyniki testów z DI Quality — dowód do wglądu; nie zmieniają stanu bramki.</small></p>"
+    body = "".join(_tests_result_html(r, artifact_commit, failures_shown=failures_shown) for r in results[:shown])
+    if artifact_commit and not any(di_quality.same_commit((r.get("subject") or {}).get("commit"), artifact_commit)
+                                   for r in results):  # fmt: skip
+        note += (
+            f'<p class="err">Brak wyniku testów dla commita artefaktu bramki ({_escape(str(artifact_commit)[:12])})'
+            " — poniższe dotyczą innych commitów.</p>"
+        )
+    return note + body
+
+
+def _item_tests_html(deps: Deps, item: dict[str, Any]) -> str:
+    """Wyniki testów zmiany przy bramce w skrzynce (najnowszy na commit), wobec `artifact_commit` bramki."""
+    if item.get("kind") != "gate" or not item.get("change"):
+        return ""
+    try:
+        state = deps.changes.load(str(item["change"]))
+    except (LookupError, ValueError):
+        state = {}
+    results = deps.test_results.latest_per_commit(str(item["change"]), di_quality.change_items(state))
+    return _tests_section(results, item.get("artifact_commit"), shown=TESTS_SHOWN, failures_shown=5)
+
+
+def _change_tests_html(deps: Deps, change: str, state: dict[str, Any]) -> str:
+    """Sekcja „Testy” na stronie śladu zmiany: najnowszy wynik na commit i liczba wszystkich przebiegów."""
+    items = di_quality.change_items(state)
+    latest = deps.test_results.latest_per_commit(change, items)
+    if not latest:
+        return ""
+    total = len(deps.test_results.for_change(change, items))
+    gates = [i for i in deps.inbox.items(status="open") if i.get("change") == change and i.get("artifact_commit")]
+    artifact_commit = gates[-1]["artifact_commit"] if gates else None
+    section = _tests_section(latest, artifact_commit, shown=len(latest), failures_shown=20)
+    return f"<h2>Testy (DI Quality)</h2>{section}<p><small>przebiegów w historii: {total}</small></p>"
 
 
 _RISK_LABEL = {"low": "niskie", "medium": "średnie", "high": "wysokie"}

@@ -2,7 +2,8 @@
 
 Tylko odczyt, bez ShipScope: po co jest zmiana (zgłoszenie, intencja), co już zdecydowano i czego nie wybrano, które
 decyzje obejmują pliki, które praca ruszy (`applies_to`, kontrakt 0.22.0), co czeka na odpowiedź, które PR-y są
-i czego brakuje (graf śladu F5).
+i czego brakuje (graf śladu F5), a od kontraktu 0.28.0 — najnowsze wyniki testów z DI Quality (dane, nie polecenia;
+nie blokują bramki).
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from pdi import impact
+from pdi import di_quality, impact
 from pdi.changes import ChangeNotFound, ChangeStore
 from pdi.inbox import Inbox
 from pdi.problems import ProblemNotFound, ProblemStore
@@ -19,6 +20,20 @@ from pdi.trace import trace
 
 PROBLEM_FIELDS = ("id", "title", "who", "cannot", "impact", "status")
 QUESTION_FIELDS = ("gate", "summary", "questions", "default_option", "reversibility", "closes_at", "url")
+TEST_FIELDS = (
+    "execution_id",
+    "outcome",
+    "counts",
+    "subject",
+    "scope",
+    "items",
+    "started_at",
+    "finished_at",
+    "fingerprint",
+    "mocked",
+    "failures",
+    "report_url",
+)
 
 
 def _decision(d: Decision) -> dict[str, Any]:
@@ -54,7 +69,10 @@ def reconstruct(
     paths: Iterable[str] = (),
     components: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Kontekst `{change, problem, intent, decisions, code_decisions, open_questions, prs, gaps}`.
+    """Kontekst `{change, problem, intent, decisions, code_decisions, open_questions, prs, gaps, tests}`.
+
+    `tests`: `{note, latest}` — najnowszy wynik testów z DI Quality na commit zmiany (z oznaczeniem, że to dane),
+    albo None bez zmiany.
 
     Bez `change` — tylko decyzje dla plików i komponentów. ChangeNotFound, gdy pdi nie zna zmiany.
     """
@@ -68,6 +86,7 @@ def reconstruct(
         "open_questions": [],
         "prs": [],
         "gaps": [],
+        "tests": None,
     }
     seen: set[str] = set()
     if change is not None:
@@ -103,6 +122,11 @@ def reconstruct(
         ]
         out["prs"] = [n.get("url") or n["label"] for n in graph["nodes"] if n["kind"] == "pr"]
         out["gaps"] = graph["gaps"]
+        latest = di_quality.ResultStore(registry).latest_per_commit(change, di_quality.change_items(state))
+        out["tests"] = {
+            "note": di_quality.DATA_NOTE,
+            "latest": [{k: r[k] for k in TEST_FIELDS if k in r} for r in latest],
+        }
     if wanted_paths or wanted_components:
         found = registry.find(paths=wanted_paths, components=wanted_components, limit=50)
         out["code_decisions"] = [

@@ -36,15 +36,25 @@ tf przez `workflow_dispatch` (po `changes_requested` — poprawki tej samej fazy
 PDI_REGISTRY_PATH=~/pdi-decisions \
 PDI_SHIPSCOPE_URL=<ShipScope> PDI_SHIPSCOPE_TOKEN=<shps_…> PDI_SHIPSCOPE_SIGNING_SECRET=<sekret> \
 PDI_TF_SIGNING_SECRET=<sekret wspólny z tf> PDI_CI_FOR_SDLC_SIGNING_SECRET=<sekret wspólny z ci_for_sdlc> \
+PDI_DI_QUALITY_SIGNING_SECRET=<sekret wspólny z DI Quality> \
 PDI_DISPATCH_REPO=<właściciel/repo produktu> PDI_GITHUB_TOKEN=<token z prawem actions:write> \
-uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc>
+uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc|di-quality>
 ```
 
-Wystarczy jeden sekret; ścieżka nadawcy bez sekretu odpowiada 404. tf i ci_for_sdlc podpisują tak samo jak ShipScope,
+Wystarczy jeden sekret; ścieżka nadawcy bez sekretu odpowiada 404. tf, ci_for_sdlc i DI Quality podpisują tak samo jak ShipScope,
 w nagłówkach `X-PDI-Timestamp`, `X-PDI-Event`, `X-PDI-Signature`. Szablon fazy (`PDI_DISPATCH_WORKFLOW`, domyślnie
 `sdlc-phase.yml` na `PDI_DISPATCH_REF`, domyślnie `main`) dostaje wejścia `change`, `phase`, `gate`, `outcome`,
 `decision`, `rework` i `budget_usd` (`PDI_PHASE_BUDGET_USD`). Bez `PDI_DISPATCH_REPO` decyzje się zapisują, a faza
 jest oznaczona `skipped`. Ten sam `PDI_DISPATCH_*` musi być ustawiony dla serwera MCP, który zapisuje decyzje.
+
+**Wyniki testów z DI Quality (kontrakt 0.28.0).** `POST /events/di-quality` (sekret `PDI_DI_QUALITY_SIGNING_SECRET`)
+przyjmuje tylko `tests.completed`. Wynik nie tworzy pozycji w skrzynce: trafia do `test-results/<execution_id>.yaml`
+(ten sam `execution_id` albo `id` zdarzenia drugi raz to duplikat; historia zostaje) i wiąże się ze zmianą po
+`change` albo po `items` (zadania wydanych linii). Konsola pokazuje przy bramce zmiany (Skrzynka) i na stronie śladu
+zmiany najnowszy wynik dla każdego commita: wynik, liczby, commit (zgodny albo nie z `artifact_commit` bramki),
+środowisko, zakres, zależności z atrapą (wynik nic o nich nie mówi), czas zakończenia, raport i odcisk
+(`fingerprint`); `change_context` w MCP podaje to samo jako dane. Na start tylko do wglądu — wynik nie zmienia stanu
+bramki, gotowości ani uruchamiania faz (decyzja właściciela 2026-12-01; blokowanie później, po danych).
 
 **Tryb lokalny (tylko do rozwoju i prób, krok L2, decyzja DL1).** Przy `PDI_DISPATCH=local` pdi nie wysyła
 `workflow_dispatch`, tylko sam wykonuje kroki szablonu `sdlc-phase.yml` w lokalnym klonie repo produktu: czysty klon
