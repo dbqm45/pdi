@@ -8,6 +8,7 @@ bez e-maila.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import hashlib
 import http.client
 import json
@@ -32,6 +33,7 @@ CONFIG = suite_login.SuiteConfig(
     client_secret="dummy-suite-secret",  # noqa: S106 — fałszywy wystawca w teście
     organization="acme",  # noqa: S106
 )
+GLOBEX = dataclasses.replace(CONFIG, organization="globex")
 OLD_TOKEN = "stary-token-konsoli-w-url"  # noqa: S105 — nazwa zmiennej, nie hasło
 
 
@@ -46,16 +48,15 @@ def _int_b64(n: int) -> str:
 def _person(
     roles: list[str], organization: list[str] | None = None, sub: str = "sub-1", name: str = "Ola Test"
 ) -> dict[str, Any]:
+    """Osoba z rolami w każdej podanej organizacji (claim `organization` jako obiekt, jak w realmie suity)."""
+    orgs = ["acme"] if organization is None else organization
+    roles_here = {"di-decision": {"roles": roles}, "di-release": {"roles": ["admin"]}}
     return {
         "sub": sub,
         "name": name,
         "preferred_username": "ola.test",
-        "organization": ["acme"] if organization is None else organization,
-        "resource_access": {
-            "account": {"roles": ["view-profile"]},
-            "di-decision": {"roles": roles},
-            "di-release": {"roles": ["admin"]},
-        },
+        "organization": {o: {"resource_access": roles_here} for o in orgs},
+        "resource_access": {"account": {"roles": ["view-profile"]}},
     }
 
 
@@ -365,10 +366,10 @@ def test_main_needs_no_console_token_with_the_suite(monkeypatch: pytest.MonkeyPa
 # --- role per organizacja (di-identity docs/plan-role-per-organizacja.md, krok 2) ---
 
 
-def _signed_in(claims: dict[str, Any]) -> suite_login.Person:
+def _signed_in(claims: dict[str, Any], config: suite_login.SuiteConfig = CONFIG) -> suite_login.Person:
     fake = FakeIssuer()
     fake.claims = claims
-    client = suite_login.SuiteClient(CONFIG, redirect_uri="http://127.0.0.1:8788/callback", http=fake)
+    client = suite_login.SuiteClient(config, redirect_uri="http://127.0.0.1:8788/callback", http=fake)
     url, checks = client.start()
     return client.finish(dict(urllib.parse.parse_qsl(fake.approve(url)))["code"], checks)
 
@@ -377,15 +378,17 @@ def _per_org(organization: Any, resource_access: dict[str, Any] | None = None) -
     return {"sub": "sub-1", "name": "Ola Test", "organization": organization, "resource_access": resource_access or {}}
 
 
-def test_a_list_claim_works_as_today() -> None:
-    person = _signed_in(_person(["viewer"], ["globex", "acme"]))
-    assert person.organizations == ("globex", "acme") and person.roles == ("viewer",)
-    assert suite_login.access(person, CONFIG) == "read"
+def test_a_list_claim_counts_for_membership_but_gives_no_role() -> None:
+    claims = _per_org(["globex", "acme"], {"di-decision": {"roles": ["admin"]}})
+    person = _signed_in(claims)
+    assert person.organizations == ("globex", "acme") and person.roles == ()
+    with pytest.raises(suite_login.Refused, match="no role"):
+        suite_login.access(person, CONFIG)
 
 
 def test_an_object_claim_gives_the_roles_of_the_configured_organization() -> None:
     claim = {"acme": {"resource_access": {"di-decision": {"roles": ["editor"]}}, "groups": ["/di-decision/editor"]}}
-    # Zwykły `resource_access` po przejściu nie ma tych ról; gdyby miał inne, wygrywa organizacja.
+    # Zwykłego `resource_access` konsola nie czyta (krok 6), nawet gdy ma inne role.
     person = _signed_in(_per_org(claim, {"di-decision": {"roles": ["viewer"]}}))
     assert person.organizations == ("acme",) and person.roles == ("editor",)
     assert suite_login.access(person, CONFIG) == "decide"
@@ -412,9 +415,22 @@ def test_a_person_in_two_organizations_gets_the_roles_of_this_one() -> None:
     assert suite_login.access(person, CONFIG) == "read"
 
 
-def test_an_object_claim_without_nested_roles_falls_back_to_top_level_roles() -> None:
-    person = _signed_in(_per_org({"acme": {"groups": []}}, {"di-decision": {"roles": ["editor"]}}))
-    assert suite_login.access(person, CONFIG) == "decide"
+def test_admin_in_acme_and_viewer_in_globex_is_a_viewer_in_globex() -> None:
+    claim = {
+        "acme": {"resource_access": {"di-decision": {"roles": ["admin"]}}},
+        "globex": {"resource_access": {"di-decision": {"roles": ["viewer"]}}},
+    }
+    person = _signed_in(_per_org(claim), config=GLOBEX)
+    assert person.roles == ("viewer",)
+    assert suite_login.access(person, GLOBEX) == "read"
+
+
+@pytest.mark.parametrize("organization", [{"acme": {"groups": []}}, ["acme"]])
+def test_a_top_level_admin_alone_gives_no_role(organization: Any) -> None:
+    person = _signed_in(_per_org(organization, {"di-decision": {"roles": ["admin"]}}))
+    assert person.roles == ()
+    with pytest.raises(suite_login.Refused, match="no role"):
+        suite_login.access(person, CONFIG)
 
 
 @pytest.mark.parametrize(

@@ -29,6 +29,13 @@ pytestmark = pytest.mark.anyio
 
 ISSUER = "http://localhost:8180/realms/suite"
 ORG = "acme"
+
+
+def in_org(roles: list[str], org: str = ORG) -> dict[str, Any]:
+    """Claim `organization` jako obiekt z rolami `di-decision` w jednej organizacji (realm suity)."""
+    return {org: {"resource_access": {"di-decision": {"roles": roles}}}}
+
+
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 KID = "k1"
@@ -65,8 +72,7 @@ def token(claims: dict[str, Any] | None = None, *, header: dict[str, Any] | None
         "name": "Ola Test",
         "exp": now + 300,
         "iat": now,
-        "organization": [ORG],
-        "resource_access": {"di-decision": {"roles": ["editor"]}},
+        "organization": in_org(["editor"]),
         "scope": "openid profile",
         **(claims or {}),
     }
@@ -94,8 +100,8 @@ class FakeIssuer:
         raise AssertionError(url)
 
 
-def config(url: str = "http://127.0.0.1:8790/mcp") -> mcp_auth.McpAuthConfig:
-    return mcp_auth.McpAuthConfig(issuer=ISSUER, organization=ORG, resource_url=url)
+def config(url: str = "http://127.0.0.1:8790/mcp", organization: str = ORG) -> mcp_auth.McpAuthConfig:
+    return mcp_auth.McpAuthConfig(issuer=ISSUER, organization=organization, resource_url=url)
 
 
 def verifier(**kw: Any) -> mcp_auth.SuiteTokenVerifier:
@@ -155,8 +161,7 @@ def claims(**over: Any) -> dict[str, Any]:
         "sub": "person-ola",
         "name": "Ola Test",
         "azp": "di-decision-mcp",
-        "organization": [ORG],
-        "resource_access": {"di-decision": {"roles": ["editor"]}},
+        "organization": in_org(["editor"]),
     }
     return {**base, **over}
 
@@ -164,9 +169,10 @@ def claims(**over: Any) -> dict[str, Any]:
 def test_mh04_access_comes_from_organization_and_roles() -> None:
     c = config()
     assert mcp_auth.caller(claims(), c).access == "write"
-    assert mcp_auth.caller(claims(resource_access={"di-decision": {"roles": ["admin"]}}), c).access == "write"
-    assert mcp_auth.caller(claims(resource_access={"di-decision": {"roles": ["viewer"]}}), c).access == "read"
-    no_role = mcp_auth.caller(claims(resource_access={"di-release": {"roles": ["admin"]}}), c)
+    assert mcp_auth.caller(claims(organization=in_org(["admin"])), c).access == "write"
+    assert mcp_auth.caller(claims(organization=in_org(["viewer"])), c).access == "read"
+    other_app = {ORG: {"resource_access": {"di-release": {"roles": ["admin"]}}}}
+    no_role = mcp_auth.caller(claims(organization=other_app), c)
     assert no_role.access is None and "role" in no_role.reason
     outsider = mcp_auth.caller(claims(organization=["inna"]), c)
     assert outsider.access is None and "organization" in outsider.reason
@@ -175,18 +181,32 @@ def test_mh04_access_comes_from_organization_and_roles() -> None:
 def test_mh04b_object_claim_roles_per_organization() -> None:
     c = config()
     nested = {ORG: {"resource_access": {"di-decision": {"roles": ["editor"]}}, "groups": ["/di-decision/editor"]}}
-    assert mcp_auth.caller(claims(organization=nested, resource_access={}), c).access == "write"
+    assert mcp_auth.caller(claims(organization=nested), c).access == "write"
     # Tylko inna organizacja ma role: członek bez roli, nie-członek odrzucony.
-    other = {"globex": {"resource_access": {"di-decision": {"roles": ["admin"]}}}}
-    member = mcp_auth.caller(claims(organization={ORG: {"groups": []}, **other}, resource_access={}), c)
+    other = in_org(["admin"], "globex")
+    member = mcp_auth.caller(claims(organization={ORG: {"groups": []}, **other}), c)
     assert member.access is None and "role" in member.reason
-    outsider = mcp_auth.caller(claims(organization=other, resource_access={}), c)
+    outsider = mcp_auth.caller(claims(organization=other), c)
     assert outsider.access is None and "organization" in outsider.reason
     # Osoba w dwóch organizacjach: role tej, nie wyższe z drugiej.
-    two = {**other, ORG: {"resource_access": {"di-decision": {"roles": ["viewer"]}}}}
-    assert mcp_auth.caller(claims(organization=two, resource_access={}), c).access == "read"
-    # Okres przejściowy: obiekt bez zagnieżdżonych ról → zwykły `resource_access`.
-    assert mcp_auth.caller(claims(organization={ORG: {"groups": []}}), c).access == "write"
+    two = {**other, **in_org(["viewer"])}
+    assert mcp_auth.caller(claims(organization=two), c).access == "read"
+    # Admin w acme, viewer w globex, pdi skonfigurowane na globex → viewer.
+    globex = config(organization="globex")
+    acme_admin = {**in_org(["admin"]), **in_org(["viewer"], "globex")}
+    assert mcp_auth.caller(claims(organization=acme_admin), globex).access == "read"
+
+
+@pytest.mark.parametrize("organization", [{ORG: {"groups": []}}, [ORG]])
+def test_mh04c_a_top_level_admin_alone_gives_no_role(organization: Any) -> None:
+    """Krok 6: zwykłego `resource_access` serwer nie czyta; lista organizacji daje członkostwo bez ról."""
+    top = {"di-decision": {"roles": ["admin"]}}
+    person = mcp_auth.caller(claims(organization=organization, resource_access=top), config())
+    assert person.access is None and "role" in person.reason
+    agent = claims(sub="agent-sub", azp="agent-architect-acme", kind="agent", owner="person-ola",
+                   organization=organization, resource_access=top)  # fmt: skip
+    who = mcp_auth.caller(agent, config())
+    assert (who.kind, who.access) == ("agent", None) and "role" in who.reason
 
 
 def test_mh05_agents_only_read_whatever_their_roles() -> None:
@@ -197,13 +217,17 @@ def test_mh05_agents_only_read_whatever_their_roles() -> None:
 
 
 def test_mh05b_agent_with_the_object_claim_reads() -> None:
-    nested = {ORG: {"resource_access": {"di-decision": {"roles": ["editor"]}}}}
+    nested = in_org(["editor"])
     agent = claims(sub="agent-sub", azp="agent-architect-acme", kind="agent", owner="person-ola",
-                   organization=nested, resource_access={})  # fmt: skip
+                   organization=nested)  # fmt: skip
     who = mcp_auth.caller(agent, config())
     assert (who.kind, who.access) == ("agent", "read")
     lost = mcp_auth.caller({**agent, "organization": {"globex": nested[ORG]}}, config())
     assert lost.access is None
+    # Agent z rolami w dwóch organizacjach: w globex tylko te z globex.
+    two = {**in_org(["admin"]), **in_org(["viewer"], "globex")}
+    in_globex = mcp_auth.caller({**agent, "organization": two}, config(organization="globex"))
+    assert (in_globex.kind, in_globex.access) == ("agent", "read")
 
 
 async def test_mh06_agent_token_is_accepted_only_with_an_owner() -> None:
@@ -376,7 +400,7 @@ def test_mh08b_a_token_without_the_openid_scope_is_refused(served: str) -> None:
 
 
 async def test_mh09_viewer_sees_and_calls_only_read_tools(served: str) -> None:
-    viewer = token({"resource_access": {"di-decision": {"roles": ["viewer"]}}})
+    viewer = token({"organization": in_org(["viewer"])})
 
     async def run(session: ClientSession) -> tuple[set[str], Any, Any]:
         tools = (await session.list_tools()).tools

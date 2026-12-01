@@ -59,7 +59,8 @@ Stan: 2026-11-25, decyzje 1–5 przyjęte przez właściciela; kroki 1–4 zrobi
   Dzięki temu osoba w dwóch organizacjach też dostaje claim `organization`.
 - `organization` może być listą aliasów (dziś) albo obiektem po aliasie (realm z grupami organizacji z rolami);
   aliasy to elementy listy albo klucze obiektu (`suite_login.organizations()`).
-- Role (`suite_login.client_roles()`): z `organization[PDI_SUITE_ORGANIZATION].resource_access.di-decision.roles`,
-  gdy claim jest obiektem i ta lista nie jest pusta; inaczej, w okresie przejściowym, ze zwykłego
-  `resource_access.di-decision.roles`. Role innej organizacji nigdy nie dają dostępu. Inne kształty claimu to brak
-  organizacji i ról.
+- Role (`suite_login.client_roles()`): tylko z
+  `organization[PDI_SUITE_ORGANIZATION].resource_access.di-decision.roles`. Zwykłego `resource_access` konsola już nie
+  czyta (krok 6 planu ról per organizacja w di-identity, 2026-12-01: realm daje role tylko per organizacja), a claim
+  w postaci listy daje członkostwo bez ról. Admin w `acme` i viewer w `globex` jest w pdi `globex` tylko viewerem.
+  Role innej organizacji nigdy nie dają dostępu. Inne kształty claimu to brak organizacji i ról.
