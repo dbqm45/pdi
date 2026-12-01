@@ -107,3 +107,13 @@ Claude Code i klient MCP w testach.
   - token ma `azp: di-decision-mcp`, `aud: di-decision`, tylko role DI Decision i nie ma e-maila.
 - Nie sprawdzone: logowanie z samego Claude Code (potrzebna przeglądarka na komputerze właściciela) i adres zwrotny
   `/callback` Claude Code [niezweryfikowane].
+
+## Role per organizacja (2026-12-01, krok 2 planu `dbqm45/di-identity` `docs/plan-role-per-organizacja.md`)
+
+- Metadane zasobu ogłaszają `scopes_supported: ["openid", "organization:*"]`, więc klient MCP prosi o oba; serwer nadal
+  wymaga w tokenie tylko `openid` (`mcp_auth.REQUIRED_SCOPES`), bo tokeny agentów (`client_credentials`) i tokeny sprzed
+  zmiany nie muszą nieść `organization:*`. SDK ogłasza te same zakresy, których wymaga, więc `_AuthorizedServer`
+  podmienia tylko trasę metadanych (bez nowych tras).
+- Członkostwo i role jak w konsoli (`suite_login.organizations()`, `client_roles()`): claim `organization` jako lista
+  albo obiekt po aliasie; role z `organization[PDI_SUITE_ORGANIZATION].resource_access.di-decision.roles`, gdy są,
+  inaczej (okres przejściowy) ze zwykłego `resource_access`. Tak samo dla agentów; agent nadal tylko czyta.
