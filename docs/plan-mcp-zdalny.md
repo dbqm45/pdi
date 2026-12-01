@@ -115,5 +115,6 @@ Claude Code i klient MCP w testach.
   zmiany nie muszą nieść `organization:*`. SDK ogłasza te same zakresy, których wymaga, więc `_AuthorizedServer`
   podmienia tylko trasę metadanych (bez nowych tras).
 - Członkostwo i role jak w konsoli (`suite_login.organizations()`, `client_roles()`): claim `organization` jako lista
-  albo obiekt po aliasie; role z `organization[PDI_SUITE_ORGANIZATION].resource_access.di-decision.roles`, gdy są,
-  inaczej (okres przejściowy) ze zwykłego `resource_access`. Tak samo dla agentów; agent nadal tylko czyta.
+  albo obiekt po aliasie; role tylko z `organization[PDI_SUITE_ORGANIZATION].resource_access.di-decision.roles`.
+  Zwykłego `resource_access` serwer już nie czyta (krok 6 planu ról per organizacja, 2026-12-01), a lista organizacji
+  daje członkostwo bez ról. Tak samo dla agentów; agent nadal tylko czyta.

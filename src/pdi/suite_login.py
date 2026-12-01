@@ -176,18 +176,13 @@ def organizations(value: Any) -> tuple[str, ...]:
 def client_roles(claims: Mapping[str, Any], organization: str, client_id: str) -> tuple[str, ...]:
     """Role klienta `client_id` w organizacji `organization`.
 
-    Z `organization[<alias>].resource_access.<klient>.roles`, gdy claim jest obiektem i ta lista nie jest pusta;
-    inaczej (okres przejściowy, dzisiejszy realm) ze zwykłego `resource_access.<klient>.roles`. Nigdy role innej
-    organizacji."""
+    Tylko z `organization[<alias>].resource_access.<klient>.roles`, gdy claim jest obiektem. Zwykłego
+    `resource_access` nie czyta (krok 6 planu ról per organizacja), a claim w postaci listy daje członkostwo bez ról.
+    Nigdy role innej organizacji."""
     org_claim = claims.get("organization")
     entry = org_claim.get(organization) if isinstance(org_claim, dict) else None
     nested = entry.get("resource_access") if isinstance(entry, dict) else None
     own = nested.get(client_id) if isinstance(nested, dict) else None
-    roles = _strings(own.get("roles")) if isinstance(own, dict) else ()
-    if roles:
-        return roles
-    top = claims.get("resource_access")
-    own = top.get(client_id) if isinstance(top, dict) else None
     return _strings(own.get("roles")) if isinstance(own, dict) else ()
 
 
