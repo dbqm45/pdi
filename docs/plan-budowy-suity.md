@@ -603,10 +603,10 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 - **Stan kopii kontraktu, tożsamości i połączenia DI Release z DI Release Control** nie jest w planie programu
   opisany; §1 tego dokumentu go dopisuje.
 
-## 8. Co zostało (stan 2026-11-30)
+## 8. Co zostało (stan 2026-12-04)
 
-Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30). Oznaczenia: **[serwer]** — potrzebna maszyna,
-domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście: od najważniejszego.
+Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30, uzupełnione 2026-12-04 o prace scalone od
+2026-12-01). Oznaczenia: **[serwer]** — potrzebna maszyna, domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście: od najważniejszego.
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
@@ -630,8 +630,8 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
   procedura incydentu AI; N1 (drugi decydent), N5 (trzy poziomy powiadomień); DV2 część 2 (polityka bramek wg
   ryzyka, po danych); DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie
   bramki złym wynikiem testów — po zebraniu danych **[decyzja]**.
-- Karta zatwierdzenia jako MCP App (4 pozycje w `TODO.md`); checki PR jako Definition of Done (plan przyjęty,
-  wdrożenie odłożone, otwarte pytania o zakres **[decyzja]**).
+- Karta zatwierdzenia jako MCP App zrobiona (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w dogfoodingu.
+  Checki PR jako Definition of Done (plan przyjęty, wdrożenie odłożone, otwarte pytania o zakres **[decyzja]**).
 - **[decyzja]** instalacja tf w pdi (F0); szybki tor obok tf (`propozycja-szybki-tor.md`); DI Team jako osobny
   produkt (G6/P1); kto emituje dryf specyfikacji (G7); otwarte w `decyzje.md`: D4, D6, D7, DA3, DA5, DA6, G5, G8, D-F3.
 
@@ -650,7 +650,7 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Refinement R2–R6 nie ruszone; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11) **[decyzja]**.
 - Tabele z Confluence z nagłówkami; reguła „próg na granicy”. (MCP `check_task` zrobione 2026-12-01:
   `dbqm45/ci_for_sdlc#159`, w tf tryb `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
-- Logowanie suity: połączenie kont z Admin Console, więcej organizacji na jednej instalacji.
+- Logowanie suity z rolą z organizacji i stan połączeń dla konsoli zrobione (`dbqm45/ci_for_sdlc#160`–`#162`).
 
 **DI Release (ShipScope)**
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
@@ -667,20 +667,22 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Lista sesji z wylogowaniem dla Admina (rola obowiązuje do końca 12-godzinnej sesji) **[decyzja]**.
 
 **DI Identity (di-identity)**
-- AC2 krok 1 zrobiony 2026-12-01 (`dbqm45/di-identity#19`: strona Applications, adresy w di-deploy `#3`); dalej:
-  stan połączeń z każdej aplikacji, tokeny i sekrety; ekran Connections (narzędzia zewnętrzne organizacji: GitHub,
-  Jira, Confluence, Figma, Miro) — do zaprojektowania. Zaproszenia e-mailem (brak SMTP) **[serwer]**.
+- AC2 zrobione 2026-12-01: strona Applications (`dbqm45/di-identity#19`), Connections ze stanem od czterech aplikacji
+  (`#21`–`#24`, kontrakt 0.29.0), pakiety (`#23`), role per organizacja (`#25`–`#30`). Zostaje nadawanie ról agentom
+  z konsoli (dziś tylko `agent create … --role`); tokeny i sekrety zostają w aplikacjach (DS2). Zaproszenia e-mailem
+  (brak SMTP) **[serwer]**.
 - Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
   „nie działa” wzięło się z osoby testowej z hasłem, którą Keycloak 26.4 kieruje dalej (`#20`).
 
 **DI Channels (di-channels)**
-- Wydania od 0.1.0 (`dbqm45/di-channels#16`, obraz `:0.1.0`).
+- Wydania od 0.1.0 (`dbqm45/di-channels#16`, obraz `:0.1.0`); stan połączenia ze Slackiem dla konsoli (`#17`).
 - Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci).
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
 kontrakt 0.28.0, wpis w `suite.yaml`); zostaje logowanie przez suitę; usługa centralna i UI dopiero po lokalnym przepływie.
 
-**DI Contract (di-contract)** — schematy incydentu (AN2) i katalogu usług (AN4) nie istnieją (wynik testów: 0.28.0);
+**DI Contract (di-contract)** — kontrakt 0.29.0 (podsumowanie połączeń dla konsoli, `dbqm45/di-contract#44`);
+`suite.yaml` z tf 24.34.0 (`#47`). Schematy incydentu (AN2) i katalogu usług (AN4) nie istnieją (wynik testów: 0.28.0);
 konwencje `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
@@ -697,5 +699,7 @@ konfliktu w `design-docs/TODO.md` (`#144`). Ostrzeżenie `No CI_READ_TOKEN` w tr
 Poprawione 2026-12-01: K-2 w `plan-automatyzacja-i-konsola.md` (skrzynka i graf śladu są w konsoli), „jeszcze nie
 zrobione” w `17-tozsamosc-suity.md`, „role realmowe” w README di-identity (`dbqm45/di-identity#31`), opis logowania w
 CLAUDE.md Release Control (`dbqm45/evdt-shipscope-flags#12`).
+Poprawione 2026-12-04: lista „Co zostaje” w `plan-admin-console-ac2.md` (`dbqm45/di-identity#32`), komentarz nad
+`links:` w `suite.yaml` (`dbqm45/di-contract#47`).
 - Tabela §1 tego planu jest stanem z 2026-11-22; bieżący stan to §4 i ta sekcja.
 
