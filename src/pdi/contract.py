@@ -22,6 +22,7 @@ SCHEMA_NAMES = (
     "triage_recommendation",
     "reconstruction",
     "design_links",
+    "connections_summary",
 )
 # Schematy plików zestawu wzorcowego kształtu historyjki (dla testów tf i ci_for_sdlc, nie dla wymiany danych).
 FIXTURE_SCHEMAS = {

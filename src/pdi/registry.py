@@ -549,5 +549,11 @@ def _render_body(d: Decision) -> str:
         lines += [f"- [{e['epistemic_status']}] {e['text']}" for e in d["evidence"]]
         lines.append("")
     source = d["source"]
-    lines.append(f"Źródło: {source['kind']}" + (f" — {source['url']}" if source.get("url") else ""))
+    lines.append(f"Źródło: {source_label(source)}" + (f" — {source['url']}" if source.get("url") else ""))
     return "\n".join(lines) + "\n"
+
+
+def source_label(source: dict[str, Any]) -> str:
+    """Źródło decyzji do wyświetlenia: `agent (cursor)` dla narzędzia agentowego (kontrakt 0.30.0), inaczej sam kind."""
+    kind = str(source.get("kind", ""))
+    return f"{kind} ({source['tool']})" if kind == "agent" and source.get("tool") else kind

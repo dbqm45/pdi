@@ -462,3 +462,18 @@ async def test_find_decisions_has_no_reverted_status(server: Any) -> None:
     tools = {t.name: t for t in await server.list_tools()}
     status = json.dumps(tools["find_decisions"].input_schema["properties"]["status"])
     assert "superseded" in status and "reverted" not in status
+
+
+async def test_a_decision_from_an_agent_tool_names_it(server: Any, registry: Registry, make_draft: Draft) -> None:
+    """Contract 0.30.0: source.kind agent with source.tool (Cursor, Copilot CLI, a Claude Code plugin…)."""
+    source = {"kind": "agent", "tool": "cursor", "excerpt": "ok"}
+    saved = await record_via_draft(server, registry, make_draft(source=source))
+    assert saved["source"] == {"kind": "agent", "tool": "cursor", "excerpt": "ok"}
+    [path] = (registry.root / "decisions").rglob(f"{saved['id']}.md")
+    text = path.read_text(encoding="utf-8")
+    assert "Źródło: agent (cursor)" in text
+
+    with pytest.raises(ToolError, match="tool"):  # the contract requires the tool's name with kind agent
+        await server.call_tool("present_decision_draft", make_draft(source={"kind": "agent"}))
+    with pytest.raises(ToolError):  # lower case, no spaces
+        await server.call_tool("present_decision_draft", make_draft(source={"kind": "agent", "tool": "Cursor IDE"}))

@@ -4,7 +4,7 @@ Serwer MCP `pdi` (narzędzia `present_decision_draft` i `record_decision` — za
 `find_decisions`, `get_decision` oraz skrzynka i zmiany:
 `list_inbox`, `list_changes`, `get_change`, `retry_dispatch`; o pozycjach skrzynki i triażu decyduje człowiek
 przyciskiem w konsoli)
-i komenda `/record-decision`. Specyfikacja: [dokument 14](../../docs/14-pdi-standalone.md).
+i komenda `/record-decision`. Inne narzędzia agentowe (Cursor, Copilot CLI…): [`../agent-tools/`](../agent-tools/README.md). Specyfikacja: [dokument 14](../../docs/14-pdi-standalone.md).
 
 **Konsola w przeglądarce (Z3-lokalnie, DZ14).** Gdy pracujesz lokalnie z `sdlc up`, obok serwera MCP działa konsola
 `pdi-console` na `http://127.0.0.1:8788/` (port z `PDI_CONSOLE_PORT`, domyślnie 8788; token sesji w URL). Konsola i
