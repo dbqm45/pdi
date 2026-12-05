@@ -102,7 +102,8 @@ PROBLEM_FIELDS = (
 
 
 class Source(TypedDict):
-    kind: Literal["claude-cli", "claude-ai", "slack", "meeting", "confluence", "jira", "manual"]
+    kind: Literal["claude-cli", "claude-ai", "agent", "slack", "meeting", "confluence", "jira", "manual"]
+    tool: NotRequired[str]
     url: NotRequired[str]
     excerpt: NotRequired[str]
 
@@ -374,7 +375,10 @@ def build_server(
         do rejestru). Zwraca draft_id (DRF-n), sha256 treści i approve_url — pokaż człowiekowi link; po zatwierdzeniu
         wywołaj record_decision(draft_id, sha256). supersedes: DEC-n, gdy nowa decyzja zastępuje starą (zmiana kursu
         zamiast nadpisania historii; why mówi, co się zmieniło). statement: co zdecydowano, jedno zdanie.
-        why: uzasadnienie, 1–5 zdań, tylko z rozmowy. source: skąd decyzja (kind, url wątku/strony, krótki cytat).
+        why: uzasadnienie, 1–5 zdań, tylko z rozmowy.
+        source: skąd decyzja (kind, url wątku/strony, krótki cytat); w Claude Code kind claude-cli,
+        w innym narzędziu agentowym (Cursor, Copilot CLI, plugin Claude Code itp.) kind agent i tool z jego nazwą
+        małymi literami, np. {kind: agent, tool: cursor}.
         project: projekt, którego dotyczy decyzja — zwykle nazwa bieżącego repo; pomiń dla decyzji ogólnych.
         drafted_by: "ai", gdy szkic przygotował model; draft_edited: czy człowiek zmienił szkic AI przed zatwierdzeniem
         (true / false — z tego pdi liczy odsetek akceptacji szkiców, A3). decision_type: stały klucz typu decyzji

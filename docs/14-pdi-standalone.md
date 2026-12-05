@@ -59,7 +59,7 @@ Pierwszy schemat kontraktu (F0). Pola z [dokumentu 12 §4.1](12-zmiana-kierunku-
 | `decided_at`, `decided_by` | tak | kiedy i kto |
 | `kind` | tak | `product` / `technical` / `process` / `triage` / `intent` / `gate` / … |
 | `project` | nie | projekt, którego dotyczy decyzja (dodane 2026-10-23, [D-S4](decyzje.md)); wyznacza katalog pliku |
-| `source` | tak | `{kind: claude-cli \| claude-ai \| slack \| confluence \| jira \| manual, url, excerpt}` |
+| `source` | tak | `{kind: claude-cli \| claude-ai \| agent \| slack \| confluence \| jira \| manual, tool, url, excerpt}`; przy `agent` wymagane `tool`, nazwa narzędzia agentowego (kontrakt 0.30.0, [`integrations/agent-tools/`](../integrations/agent-tools/README.md)) |
 | `options[]` | nie | rozważane opcje, wybrana oznaczona |
 | `evidence[]` | nie | `{text, source_url, epistemic_status: observation \| interpretation \| hypothesis \| ai_inference}` |
 | `assumptions[]` | nie (zalecane dla `product`/`intent`) | `{statement, load_bearing, invalidated_if}` |

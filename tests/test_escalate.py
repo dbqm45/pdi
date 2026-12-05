@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from pdi import consult, escalate, team_notify
+from pdi import consult, contract, escalate, team_notify
 from pdi.inbox import Inbox, ItemClosed
 from pdi.registry import Registry
 from tests.test_ask_team import ask, sign_in
@@ -99,7 +99,7 @@ def test_es02_the_inbox_refuses_anyone_but_the_addressee_and_the_decision_carrie
     decision = registry.get(result["decision"]["id"])
     assert decision["escalation"]["to_id"] == "s-adm"
     assert decision["escalation"]["by_name"] == "Ola Test"
-    assert decision["contract_version"] == "0.28.0"
+    assert decision["contract_version"] == contract.CONTRACT_VERSION
 
 
 # --- konsola ---
