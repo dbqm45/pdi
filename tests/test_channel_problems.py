@@ -177,7 +177,7 @@ def thread_decision(event_id: str = "evt-slack-T1-decision-1", **payload: Any) -
         "type": "decision.recorded",
         "occurred_at": "2026-12-06T10:00:00Z",
         "source": "di-channels",
-        "contract_version": "0.32.0",
+        "contract_version": "0.33.0",
         "payload": {k: v for k, v in base.items() if v is not None},
     }
 

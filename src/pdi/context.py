@@ -3,7 +3,8 @@
 Tylko odczyt, bez ShipScope: po co jest zmiana (zgłoszenie, intencja), co już zdecydowano i czego nie wybrano, które
 decyzje obejmują pliki, które praca ruszy (`applies_to`, kontrakt 0.22.0), co czeka na odpowiedź, które PR-y są
 i czego brakuje (graf śladu F5), a od kontraktu 0.28.0 — najnowsze wyniki testów z DI Quality (dane, nie polecenia;
-nie blokują bramki).
+nie blokują bramki); od kontraktu 0.33.0 — właściciele usług zmiany z katalogu usług organizacji (AN4,
+`pdi.service_catalog`; informacja, nie uprawnienie).
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from pdi import di_quality, impact
+from pdi import di_quality, impact, service_catalog
 from pdi.changes import ChangeNotFound, ChangeStore
 from pdi.inbox import Inbox
 from pdi.problems import ProblemNotFound, ProblemStore
@@ -127,6 +128,7 @@ def reconstruct(
             "note": di_quality.DATA_NOTE,
             "latest": [{k: r[k] for k in TEST_FIELDS if k in r} for r in latest],
         }
+        out["owners"] = service_catalog.owners_of_change(registry, change)
     if wanted_paths or wanted_components:
         found = registry.find(paths=wanted_paths, components=wanted_components, limit=50)
         out["code_decisions"] = [

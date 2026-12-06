@@ -5,7 +5,10 @@
 - `export-madr --out <katalog> [--project P] [--format 4|2]` — decyzje techniczne jako MADR 4.0.0 albo 2.1.2
   (DR3, plan: docs/plan-eksport-madr.md);
 - `changes [--since ZNACZNIK] [--project P] [--app A] [--scope S] [--limit N]` — decyzje zmienione od znacznika, jako
-  JSON na wyjściu (D7, dla pamięci podręcznej aplikacji suity; plan: docs/plan-d7-odczyt-przyrostowy.md).
+  JSON na wyjściu (D7, dla pamięci podręcznej aplikacji suity; plan: docs/plan-d7-odczyt-przyrostowy.md);
+- `catalog check` — sprawdza katalog usług organizacji (AN4, `service-catalog.yaml` w rejestrze albo
+  `PDI_SERVICE_CATALOG`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku;
+  `catalog show [--change CHG]` — katalog albo właściciele zmiany jako JSON.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, madr
+from pdi import agents_pause, madr, service_catalog
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
 
@@ -37,8 +40,14 @@ def main(argv: list[str] | None = None) -> None:
     agents.add_argument("action", choices=["status", "pause", "resume"])
     agents.add_argument("--by", help="kto (pause, resume)")
     agents.add_argument("--reason", help="dlaczego (pause)")
+    catalog = sub.add_parser("catalog", help="katalog usług i właścicieli (AN4): check, show")
+    catalog.add_argument("action", choices=["check", "show"])
+    catalog.add_argument("--change", help="show: właściciele tej zmiany (CHG) zamiast całego katalogu")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "catalog":
+        _catalog(parser, registry, args.action, args.change)
+        return
     if args.command == "agents":
         try:
             if args.action == "pause":
@@ -69,6 +78,27 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {path}")
     if result.get("warning"):
         print(result["warning"], file=sys.stderr)
+
+
+def _catalog(parser: argparse.ArgumentParser, registry: Registry, action: str, change: str | None) -> None:
+    path = service_catalog.catalog_path(registry)
+    if action == "show" and change:
+        print(json.dumps(service_catalog.owners_of_change(registry, change), ensure_ascii=False))
+        return
+    try:
+        catalog = service_catalog.load(registry)
+    except service_catalog.InvalidCatalog as e:
+        parser.exit(1, f"✗ {e}\n")
+    if catalog is None:
+        parser.exit(2, f"✗ brak katalogu usług: {path}\n")
+    if action == "show":
+        print(json.dumps(catalog, ensure_ascii=False))
+        return
+    owners = sum(1 for s in catalog["services"] if s["owner"].get("id"))
+    print(
+        f"✓ {path.name}: {len(catalog['services'])} usług organizacji {catalog['organization']}, "
+        f"właściciel z identyfikatorem suity przy {owners}"
+    )
 
 
 def _export(registry: Registry, out: Path, project: str | None, fmt: str) -> None:
