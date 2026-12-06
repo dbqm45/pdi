@@ -1,7 +1,7 @@
 # Plan budowy Delivery Intelligence Suite jako całości
 
 Data: 2026-11-22 · Status: **propozycja; dwie decyzje właściciela z 2026-11-22 przyjęte** (osobne repozytorium
-dla każdej części suity; usługa tożsamości suity), pozostałe pytania w §6 · Realizacja: stan na końcu §4 (ostatni 2026-11-30), co zostało — §8 · Opis stanu z 2026-11-22: artefakt „Delivery Intelligence Suite v3”,
+dla każdej części suity; usługa tożsamości suity), pozostałe pytania w §6 · Realizacja: stan na końcu §4 (ostatni 2026-11-30), co zostało — §8 (stan 2026-12-06) · Opis stanu z 2026-11-22: artefakt „Delivery Intelligence Suite v3”,
 https://claude.ai/artifact/ChP4fFzYQS95Pc8VPf8MG9
 
 Ten dokument uzupełnia [`plan-program-ai-wg-aplikacji.md`](plan-program-ai-wg-aplikacji.md). Tamten rozpisuje
@@ -603,17 +603,26 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 - **Stan kopii kontraktu, tożsamości i połączenia DI Release z DI Release Control** nie jest w planie programu
   opisany; §1 tego dokumentu go dopisuje.
 
-## 8. Co zostało (stan 2026-11-30)
+## 8. Co zostało (stan 2026-12-06)
 
-Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30). Oznaczenia: **[serwer]** — potrzebna maszyna,
-domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście: od najważniejszego.
+Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30, uzupełniony 2026-12-06). Oznaczenia:
+**[serwer]** — potrzebna maszyna, domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście:
+od najważniejszego.
+
+Zrobione od 2026-12-01 we wszystkich aplikacjach z logowaniem przez suitę: role brane per organizacja i tylko z
+organizacji tokenu (pdi `#248`/`#249`, ci_for_sdlc `#161`/`#162`, ShipScope `#147`/`#148`, Release Control
+`#10`/`#11`, sprintdeck `#22`/`#23`; w DI Identity `#25`–`#30`, Keycloak 26.7). Od 2026-12-06 każdy produkt w
+`suite.yaml` jest na kontrakcie 0.32.0 i `check_suite.py --live` nie pokazuje rozbieżności (`dbqm45/di-contract#54`,
+`#55`); przypięcia: tf `#489`, ShipScope `#150`, qa-platform `#3`, ci_for_sdlc `#164`, di-identity `#33`.
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
 1. Maszyna z Dockerem (6–8 GB RAM) i wybór dostawcy: Hetzner (DA4a) albo AWS **[decyzja] [serwer]**.
 2. Siedem rekordów DNS: `id.`, `shipscope.`, `pdi.`, `mcp.`, `channels.`, `definition.`, `control.` **[serwer]**.
-3. Klient OAuth Google (DI2); GitHub App i Atlassian (DI Release, DI Definition); aplikacja Slack (DI Channels) **[serwer]**.
-4. Na maszynie wg `di-deploy/README.md`; potem sprawdzić to, czego próba nie mogła: Let's Encrypt, logowanie
+3. Klient OAuth Google (DI2); GitHub App i Atlassian (DI Release, DI Definition); aplikacja Slack i klucz
+   `ANTHROPIC_API_KEY` dla propozycji i podsumowań DI Channels **[serwer]**.
+4. Na maszynie wg `di-deploy/README.md` (próba lokalna z 2026-12-01 sprawdza całą suitę naraz, część 7,
+   `dbqm45/di-deploy#9`/`#10`); potem sprawdzić to, czego próba nie mogła: Let's Encrypt, logowanie
    prawdziwym kontem Google, ShipScope → pdi przez publiczny adres (`safeFetch` odrzuca adresy prywatne).
 5. Po starcie: stały administrator Keycloak zamiast tymczasowego (tunel SSH), kopie poza maszyną (`BACKUP_REMOTE`,
    np. Storage Box albo S3) **[decyzja]**, kwartalny `restore-check.sh` w kalendarzu, monitoring: `scripts/monitor.sh`
@@ -630,12 +639,18 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
   procedura incydentu AI; N1 (drugi decydent), N5 (trzy poziomy powiadomień); DV2 część 2 (polityka bramek wg
   ryzyka, po danych); DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie
   bramki złym wynikiem testów — po zebraniu danych **[decyzja]**.
-- Karta zatwierdzenia jako MCP App (4 pozycje w `TODO.md`); checki PR jako Definition of Done (plan przyjęty,
-  wdrożenie odłożone, otwarte pytania o zakres **[decyzja]**).
+- Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
+  dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
+  (`#255`) z DI Channels, MCP zapisuje problem z rozmowy ze sprawdzonymi cytatami (`#253`).
+- Checki PR jako Definition of Done (plan przyjęty, wdrożenie odłożone, otwarte pytania o zakres **[decyzja]**).
 - **[decyzja]** instalacja tf w pdi (F0); szybki tor obok tf (`propozycja-szybki-tor.md`); DI Team jako osobny
   produkt (G6/P1); kto emituje dryf specyfikacji (G7); otwarte w `decyzje.md`: D4, D6, D7, DA3, DA5, DA6, G5, G8, D-F3.
 
 **DI Agent Factory (tf)**
+- Zrobione 2026-12-01–06: kolejka i wysyłka zdarzeń przebiegu do suity z poziomami (S1–S3, `dbqm45/tf#481`/`#482`),
+  `tf work` w osobnych slotach z portami (`#486`) i czuwanie nad PR (`tf work --prs`, `#487`), decyzje agenta z
+  `source.tool` (`#489`). Zostają S4–S7 (`tf login`, ustawienia firmy i wersja fabryki z suity, dashboard w suicie) —
+  czekają na API i tożsamość w suicie (`docs/todo.md`).
 - Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
 - Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
 - Przegląd luk integracji z pdi L1–L10 (`docs/todo.md:442`, pisane przy kontrakcie 0.10.0); spójność spec/plan/zadania
@@ -650,9 +665,11 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Refinement R2–R6 nie ruszone; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11) **[decyzja]**.
 - Tabele z Confluence z nagłówkami; reguła „próg na granicy”. (MCP `check_task` zrobione 2026-12-01:
   `dbqm45/ci_for_sdlc#159`, w tf tryb `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
-- Logowanie suity: połączenie kont z Admin Console, więcej organizacji na jednej instalacji.
+- Stan połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/ci_for_sdlc#160`); zostaje więcej organizacji na
+  jednej instalacji.
 
 **DI Release (ShipScope)**
+- Podsumowanie połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/evdt-service-shipscope#146`).
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
   zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
 - Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
@@ -667,21 +684,29 @@ domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejno�
 - Lista sesji z wylogowaniem dla Admina (rola obowiązuje do końca 12-godzinnej sesji) **[decyzja]**.
 
 **DI Identity (di-identity)**
-- AC2 krok 1 zrobiony 2026-12-01 (`dbqm45/di-identity#19`: strona Applications, adresy w di-deploy `#3`); dalej:
-  stan połączeń z każdej aplikacji, tokeny i sekrety; ekran Connections (narzędzia zewnętrzne organizacji: GitHub,
-  Jira, Confluence, Figma, Miro) — do zaprojektowania. Zaproszenia e-mailem (brak SMTP) **[serwer]**.
+- Zrobione 2026-12-01: strona Applications (`dbqm45/di-identity#19`), pakiety — aplikacje włączane per organizacja
+  (`#23`), strona Connections z narzędziami i stanem, który zgłaszają DI Release, DI Definition, DI Decision i
+  DI Channels (`#21`, `#22`, `#24`; sekrety w di-deploy `#5`/`#6`), role nadawane per organizacja (`#25`–`#30`).
+- Zostaje krok 2 Connections („połącz raz”, decyzja: później, gdy będzie wiadomo, ile organizacji i jak często
+  wygasają zgody); zaproszenia e-mailem (brak SMTP) **[serwer]**.
 - Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
   „nie działa” wzięło się z osoby testowej z hasłem, którą Keycloak 26.4 kieruje dalej (`#20`).
 
 **DI Channels (di-channels)**
-- Wydania od 0.1.0 (`dbqm45/di-channels#16`, obraz `:0.1.0`).
-- Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci).
+- Zrobione 2026-12-01–06: stan połączenia Slacka dla Admin Console (`dbqm45/di-channels#17`), skrót „Report a
+  problem” (`#18`), propozycje zgłoszenia problemu i zapisu decyzji z obserwowanych kanałów (`#19`, `#20`) i
+  „Summarize thread” (`#21`); kontrakt 0.31.0 (`problem.reported`).
+- Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci); propozycja
+  decyzji ocenia jedną wiadomość, nie cały wątek.
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
-kontrakt 0.28.0, wpis w `suite.yaml`); zostaje logowanie przez suitę; usługa centralna i UI dopiero po lokalnym przepływie.
+kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-06 przypięty 0.32.0, `#3`); zostaje logowanie przez suitę; usługa
+centralna i UI dopiero po lokalnym przepływie.
 
-**DI Contract (di-contract)** — schematy incydentu (AN2) i katalogu usług (AN4) nie istnieją (wynik testów: 0.28.0);
-konwencje `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
+**DI Contract (di-contract)** — od 2026-12-01: 0.28.0 (`tests.completed`), 0.29.0 (podsumowanie połączeń), 0.31.0
+(`problem.reported` z DI Channels, `#52`), 0.32.0 (`source.kind: agent` z `source.tool`, `#53`).
+Schematy incydentu (AN2) i katalogu usług (AN4) nie istnieją; konwencje `acceptance_criteria` (DG1–DG2) i
+`jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
 retencja przed pilotażem) **[serwer]**; brak API poza trasami pdi; silnik jako usługa dla „Ask team” **[decyzja]**;
