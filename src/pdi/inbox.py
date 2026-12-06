@@ -62,7 +62,7 @@ ACCEPTED = {
     "tf": ("gate.requested", "metric.breached", "run.started", "run.progress", "run.finished", "decision.recorded"),
     "ci_for_sdlc": ("gate.requested", "readiness.changed", "decision.recorded"),
     di_quality.SENDER: (di_quality.EVENT_TYPE,),
-    channel_problems.SENDER: (channel_problems.EVENT_TYPE,),
+    channel_problems.SENDER: (channel_problems.EVENT_TYPE, "decision.recorded"),
 }
 # `decision.recorded` bez pola `origin` (kontrakt sprzed 0.16.0) przyjmujemy tylko od nadawców, którzy wysyłali
 # je wcześniej; nowi nadawcy podają pochodzenie (D2, contract/decision-record.md §8).
