@@ -417,7 +417,7 @@ obszary IT są zapisane niżej jako opcja do rozważenia po zakończeniu tego pl
 | AN2 | **Incydenty i domknięcie pętli wdrożenia.** CFR i MTTR (S1) czekają na G8 od 2026-10-27 | bez incydentu powiązanego z wdrożeniem nie ma 4. metryki DORA ani danych do decyzji o rollbacku | zdarzenie incydentu w kontrakcie (otwarcie, rozwiązanie, powiązane wdrożenie i zmiana), źródło przez webhook ogólny; decyzja o rollbacku jako pozycja skrzynki pdi; raport po incydencie jako artefakt zmiany | schemat w kontrakcie razem z D1 (jedno wydanie); źródło po G8 |
 | AN3 | **Pomiar wartości i baseline.** Dane są rozproszone, nie ma baseline'u sprzed AI ani jednego widoku | opis każe mierzyć autonomię razem z jakością; mamy oba sygnały, ale nikt ich nie składa | metryki z istniejących danych: odsetek autonomii i interwencji per typ decyzji (licznik DA2/A3), jakość (szkice zatwierdzone bez zmian, pętle `not_met` z DZ6), koszt na zmianę (`cost_usd`), lead time (DI Release); baseline zapisany przed pierwszym zespołem pilotażu; widok w konsoli DI Decision | po D2 (indeks decyzji); księga wartości w DI AI Registry później |
 | AN4 | **Katalog usług i właścicieli** (wycinek obszaru ⑤) | N5 kieruje pytania do „właściciela modułu”, a takiego źródła nie ma | plik w kontrakcie: usługa → właściciel → zależności → repo; czytają go DI Channels (routing), DI Release (usługi) i DI Decision (zatwierdzający) | przed N5 — **schemat zrobiony 2026-12-06: kontrakt 0.33.0, `service-catalog.schema.json` (`dbqm45/di-contract#56`)**; odczyt w DI Channels, DI Release i DI Decision jeszcze nie |
-| AN5 | **Bezpieczeństwo AI w działaniu.** Jest prewencja (hooki tf, sandbox, lista modeli), nie ma reakcji (Z6) | DI Definition i DI Channels czytają tekst od ludzi (Jira, Confluence, Slack od kroku 16): to droga prompt injection | procedura incydentu AI (krótki dokument); treść z zewnątrz oznaczana jako dane w promptach; test z wstrzyknięciem w zestawie ewaluacyjnym recenzenta (C2) | dokument teraz; test przy C2 — **dokument zrobiony 2026-12-06: [`procedura-incydentu-ai.md`](procedura-incydentu-ai.md)**; oznaczanie treści z zewnątrz i test z wstrzyknięciem jeszcze nie |
+| AN5 | **Bezpieczeństwo AI w działaniu.** Jest prewencja (hooki tf, sandbox, lista modeli), nie ma reakcji (Z6) | DI Definition i DI Channels czytają tekst od ludzi (Jira, Confluence, Slack od kroku 16): to droga prompt injection | procedura incydentu AI (krótki dokument); treść z zewnątrz oznaczana jako dane w promptach; test z wstrzyknięciem w zestawie ewaluacyjnym recenzenta (C2) | dokument teraz; test przy C2 — **dokument zrobiony 2026-12-06: [`procedura-incydentu-ai.md`](procedura-incydentu-ai.md)**; oznaczanie treści z zewnątrz zrobione tego samego dnia (`dbqm45/di-channels#22`, `dbqm45/ci_for_sdlc#165`: tekst nie zamknie znaczników promptu ani nie doda fałszywego źródła-decyzji); test z wstrzyknięciem w C2 ma jeden przypadek (polecenie w treści), brak przypadku z fałszywym źródłem |
 | AN6 | **Wyłącznik agentów, nie tylko funkcji.** FL1 wyłącza funkcję AI w produkcie; nie ma „zatrzymaj wszystkie przebiegi agentów w organizacji” | jeden przycisk na wypadek złego modelu, wycieku albo kosztu | stan organizacji „agenci wstrzymani” w DI Decision, honorowany przez tf przy starcie i w trakcie fazy | razem z honorowaniem stanu „wstrzymana” w trwającej fazie tf — **część w Keycloak zrobiona 2026-11-23** (`agent disable-all` w `di-identity`); **2026-11-30: stan, przycisk i odczyt w pdi, honorowanie przy starcie i w trwającej fazie tf** ([plan](plan-an6-wylacznik-agentow.md)) |
 | AN7 | **Autonomia procesu, nie tylko decyzji.** Poziomy DA1 dotyczą pojedynczej decyzji; L4–L5 opisu dotyczą całego procesu | pytanie, kiedy cała zmiana może przejść bez bramek B1–B3, nie ma odpowiedzi | pytanie otwarte (nr 12 w §6), nie krok; mapowanie L0–L5 ↔ poziomy 3→0 w dokumencie operating modelu przy N1 | przy N1 — **połączone z DV2 (§3d)**: polityka „jaka zmiana, jakie bramki” zamiast samego pytania |
 
@@ -638,9 +638,10 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
   komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
 - AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości, AN4 katalog usług (schemat jest od
   0.33.0; zostaje: gdzie leży plik organizacji i odczyt w pdi jako zatwierdzający, przed N5), AN5 (procedura
-  jest od 2026-12-06, [`procedura-incydentu-ai.md`](procedura-incydentu-ai.md); zostają oznaczanie treści z zewnątrz
-  jako danych w promptach DI Channels i DI Definition oraz test z wstrzyknięciem w zestawie C2); N1 (drugi decydent), N5 (trzy poziomy powiadomień); DV2 część 2 (polityka bramek wg
-  ryzyka, po danych); DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie
+  jest od 2026-12-06, [`procedura-incydentu-ai.md`](procedura-incydentu-ai.md), treść z zewnątrz jako dane w
+  promptach DI Channels i DI Definition też, `dbqm45/di-channels#22`, `dbqm45/ci_for_sdlc#165`; zostaje w zestawie C2
+  przypadek z fałszywym źródłem-decyzją obok istniejącego `injection`); N1 (drugi decydent), N5 (trzy poziomy
+  powiadomień); DV2 część 2 (polityka bramek wg ryzyka, po danych); DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie
   bramki złym wynikiem testów — po zebraniu danych **[decyzja]**.
 - Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
   dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
@@ -670,6 +671,8 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
   `dbqm45/ci_for_sdlc#159`, w tf tryb `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
 - Stan połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/ci_for_sdlc#160`); zostaje więcej organizacji na
   jednej instalacji.
+- Treść z Jiry, Confluence i Figmy jako dane w prompcie recenzenta (AN5) od 0.1.78 (`#165`); zostaje przypadek
+  ewaluacji C2 z fałszywym źródłem-decyzją.
 
 **DI Release (ShipScope)**
 - Podsumowanie połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/evdt-service-shipscope#146`).
@@ -698,7 +701,8 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
 **DI Channels (di-channels)**
 - Zrobione 2026-12-01–06: stan połączenia Slacka dla Admin Console (`dbqm45/di-channels#17`), skrót „Report a
   problem” (`#18`), propozycje zgłoszenia problemu i zapisu decyzji z obserwowanych kanałów (`#19`, `#20`) i
-  „Summarize thread” (`#21`); kontrakt 0.31.0 (`problem.reported`).
+  „Summarize thread” (`#21`); kontrakt 0.31.0 (`problem.reported`); tekst ze Slacka jako dane w prompcie (AN5,
+  `#22`, wydanie 0.1.6).
 - Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci); propozycja
   decyzji ocenia jedną wiadomość, nie cały wątek.
 
