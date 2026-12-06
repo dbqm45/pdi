@@ -33,6 +33,7 @@ from pdi import (
     agents_pause,
     autonomy,
     capture,
+    channel_problems,
     contract,
     di_quality,
     dispatch_local,
@@ -61,6 +62,7 @@ ACCEPTED = {
     "tf": ("gate.requested", "metric.breached", "run.started", "run.progress", "run.finished", "decision.recorded"),
     "ci_for_sdlc": ("gate.requested", "readiness.changed", "decision.recorded"),
     di_quality.SENDER: (di_quality.EVENT_TYPE,),
+    channel_problems.SENDER: (channel_problems.EVENT_TYPE,),
 }
 # `decision.recorded` bez pola `origin` (kontrakt sprzed 0.16.0) przyjmujemy tylko od nadawców, którzy wysyłali
 # je wcześniej; nowi nadawcy podają pochodzenie (D2, contract/decision-record.md §8).
@@ -160,6 +162,7 @@ class Inbox:
         self.changes = ChangeStore(registry)
         self.runs = runs.RunStore(registry)
         self.test_results = di_quality.ResultStore(registry)
+        self.channel_reports = channel_problems.ReportStore(registry)
         self._dir = registry.root / "inbox"
         self._outbox = registry.root / "outbox"
         self._dispatch = dispatch or DispatchConfig(repo=None)
@@ -197,6 +200,8 @@ class Inbox:
             return self._record_run(event)
         if event["type"] == di_quality.EVENT_TYPE:
             return self._record_tests(event)
+        if event["type"] == channel_problems.EVENT_TYPE:
+            return self._record_reported_problem(event)
         payload = event["payload"]
         if self._known(event["id"]):
             return {"status": "duplicate", "item": self.get(event["id"])}
@@ -310,6 +315,15 @@ class Inbox:
             what = result.get("change") or result["subject"]["repo"]
             warning = self.registry.commit([path], f"tests {result['execution_id']}: {result['outcome']} ({what})")
         answer = {"status": status, "item": None, "execution_id": result["execution_id"]}
+        return {**answer, **({"warning": warning} if warning else {})}
+
+    def _record_reported_problem(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Zgłoszenie z komunikatora (kontrakt 0.31.0): PRB `new`; ten sam `id` zdarzenia drugi raz to duplikat."""
+        try:
+            status, problem, warning = self.channel_reports.apply(event, self.problems)
+        except ValueError as e:
+            raise InvalidEvent(str(e)) from e
+        answer = {"status": status, "item": None, "problem": problem["id"]}
         return {**answer, **({"warning": warning} if warning else {})}
 
     def _record_decision(self, event: dict[str, Any]) -> dict[str, Any]:

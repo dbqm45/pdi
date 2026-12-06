@@ -1,8 +1,9 @@
 """Odbiornik zdarzeń (G1.5, F4): `POST /events/<nadawca>` → skrzynka pdi (`pdi.inbox`).
 
 Nadawcy: `shipscope` (nagłówki `X-ShipScope-*`, jak wysyła ShipScope), `tf`, `ci_for_sdlc` i `di-quality` (DI Quality,
-tylko `tests.completed`, kontrakt 0.28.0) (`X-PDI-*`). Sekrety: `PDI_SHIPSCOPE_SIGNING_SECRET`, `PDI_TF_SIGNING_SECRET`,
-`PDI_CI_FOR_SDLC_SIGNING_SECRET`, `PDI_DI_QUALITY_SIGNING_SECRET`. Podpis
+tylko `tests.completed`, kontrakt 0.28.0) i `di-channels` (DI Channels, tylko `problem.reported`, kontrakt 0.31.0)
+(`X-PDI-*`). Sekrety: `PDI_SHIPSCOPE_SIGNING_SECRET`, `PDI_TF_SIGNING_SECRET`,
+`PDI_CI_FOR_SDLC_SIGNING_SECRET`, `PDI_DI_QUALITY_SIGNING_SECRET`, `PDI_DI_CHANNELS_SIGNING_SECRET`. Podpis
 wszędzie ten sam: `v1=<hex HMAC-SHA256(sekret nadawcy, "<timestamp>.<body>")>`. Ścieżka nadawcy bez ustawionego
 sekretu odpowiada 404. `GET /events/<nadawca>` z nagłówkiem `<prefiks>-event: ping` i podpisem nad pustą treścią
 odpowiada 200: tak ShipScope sprawdza połączenie z pdi (Settings → pdi, co godzinę). Z `PDI_SHIPSCOPE_URL`
@@ -46,6 +47,7 @@ SENDERS = {
     "tf": ("PDI_TF_SIGNING_SECRET", "x-pdi"),
     "ci_for_sdlc": ("PDI_CI_FOR_SDLC_SIGNING_SECRET", "x-pdi"),
     "di-quality": ("PDI_DI_QUALITY_SIGNING_SECRET", "x-pdi"),
+    "di-channels": ("PDI_DI_CHANNELS_SIGNING_SECRET", "x-pdi"),
 }
 MAX_BODY = 64 * 1024
 DEFAULT_HOST = "127.0.0.1"
@@ -117,6 +119,8 @@ def make_server(
             answer: dict[str, Any] = {"status": result["status"], "item": item["id"] if item else None}
             if "decision" in result:  # decision.recorded: numer DEC dla nadawcy (A2b)
                 answer["decision"] = result["decision"]
+            if "problem" in result:  # problem.reported: numer PRB (powtórka zdarzenia zwraca ten sam)
+                answer["problem"] = result["problem"]
             if "execution_id" in result:  # tests.completed: który przebieg testów pdi zapisał
                 answer["execution_id"] = result["execution_id"]
             self._answer(202 if result["status"] == "created" else 200, answer)

@@ -75,7 +75,7 @@ zatwierdza albo odrzuca je człowiek w konsoli."""
 
 Kind = Literal["product", "technical", "process", "triage", "intent", "gate", "other"]
 Status = Literal["recorded", "superseded"]
-App = Literal["pdi", "tf", "ci_for_sdlc", "shipscope", "di-quality"]
+App = Literal["pdi", "tf", "ci_for_sdlc", "shipscope", "di-quality", "di-channels"]
 InboxStatus = Literal["open", "decided", "superseded", "all"]
 ChangeStatus = Literal["open", "rejected", "done", "all"]
 Channel = Literal["form", "slack", "teams", "support", "postmortem", "operate", "manual"]
