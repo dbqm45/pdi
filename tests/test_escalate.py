@@ -99,7 +99,7 @@ def test_es02_the_inbox_refuses_anyone_but_the_addressee_and_the_decision_carrie
     decision = registry.get(result["decision"]["id"])
     assert decision["escalation"]["to_id"] == "s-adm"
     assert decision["escalation"]["by_name"] == "Ola Test"
-    assert decision["contract_version"] == "0.28.0"
+    assert decision["contract_version"] == "0.31.0"
 
 
 # --- konsola ---

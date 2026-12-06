@@ -36,9 +36,9 @@ tf przez `workflow_dispatch` (po `changes_requested` — poprawki tej samej fazy
 PDI_REGISTRY_PATH=~/pdi-decisions \
 PDI_SHIPSCOPE_URL=<ShipScope> PDI_SHIPSCOPE_TOKEN=<shps_…> PDI_SHIPSCOPE_SIGNING_SECRET=<sekret> \
 PDI_TF_SIGNING_SECRET=<sekret wspólny z tf> PDI_CI_FOR_SDLC_SIGNING_SECRET=<sekret wspólny z ci_for_sdlc> \
-PDI_DI_QUALITY_SIGNING_SECRET=<sekret wspólny z DI Quality> \
+PDI_DI_QUALITY_SIGNING_SECRET=<sekret wspólny z DI Quality> PDI_DI_CHANNELS_SIGNING_SECRET=<sekret wspólny z DI Channels> \
 PDI_DISPATCH_REPO=<właściciel/repo produktu> PDI_GITHUB_TOKEN=<token z prawem actions:write> \
-uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc|di-quality>
+uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc|di-quality|di-channels>
 ```
 
 Wystarczy jeden sekret; ścieżka nadawcy bez sekretu odpowiada 404. tf, ci_for_sdlc i DI Quality podpisują tak samo jak ShipScope,
@@ -46,6 +46,12 @@ w nagłówkach `X-PDI-Timestamp`, `X-PDI-Event`, `X-PDI-Signature`. Szablon fazy
 `sdlc-phase.yml` na `PDI_DISPATCH_REF`, domyślnie `main`) dostaje wejścia `change`, `phase`, `gate`, `outcome`,
 `decision`, `rework` i `budget_usd` (`PDI_PHASE_BUDGET_USD`). Bez `PDI_DISPATCH_REPO` decyzje się zapisują, a faza
 jest oznaczona `skipped`. Ten sam `PDI_DISPATCH_*` musi być ustawiony dla serwera MCP, który zapisuje decyzje.
+
+**Zgłoszenia z komunikatora (kontrakt 0.31.0).** `POST /events/di-channels` (sekret `PDI_DI_CHANNELS_SIGNING_SECRET`)
+przyjmuje tylko `problem.reported`: człowiek opisał problem w oknie „Report a problem” w Slacku (kto / czego nie może /
+skutek, link do wiadomości, zgłaszający). pdi zapisuje PRB w statusie `new` z kanałem `slack` i odpowiada numerem
+(`202`, w polu `problem`); powtórka tego samego `id` zdarzenia to `200` z tym samym numerem, bez drugiego PRB (ślad
+w `problem-reports/<id>.yaml`). Dalej zgłoszenie idzie zwykłą drogą: podobne, doprecyzowanie, triaż, powiadomienia.
 
 **Wyniki testów z DI Quality (kontrakt 0.28.0).** `POST /events/di-quality` (sekret `PDI_DI_QUALITY_SIGNING_SECRET`)
 przyjmuje tylko `tests.completed`. Wynik nie tworzy pozycji w skrzynce: trafia do `test-results/<execution_id>.yaml`

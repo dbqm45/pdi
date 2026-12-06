@@ -457,7 +457,14 @@ def _searchable_text(d: Decision) -> str:
     return " ".join(parts).lower()
 
 
-SUITE_APPS = ("pdi", "tf", "ci_for_sdlc", "shipscope", "di-quality")  # wartości `source` zdarzenia w kontrakcie
+SUITE_APPS = (
+    "pdi",
+    "tf",
+    "ci_for_sdlc",
+    "shipscope",
+    "di-quality",
+    "di-channels",
+)  # wartości `source` zdarzenia w kontrakcie
 
 
 def source_app(d: Decision) -> str:
