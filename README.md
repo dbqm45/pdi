@@ -63,6 +63,18 @@ zmiany najnowszy wynik dla każdego commita: wynik, liczby, commit (zgodny albo 
 (`fingerprint`); `change_context` w MCP podaje to samo jako dane. Na start tylko do wglądu — wynik nie zmienia stanu
 bramki, gotowości ani uruchamiania faz (decyzja właściciela 2026-12-01; blokowanie później, po danych).
 
+**Katalog usług i właścicieli (AN4, kontrakt 0.33.0).** Organizacja trzyma listę usług w `service-catalog.yaml` w
+katalogu rejestru (albo w pliku z `PDI_SERVICE_CATALOG`; YAML albo JSON) w kształcie
+`contract/service-catalog.schema.json`: usługa → właściciel i zastępca (nazwa i `sub` z usługi tożsamości, bez
+e-maila) → zależności → repozytoria. `pdi-records catalog check` sprawdza plik schematem i regułami odwołań (nazwy
+unikalne, zależność tylko do usługi z katalogu i nie do siebie; te same co w di-contract), `catalog show [--change
+CHG]` pokazuje katalog albo właścicieli zmiany. Usługi zmiany to usługi repozytoriów z jej przebiegów tf
+(`run.started` niesie `repo`); `path` usługi nie zawęża wyniku, bo pdi nie zna zmienionych plików. Właściciel jest
+informacją, nie uprawnieniem: konsola pokazuje go przy bramce i na stronie śladu zmiany (bez katalogu nic, przy
+nieznanym właścicielu — powód), `change_context` w MCP podaje `owners`, a skrót dla zatwierdzającego dostaje
+`owners` w wierszu zmiany (DI Channels pokaże je przy N5). Zatwierdza dalej ten sam zatwierdzający; kto może
+zatwierdzać zmianę w usłudze, rozstrzyga N1.
+
 **Tryb lokalny (tylko do rozwoju i prób, krok L2, decyzja DL1).** Przy `PDI_DISPATCH=local` pdi nie wysyła
 `workflow_dispatch`, tylko sam wykonuje kroki szablonu `sdlc-phase.yml` w lokalnym klonie repo produktu: czysty klon
 i świeży `main`, gałąź `pdi/<CHG>-<faza>` (istniejąca zdalna zostaje, więc poprawki trafiają do tego samego PR),

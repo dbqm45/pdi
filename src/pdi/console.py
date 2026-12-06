@@ -65,6 +65,7 @@ from pdi import (
     escalate,
     pr_state,
     process,
+    service_catalog,
     sprintdeck,
     stale,
     suite_login,
@@ -558,6 +559,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         "<div class='grid'><div>"
         f"<h2>Kroki</h2>{steps_html}"
         f"<h2>Pliki zmiany</h2>{files}"
+        f"{_owners_html(deps, change)}"
         f"{_change_tests_html(deps, change, state)}"
         f"{_pr_loop_table(state.get('pr_loop'))}"
         "</div>"
@@ -980,7 +982,7 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             f'<span class="pill">{_escape(item["kind"])}</span> '
             f'<span class="pill open">czeka</span></h2>'
             f"<p><strong>{_escape(item.get('summary'))}</strong></p>"
-            f"{_risk_html(item)}{_pin_html(item)}{_item_tests_html(deps, item)}"
+            f"{_risk_html(item)}{_pin_html(item)}{_owners_html(deps, item.get('change'))}{_item_tests_html(deps, item)}"
             f"{_ask_html(deps, item, viewer)}{_escalate_html(deps, item, viewer)}"
             f'<form method="post" action="/inbox/{_escape(item["id"])}/decide?t={_escape(token)}">'
             f'<input type="hidden" name="t" value="{_escape(token)}">'
@@ -1361,6 +1363,24 @@ def _tests_section(results: list[dict[str, Any]], artifact_commit: Any, *, shown
             " — poniższe dotyczą innych commitów.</p>"
         )
     return note + body
+
+
+def _owners_html(deps: Deps, change: Any) -> str:
+    """Właściciele usług zmiany z katalogu (AN4): informacja przy bramce i na śladzie zmiany. Bez katalogu nic;
+    z katalogiem, który nie wskazuje właściciela, krótki powód. Nazwy osób z pliku organizacji, po escapie."""
+    if not change:
+        return ""
+    found = service_catalog.owners_of_change(deps.registry, str(change))
+    if found.get("missing") == "organizacja nie ma katalogu usług":
+        return ""
+    if not found["services"]:
+        return f'<p class="owners"><small>Właściciel usługi: nieznany — {_escape(found["missing"])}.</small></p>'
+    lines = [_sanitize_text(service_catalog.owner_line(r), limit=300) for r in found["services"][:10]]
+    rows = "".join(f"<li>{_escape(line)}</li>" for line in lines)
+    return (
+        f'<div class="owners"><p>Właściciel usługi (katalog usług):</p><ul>{rows}</ul>'
+        f"<p><small>{_escape(service_catalog.NOTE)}</small></p></div>"
+    )
 
 
 def _item_tests_html(deps: Deps, item: dict[str, Any]) -> str:

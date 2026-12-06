@@ -24,7 +24,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from pdi import agenda, consult, escalate, waiting
+from pdi import agenda, consult, escalate, service_catalog, waiting
 from pdi.notify import LOCAL_HOSTS, TIMEOUT_SECONDS
 
 ASKED_PATH = "/pdi/asked"
@@ -187,8 +187,10 @@ def approver_digest(
     *,
     now: datetime,
     config: waiting.ChannelsConfig,
+    owners: dict[str, list[str]] | None = None,
 ) -> dict[str, Any] | None:
-    """Skrót dla zatwierdzającego albo None, gdy nic na nim nie ma."""
+    """Skrót dla zatwierdzającego albo None, gdy nic na nim nie ma. `owners`: zmiana → właściciele usług z katalogu
+    (AN4, `service_catalog.owner_line`); wiersz zmiany dostaje je w `owners` (informacja, do 3)."""
     day = now.astimezone(UTC).date().isoformat()
     rows = []
     for it in items:
@@ -207,6 +209,8 @@ def approver_digest(
                 row[key] = it[key]
         if msg and msg.get("url"):
             row["url"] = msg["url"]
+        if owners and owners.get(str(it.get("change"))):
+            row["owners"] = owners[str(it.get("change"))][:3]
         rows.append((_URGENCY.index(stage), row["due"], it.get("received_at") or "", it["id"], row))
     rows.sort(key=lambda r: r[:4])
     open_ids = {it["id"]: it for it in items if it.get("status") == "open"}
@@ -293,7 +297,7 @@ def collect(
     entries = agenda.build(items, consults, order=agenda.Order(registry.root).get(), now=now)
     people = consult.People(registry.root, now=lambda: now).all()
     return (
-        approver_digest(items, consults, entries, now=now, config=config),
+        approver_digest(items, consults, entries, now=now, config=config, owners=_owners(registry, items)),
         person_digests(
             items,
             consults,
@@ -304,6 +308,16 @@ def collect(
         ),
         {p.sub: p.name for p in people},
     )
+
+
+def _owners(registry: Any, items: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """Właściciele usług zmian z otwartych pozycji (AN4); pusto bez katalogu albo przy złym katalogu."""
+    out = {}
+    for change in sorted({str(it["change"]) for it in items if it.get("change")}):
+        rows = service_catalog.owners_of_change(registry, change)["services"]
+        if rows:
+            out[change] = [service_catalog.owner_line(r)[:200] for r in rows]
+    return out
 
 
 def send_digests(
