@@ -765,7 +765,7 @@ W Claude Code możesz rozmawiać z suitą przez serwery MCP:
 
 | Serwer | Co daje |
 | --- | --- |
-| **pdi** | 34 narzędzia: 20 do odczytu (decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, prognozy, autonomia, agenda, dzienny skrót) i 14 do zapisu (szkice decyzji i zapis po zatwierdzeniu, zgłoszenia, terminy, skutki opcji, propozycje); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
+| **pdi** | 35 narzędzi: 20 do odczytu (decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, prognozy, autonomia, agenda, dzienny skrót) i 15 do zapisu (szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
 | **shipscope** (DI Release) | sześć narzędzi tylko do odczytu nad API usługi: zmiany, plan wydania, flagi, środowiska, status elementu, metryki (nazw narzędzi nie sprawdzono); potrzebny token usługi `shps_…` z Settings → General → Service tokens |
 | DI Definition | odczyt gotowości (opis w `packages/mcp/README.md` repo ci_for_sdlc; nie sprawdzono) |
 

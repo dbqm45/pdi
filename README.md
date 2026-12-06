@@ -4,8 +4,9 @@ Warstwa decyzji w procesie AI-native SDLC: zgłoszenia problemów, triaż, rejes
 orkiestracja etapów, graf śladu od zgłoszenia do wydania na PROD i ocena skutku decyzji. Współpracuje z tf
 (fabryka agentów), ci_for_sdlc (kontrola spójności definicji) i ShipScope (status wydań).
 
-Stan (2026-10-28): **rejestr decyzji z serwerem MCP i komendami `/record-decision` oraz `/decisions-from`**
-(decyzje z wątków Slacka i transkrypcji spotkań jako szkice z cytatami w skrzynce, A5;
+Stan (2026-10-28): **rejestr decyzji z serwerem MCP i komendami `/record-decision`, `/decisions-from` oraz `/problems-from`**
+(decyzje z wątków Slacka i transkrypcji spotkań jako szkice z cytatami w skrzynce, A5; zgłoszenia problemów z tych
+źródeł z cytatem sprawdzonym w tekście przy każdym polu, [plan](docs/plan-problemy-z-rozmow.md);
 [instalacja w Claude Code](integrations/claude-code/README.md)); każda decyzja to plik
 [Decision Record](contract/decision-record.md), sprawdzany przez `pdi-validate`, **skrzynka bramek z orkiestracją zmian, intake
 i triaż zgłoszeń, ocena skutku, graf śladu i prognoza zmiany** (niżej). Fazy F0–F5

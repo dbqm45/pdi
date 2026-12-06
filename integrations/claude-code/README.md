@@ -50,9 +50,10 @@ claude mcp list       # pdi powinien mieć status „Connected”
 mkdir -p ~/.claude/commands
 cp ~/pdi/integrations/claude-code/record-decision.md ~/.claude/commands/
 cp ~/pdi/integrations/claude-code/decisions-from.md ~/.claude/commands/   # decyzje ze Slacka i spotkań (A5)
+cp ~/pdi/integrations/claude-code/problems-from.md ~/.claude/commands/    # zgłoszenia ze Slacka i spotkań
 ```
 
-**6. Próba:** uruchom `claude` w dowolnym projekcie, wpisz `/mcp` — `pdi` z 34 narzędziami. Ustal z Claude cokolwiek
+**6. Próba:** uruchom `claude` w dowolnym projekcie, wpisz `/mcp` — `pdi` z 35 narzędziami. Ustal z Claude cokolwiek
 drobnego, wpisz `/record-decision`, zatwierdź szkic. W `~/pdi-decisions/decisions/` pojawi się `DEC-0001.md`
 z commitem (`git -C ~/pdi-decisions log`). Push robisz sam: `git -C ~/pdi-decisions push`.
 
@@ -76,7 +77,7 @@ W Claude to samo daje narzędzie `list_decision_changes`.
 Opcjonalnie dopisz [`CLAUDE-fragment.md`](CLAUDE-fragment.md) do `~/.claude/CLAUDE.md` — Claude będzie sprawdzał
 wcześniejsze decyzje, zanim coś zaproponuje.
 
-Sprawdzenie: `claude mcp list` pokazuje `pdi` jako połączony; w sesji `/mcp` → `pdi` → 34 narzędzia.
+Sprawdzenie: `claude mcp list` pokazuje `pdi` jako połączony; w sesji `/mcp` → `pdi` → 35 narzędzi.
 
 **Fazy tf na tym komputerze (tryb lokalny, tylko do rozwoju).** Żeby zatwierdzenie bramki albo
 przyjęcie zgłoszenia (przyciskiem w konsoli) samo uruchamiało następną fazę w lokalnym klonie repo produktu,
@@ -116,6 +117,10 @@ Narzędzia i ograniczenia: `packages/mcp/README.md` w ci_for_sdlc, `adapters/mcp
   każdy zatwierdzasz albo odrzucasz. Tekstu rozmowy pdi nie zapisuje — tylko cytaty i link.
   Komenda ma z góry zezwolenie na narzędzia pdi, więc po „tak” nie ma drugiego pytania o uprawnienia
   (zapis jest w gicie i można go cofnąć).
+- `/problems-from <link>` — zgłoszenie problemu z wątku Slacka albo transkrypcji spotkania: Claude opisuje problem
+  słowami z rozmowy (kto, czego nie może, skutek), do każdego pola dołącza dosłowny cytat, a pdi sprawdza, że cytat
+  jest w tekście. Czego w rozmowie nie ma, to nie jest dopisywane, tylko dopytywane. Po Twoim „tak” powstaje `PRB`
+  ze statusem `new` (reporter podajesz Ty); tekstu rozmowy pdi nie zapisuje.
 - „Co już zdecydowaliśmy o …?” — Claude wywołuje `find_decisions`.
 - „Które decyzje są gotowe do automatyzacji?” — `autonomy_report`: dla każdego typu decyzji odsetek szkiców AI
   zatwierdzonych bez zmian i rekomendacja poziomu (próg: 95% z ostatnich 30). `propose_autonomy_changes` wkłada
