@@ -48,7 +48,7 @@ w nagłówkach `X-PDI-Timestamp`, `X-PDI-Event`, `X-PDI-Signature`. Szablon fazy
 jest oznaczona `skipped`. Ten sam `PDI_DISPATCH_*` musi być ustawiony dla serwera MCP, który zapisuje decyzje.
 
 **Zgłoszenia z komunikatora (kontrakt 0.31.0).** `POST /events/di-channels` (sekret `PDI_DI_CHANNELS_SIGNING_SECRET`)
-przyjmuje tylko `problem.reported`: człowiek opisał problem w oknie „Report a problem” w Slacku (kto / czego nie może /
+przyjmuje `problem.reported` i `decision.recorded` (decyzje z wątków Slacka: `origin.app` = `di-channels`, ślad w rejestrze jak u innych nadawców; opis poniżej dotyczy zgłoszeń): człowiek opisał problem w oknie „Report a problem” w Slacku (kto / czego nie może /
 skutek, link do wiadomości, zgłaszający). pdi zapisuje PRB w statusie `new` z kanałem `slack` i odpowiada numerem
 (`202`, w polu `problem`); powtórka tego samego `id` zdarzenia to `200` z tym samym numerem, bez drugiego PRB (ślad
 w `problem-reports/<id>.yaml`). Dalej zgłoszenie idzie zwykłą drogą: podobne, doprecyzowanie, triaż, powiadomienia.

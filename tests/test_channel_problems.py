@@ -151,3 +151,73 @@ def test_the_path_without_a_secret_is_404(registry: Registry) -> None:
         srv.server_close()
 
     assert status == 404
+
+
+def thread_decision(event_id: str = "evt-slack-T1-decision-1", **payload: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "decision_type": "slack.thread_decision",
+        "ref": "C0123ABCD/1700000000.000100",
+        "origin": {
+            "app": "di-channels",
+            "scope": "slack/T1",
+            "local_id": "C0123ABCD/1700000000.000100",
+            "url": "https://slack.com/app_redirect?team=T1&channel=C0123ABCD&message_ts=1700000000.000100",
+        },
+        "statement": "Karty wygasające w bieżącym miesiącu przyjmujemy do końca miesiąca.",
+        "why": "Klienci tracą zamówienia, a bank honoruje takie karty do końca miesiąca.",
+        "decided_by": "Ola Nowak",
+        "decided_by_id": "sub-ola",
+        "drafted_by": "ai",
+        "draft_edited": True,
+        "kind": "product",
+    }
+    base.update(payload)
+    return {
+        "id": event_id,
+        "type": "decision.recorded",
+        "occurred_at": "2026-12-06T10:00:00Z",
+        "source": "di-channels",
+        "contract_version": "0.32.0",
+        "payload": {k: v for k, v in base.items() if v is not None},
+    }
+
+
+def test_a_decision_from_a_slack_thread_is_recorded_with_its_origin(inbox: Inbox, registry: Registry) -> None:
+    result = inbox.receive(thread_decision())
+    saved = registry.get(result["decision"])
+
+    assert result["status"] == "recorded"
+    assert (saved["source"]["kind"], saved["origin"]["app"], saved["decided_by"]) == (
+        "di-channels",
+        "di-channels",
+        "Ola Nowak",
+    )
+    assert saved["drafted_by"] == "ai"
+
+
+def test_the_same_decision_event_twice_is_one_decision(inbox: Inbox) -> None:
+    first = inbox.receive(thread_decision())
+    again = inbox.receive(thread_decision())
+
+    assert (again["status"], again["decision"]) == ("duplicate", first["decision"])
+
+
+def test_a_slack_decision_needs_its_origin_and_may_not_claim_another_app(inbox: Inbox) -> None:
+    with pytest.raises(InvalidEvent):
+        inbox.receive(thread_decision(origin=None))
+    with pytest.raises(InvalidEvent):
+        inbox.receive(thread_decision(origin={"app": "tf", "scope": "x", "local_id": "y"}))
+
+
+def test_di_channels_may_still_not_send_other_event_types(inbox: Inbox) -> None:
+    event = {**thread_decision(), "type": "gate.requested"}
+
+    with pytest.raises(InvalidEvent):
+        inbox.receive(event)
+
+
+def test_the_receiver_answers_200_with_the_decision_number(channels_server: HTTPServer) -> None:
+    status, answer = post_report(channels_server, thread_decision())
+
+    assert status == 200
+    assert answer["decision"].startswith("DEC-")
