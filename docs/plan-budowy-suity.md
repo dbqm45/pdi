@@ -708,8 +708,8 @@ centralna i UI dopiero po lokalnym przepływie.
 **DI Contract (di-contract)** — od 2026-12-01: 0.28.0 (`tests.completed`), 0.29.0 (podsumowanie połączeń), 0.31.0
 (`problem.reported` z DI Channels, `#52`), 0.32.0 (`source.kind: agent` z `source.tool`, `#53`),
 0.33.0 (katalog usług i właścicieli AN4, `service-catalog.schema.json`, `#56`: usługa → właściciel i zastępca →
-zależności → repozytoria, nazwa jak `applies_to.components`, bez e-maili). Schemat incydentu (AN2) nie istnieje; konwencje `acceptance_criteria` (DG1–DG2) i
-`jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
+zależności → repozytoria, nazwa jak `applies_to.components`, bez e-maili). Schemat incydentu (AN2) nie istnieje; konwencje
+`acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
 retencja przed pilotażem) **[serwer]**; brak API poza trasami pdi; silnik jako usługa dla „Ask team” **[decyzja]**;
