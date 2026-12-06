@@ -716,6 +716,26 @@ def _options_for(kind: str) -> tuple[str, ...]:
     return ITEM_OPTIONS.get(kind, ("approved",))
 
 
+def _ask_candidates(deps: Deps, item: dict[str, Any], me: str) -> tuple[list[consult.Person], dict[str, list[str]]]:
+    """Kogo można zapytać: osoby, które logowały się do konsoli, i właściciele (z zastępcami) usług zmiany z katalogu
+    usług z identyfikatorem suity (N5: „pytani wynikający z własności”), bez pytającego. Drugi wynik: `sub`
+    właściciela → jego usługi; ci są w formularzu zaznaczeni, ale pytanie wysyła dopiero decydent."""
+    people = {p.sub: p for p in deps.people.all() if p.sub != me}
+    owners: dict[str, list[str]] = {}
+    if item.get("change"):
+        for row in service_catalog.owners_of_change(deps.registry, str(item["change"]))["services"]:
+            for role in ("owner", "deputy"):
+                person = row.get(role)
+                if not person or not person.get("id") or person["id"] == me:
+                    continue
+                sub = str(person["id"])
+                people.setdefault(sub, consult.Person(sub=sub, name=service_catalog.person_text(person)))
+                owners.setdefault(sub, [])
+                if row["service"] not in owners[sub]:
+                    owners[sub].append(row["service"])
+    return list(people.values()), owners
+
+
 def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     """„Ask team” (DI Team T4) na karcie pozycji: pytanie, stan, odpowiedź zapytanego, wynik po zamknięciu.
 
@@ -727,11 +747,14 @@ def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     if view is None:
         if viewer.access != "decide":
             return ""
-        others = [p for p in deps.people.all() if p.sub != viewer.sub]
+        others, owners = _ask_candidates(deps, item, viewer.sub)
         if not others:
             return "<p><small>Ask team: nobody else has signed in to this console yet.</small></p>"
         boxes = " ".join(
-            f'<label><input type="checkbox" name="ask_{_escape(p.sub)}" value="1"> {_escape(p.name)}</label>'
+            f'<label><input type="checkbox" name="ask_{_escape(p.sub)}" value="1"'
+            f"{' checked' if p.sub in owners else ''}> {_escape(p.name)}"
+            + (f" <small>(owner: {_escape(', '.join(owners[p.sub]))})</small>" if p.sub in owners else "")
+            + "</label>"
             for p in others
         )
         hours = "".join(
@@ -2202,7 +2225,7 @@ def make_server(
                 return self._html(409, "<h1>409</h1><p>This item is already decided.</p>")
             try:
                 if action == "ask":
-                    known = {p.sub: p for p in deps.people.all()}
+                    known = {p.sub: p for p in _ask_candidates(deps, item, me.sub)[0]}
                     asked = [known[k[4:]] for k in fields if k.startswith("ask_") and k[4:] in known]
                     hours = int(one("hours")) if one("hours").isdigit() else 0
                     c = deps.consults.ask(

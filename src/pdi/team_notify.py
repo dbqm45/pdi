@@ -9,6 +9,12 @@ Dwie wiadomości do DI Channels, z tym samym podpisem co „czeka na Ciebie” (
   `id` = `digest-<odbiorca>-<dzień>`, więc drugie uruchomienie tego samego dnia DI Channels uzna za powtórkę.
 
 To nie są zdarzenia kontraktu: odbiorcą jest osoba, jak przy `gate.waiting`. Błąd wysyłki nigdy nie cofa pytania.
+
+Trzy poziomy powiadomień (N5, operating model §6, plan budowy suity §3b) — `NOTIFICATION_POLICY`: „decydujesz” od
+razu (`gate.waiting`, etapy terminu) i w skrócie zatwierdzającego; „jesteś pytany” od razu (`team.asked`,
+`team.escalated`) i w skrócie osoby; „informowany” tylko w skrócie osoby, nigdy osobną wiadomością. Informowani to
+właściciel i zastępca usługi z katalogu usług (AN4, `pdi.service_catalog`): sekcja `in_your_services` — zmiany ich
+usług, które czekają na bramce albo dostały decyzję w ostatniej dobie.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from pdi import agenda, consult, escalate, service_catalog, waiting
@@ -31,6 +37,26 @@ ASKED_PATH = "/pdi/asked"
 ESCALATED_PATH = "/pdi/escalated"
 DIGEST_PATH = "/pdi/digest"
 MAX_ITEMS = 10
+INFORMED_WINDOW_HOURS = 24  # „informowany”: decyzje z ostatniej doby
+
+# N5: kto dostaje co i jak. Poziom „informowany” nie ma ścieżki natychmiastowej — tylko skrót.
+NOTIFICATION_POLICY: dict[str, dict[str, Any]] = {
+    "decide": {
+        "who": "zatwierdzający (albo osoba, do której eskalowano sprawę)",
+        "now": ["gate.waiting", "team.escalated"],
+        "digest": "waiting / escalated_to_you",
+    },
+    "asked": {
+        "who": "osoby wskazane przez decydenta w „Ask team”; właściciele usług zmiany są proponowani",
+        "now": ["team.asked"],
+        "digest": "asked_of_you",
+    },
+    "informed": {
+        "who": "właściciel i zastępca usługi zmiany z katalogu usług (z identyfikatorem suity)",
+        "now": [],
+        "digest": "in_your_services",
+    },
+}
 
 JsonPost = Callable[[str, dict[str, str], bytes], tuple[int, bytes]]
 
@@ -247,14 +273,21 @@ def person_digests(
     now: datetime,
     config: waiting.ChannelsConfig,
     escalations: escalate.Escalations | None = None,
+    informed: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Skróty osób, na których odpowiedź czeka pytanie zespołu („Asked of you”) albo do których eskalowano sprawę
-    („Escalated to you”, T7); inni nie dostają nic."""
+    """Skróty osób, na których odpowiedź czeka pytanie zespołu („Asked of you”), do których eskalowano sprawę
+    („Escalated to you”, T7) albo które są informowane o zmianach swoich usług („In your services”, N5: `informed`,
+    `sub` → wiersze z `informed_rows`); inni nie dostają nic. Osoba tylko z katalogu usług (bez logowania do
+    konsoli) też dostaje skrót, gdy ma w nim coś do przeczytania."""
     day = now.astimezone(UTC).date().isoformat()
     open_items = {it["id"]: it for it in items if it.get("status") == "open"}
     summaries = {i: str(it.get("summary") or i)[:300] for i, it in open_items.items()}
     out = []
-    for person in people:
+    informed = informed or {}
+    everyone = list(people) + [
+        consult.Person(sub=sub, name=sub) for sub in informed if sub not in {p.sub for p in people}
+    ]
+    for person in everyone:
         escalated = []
         for item_id in escalations.escalated_to(person.sub) if escalations else []:
             e = escalations.view(item_id) if escalations else None
@@ -269,7 +302,8 @@ def person_digests(
                 continue
             mine.append({"item": item_id, "summary": summaries[item_id], "asked_by": view["decider"][:80],
                          "closes_at": view["closes_at"], **_link(config, "inbox")})  # fmt: skip
-        if not mine and not escalated:
+        services = informed.get(person.sub, [])[:MAX_ITEMS]
+        if not mine and not escalated and not services:
             continue
         out.append({
             "type": "team.digest",
@@ -280,10 +314,61 @@ def person_digests(
             "with_team": [],
             "asked_of_you": mine[:MAX_ITEMS],
             "escalated_to_you": escalated[:MAX_ITEMS],
+            **({"in_your_services": services} if services else {}),
             "to_discuss": {"count": 0},
             "unreachable": [],
         })  # fmt: skip
     return out
+
+
+def informed_rows(
+    registry: Any, items: list[dict[str, Any]], *, now: datetime, config: waiting.ChannelsConfig
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+    """Poziom „informowany” (N5): `sub` właściciela albo zastępcy usługi → zmiany jej usług, które czekają na bramce
+    albo dostały decyzję w ostatniej dobie; plus nazwy tych osób z katalogu. Bez katalogu, przy złym katalogu albo
+    gdy osoba nie ma `id` w katalogu — nic (nie da się jej powiadomić)."""
+    since = (now.astimezone(UTC) - timedelta(hours=INFORMED_WINDOW_HOURS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows: dict[str, list[dict[str, Any]]] = {}
+    names: dict[str, str] = {}
+    owners_of: dict[str, list[dict[str, Any]]] = {}
+    for it in items:
+        change = it.get("change")
+        if not change or it.get("kind") != "gate":
+            continue
+        if it.get("status") == "open":
+            state = "waiting"
+        elif it.get("status") == "decided" and _decided_since(str(it.get("decided_at") or ""), since):
+            state = "decided"
+        else:
+            continue
+        if change not in owners_of:
+            owners_of[change] = service_catalog.owners_of_change(registry, str(change))["services"]
+        row: dict[str, Any] = {"item": it["id"], "summary": str(it.get("summary") or it["id"])[:300],
+                               "change": change, "state": state}  # fmt: skip
+        if it.get("gate"):
+            row["gate"] = it["gate"]
+        if state == "decided" and it.get("outcome"):
+            row["outcome"] = it["outcome"]
+        for service in owners_of[change]:
+            for role in ("owner", "deputy"):
+                person = service.get(role)
+                if not person or not person.get("id"):
+                    continue
+                sub = str(person["id"])
+                names.setdefault(sub, service_catalog.person_text(person))
+                mine = rows.setdefault(sub, [])
+                if not any(r["item"] == row["item"] for r in mine):
+                    mine.append({**row, "service": service["service"], "role": role, **_link(config, "inbox")})
+    for mine in rows.values():
+        mine.sort(key=lambda r: (r["state"] != "waiting", r["change"], r["item"]))
+    return rows, names
+
+
+def _decided_since(decided_at: str, since: str) -> bool:
+    """`decided_at` bywa pełną chwilą albo samym dniem (decyzje z innych aplikacji); dzień liczy się w całości."""
+    if len(decided_at) == 10:
+        return decided_at >= since[:10]
+    return decided_at >= since
 
 
 def collect(
@@ -296,6 +381,7 @@ def collect(
     consults = consult.Consultations(registry.root, now=lambda: now)
     entries = agenda.build(items, consults, order=agenda.Order(registry.root).get(), now=now)
     people = consult.People(registry.root, now=lambda: now).all()
+    informed, informed_names = informed_rows(registry, Inbox(registry).items(status=None), now=now, config=config)
     return (
         approver_digest(items, consults, entries, now=now, config=config, owners=_owners(registry, items)),
         person_digests(
@@ -305,8 +391,9 @@ def collect(
             now=now,
             config=config,
             escalations=escalate.Escalations(registry.root, now=lambda: now),
+            informed=informed,
         ),
-        {p.sub: p.name for p in people},
+        {**informed_names, **{p.sub: p.name for p in people}},
     )
 
 
