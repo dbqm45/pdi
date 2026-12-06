@@ -416,7 +416,7 @@ obszary IT są zapisane niżej jako opcja do rozważenia po zakończeniu tego pl
 | AN1 | **Tożsamość agenta.** ADR 17 opisuje ludzi i tokeny usług; agent jako podmiot nie występuje | audyt musi odróżniać agenta od człowieka i wskazać człowieka odpowiedzialnego; uprawnienia agenta (T8) potrzebują podmiotu | agent jako podmiot w di-identity: identyfikator, właściciel-człowiek, zakres uprawnień, organizacja; tokeny krótkie jak w DZ10 | dopisać do ADR 17 **przed krokiem 14**, bo model danych tożsamości jeszcze nie powstał — **zrobione 2026-11-23: ADR 17 §2.6, przyjęte jako DI4** |
 | AN2 | **Incydenty i domknięcie pętli wdrożenia.** CFR i MTTR (S1) czekają na G8 od 2026-10-27 | bez incydentu powiązanego z wdrożeniem nie ma 4. metryki DORA ani danych do decyzji o rollbacku | zdarzenie incydentu w kontrakcie (otwarcie, rozwiązanie, powiązane wdrożenie i zmiana), źródło przez webhook ogólny; decyzja o rollbacku jako pozycja skrzynki pdi; raport po incydencie jako artefakt zmiany | schemat w kontrakcie razem z D1 (jedno wydanie); źródło po G8 |
 | AN3 | **Pomiar wartości i baseline.** Dane są rozproszone, nie ma baseline'u sprzed AI ani jednego widoku | opis każe mierzyć autonomię razem z jakością; mamy oba sygnały, ale nikt ich nie składa | metryki z istniejących danych: odsetek autonomii i interwencji per typ decyzji (licznik DA2/A3), jakość (szkice zatwierdzone bez zmian, pętle `not_met` z DZ6), koszt na zmianę (`cost_usd`), lead time (DI Release); baseline zapisany przed pierwszym zespołem pilotażu; widok w konsoli DI Decision | po D2 (indeks decyzji); księga wartości w DI AI Registry później |
-| AN4 | **Katalog usług i właścicieli** (wycinek obszaru ⑤) | N5 kieruje pytania do „właściciela modułu”, a takiego źródła nie ma | plik w kontrakcie: usługa → właściciel → zależności → repo; czytają go DI Channels (routing), DI Release (usługi) i DI Decision (zatwierdzający) | przed N5 — **schemat zrobiony 2026-12-06: kontrakt 0.33.0, `service-catalog.schema.json` (`dbqm45/di-contract#56`)**; odczyt w DI Channels, DI Release i DI Decision jeszcze nie |
+| AN4 | **Katalog usług i właścicieli** (wycinek obszaru ⑤) | N5 kieruje pytania do „właściciela modułu”, a takiego źródła nie ma | plik w kontrakcie: usługa → właściciel → zależności → repo; czytają go DI Channels (routing), DI Release (usługi) i DI Decision (zatwierdzający) | przed N5 — **schemat zrobiony 2026-12-06: kontrakt 0.33.0, `service-catalog.schema.json` (`dbqm45/di-contract#56`)**; odczyt w DI Decision zrobiony tego samego dnia (`dbqm45/pdi#261`: plik `service-catalog.yaml` w rejestrze, właściciel przy bramce jako informacja); odczyt w DI Channels (przy N5) i DI Release jeszcze nie |
 | AN5 | **Bezpieczeństwo AI w działaniu.** Jest prewencja (hooki tf, sandbox, lista modeli), nie ma reakcji (Z6) | DI Definition i DI Channels czytają tekst od ludzi (Jira, Confluence, Slack od kroku 16): to droga prompt injection | procedura incydentu AI (krótki dokument); treść z zewnątrz oznaczana jako dane w promptach; test z wstrzyknięciem w zestawie ewaluacyjnym recenzenta (C2) | dokument teraz; test przy C2 — **dokument zrobiony 2026-12-06: [`procedura-incydentu-ai.md`](procedura-incydentu-ai.md)**; oznaczanie treści z zewnątrz zrobione tego samego dnia (`dbqm45/di-channels#22`, `dbqm45/ci_for_sdlc#165`: tekst nie zamknie znaczników promptu ani nie doda fałszywego źródła-decyzji); przypadek C2 z fałszywym źródłem-decyzją zrobiony tego samego dnia (`dbqm45/ci_for_sdlc#167`) — **AN5 zamknięte** |
 | AN6 | **Wyłącznik agentów, nie tylko funkcji.** FL1 wyłącza funkcję AI w produkcie; nie ma „zatrzymaj wszystkie przebiegi agentów w organizacji” | jeden przycisk na wypadek złego modelu, wycieku albo kosztu | stan organizacji „agenci wstrzymani” w DI Decision, honorowany przez tf przy starcie i w trakcie fazy | razem z honorowaniem stanu „wstrzymana” w trwającej fazie tf — **część w Keycloak zrobiona 2026-11-23** (`agent disable-all` w `di-identity`); **2026-11-30: stan, przycisk i odczyt w pdi, honorowanie przy starcie i w trwającej fazie tf** ([plan](plan-an6-wylacznik-agentow.md)) |
 | AN7 | **Autonomia procesu, nie tylko decyzji.** Poziomy DA1 dotyczą pojedynczej decyzji; L4–L5 opisu dotyczą całego procesu | pytanie, kiedy cała zmiana może przejść bez bramek B1–B3, nie ma odpowiedzi | pytanie otwarte (nr 12 w §6), nie krok; mapowanie L0–L5 ↔ poziomy 3→0 w dokumencie operating modelu przy N1 | przy N1 — **połączone z DV2 (§3d)**: polityka „jaka zmiana, jakie bramki” zamiast samego pytania |
@@ -615,6 +615,7 @@ organizacji tokenu (pdi `#248`/`#249`, ci_for_sdlc `#161`/`#162`, ShipScope `#14
 `suite.yaml` jest na kontrakcie 0.32.0 i `check_suite.py --live` nie pokazuje rozbieżności (`dbqm45/di-contract#54`,
 `#55`); przypięcia: tf `#489`, ShipScope `#150`, qa-platform `#3`, ci_for_sdlc `#164`, di-identity `#33`. Tego samego
 dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkty zostają na 0.32.0, dopóki go nie czytają.
+pdi czyta go od `dbqm45/pdi#261` i jest przypięty do 0.33.0 (`suite.yaml`: `dbqm45/di-contract#58`).
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
@@ -636,12 +637,15 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
 **DI Decision (pdi)**
 - Konsola jako usługa (DA4): dziś lokalna, jedna osoba; blokuje DI Team poza jednym komputerem, decyzję z
   komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
-- AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości, AN4 katalog usług (schemat jest od
-  0.33.0; zostaje: gdzie leży plik organizacji i odczyt w pdi jako zatwierdzający, przed N5); N1 (drugi decydent),
-  N5 (trzy poziomy powiadomień); DV2 część 2 (polityka bramek wg ryzyka, po danych); DV8 (wyniki testów z DI Quality
-  są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu
-  danych **[decyzja]**. AN5 zamknięte 2026-12-06 (procedura, treść z zewnątrz jako dane w promptach, przypadek C2
-  z fałszywym źródłem-decyzją, `dbqm45/ci_for_sdlc#167`).
+- AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; N1 (drugi decydent; rozstrzyga też, czy
+  właściciel usługi z katalogu AN4 może lub musi zatwierdzać), N5 (trzy poziomy powiadomień); DV2 część 2 (polityka
+  bramek wg ryzyka, po danych); DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`,
+  `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
+  2026-12-06 (procedura, treść z zewnątrz jako dane w promptach, przypadek C2 z fałszywym źródłem-decyzją,
+  `dbqm45/ci_for_sdlc#167`). AN4 w pdi zrobione 2026-12-06 (`#261`): katalog usług organizacji w
+  `service-catalog.yaml` w rejestrze (albo `PDI_SERVICE_CATALOG`), `pdi-records catalog check|show`, właściciel i
+  zastępca usług zmiany (z repozytoriów jej przebiegów tf) przy bramce, na śladzie zmiany, w `change_context` i w
+  skrócie zatwierdzającego — informacja, nie uprawnienie.
 - Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
   dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
   (`#255`) z DI Channels, MCP zapisuje problem z rozmowy ze sprawdzonymi cytatami (`#253`).
@@ -673,6 +677,7 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
 
 **DI Release (ShipScope)**
 - Podsumowanie połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/evdt-service-shipscope#146`).
+- Odczyt katalogu usług AN4 (lista usług i ich rodzaj, zamiast `service_role` ustawianej ręcznie) — jeszcze nie.
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
   zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
 - Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
@@ -700,8 +705,9 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
   problem” (`#18`), propozycje zgłoszenia problemu i zapisu decyzji z obserwowanych kanałów (`#19`, `#20`) i
   „Summarize thread” (`#21`); kontrakt 0.31.0 (`problem.reported`); tekst ze Slacka jako dane w prompcie (AN5,
   `#22`, wydanie 0.1.6).
-- Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej); jedna replika (znaczniki „już wysłane” w pamięci); propozycja
-  decyzji ocenia jedną wiadomość, nie cały wątek.
+- Głosowanie, odpowiedzi w wątku, Teams; N5 (wyżej; skrót zatwierdzającego niesie już `owners` z katalogu usług AN4,
+  DI Channels ich jeszcze nie pokazuje, a pytania do właściciela usługi wymagają odczytu katalogu tutaj); jedna
+  replika (znaczniki „już wysłane” w pamięci); propozycja decyzji ocenia jedną wiadomość, nie cały wątek.
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
 kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-06 przypięty 0.32.0, `#3`); zostaje logowanie przez suitę; usługa
