@@ -606,7 +606,8 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 ## 8. Co zostało (stan 2026-12-06)
 
 Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30, uzupełniony 2026-12-06). Oznaczenia:
-**[serwer]** — potrzebna maszyna, domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście: od najważniejszego.
+**[serwer]** — potrzebna maszyna, domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście:
+od najważniejszego.
 
 Zrobione od 2026-12-01 we wszystkich aplikacjach z logowaniem przez suitę: role brane per organizacja i tylko z
 organizacji tokenu (pdi `#248`/`#249`, ci_for_sdlc `#161`/`#162`, ShipScope `#147`/`#148`, Release Control
@@ -703,8 +704,9 @@ kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-06 przypięty 0.32.0, `#3`); zo
 centralna i UI dopiero po lokalnym przepływie.
 
 **DI Contract (di-contract)** — od 2026-12-01: 0.28.0 (`tests.completed`), 0.29.0 (podsumowanie połączeń), 0.31.0
-(`problem.reported` z DI Channels, `#52`), 0.32.0 (`source.kind: agent` z `source.tool`, `#53`). Schematy incydentu (AN2) i katalogu usług (AN4)
-nie istnieją; konwencje `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
+(`problem.reported` z DI Channels, `#52`), 0.32.0 (`source.kind: agent` z `source.tool`, `#53`).
+Schematy incydentu (AN2) i katalogu usług (AN4) nie istnieją; konwencje `acceptance_criteria` (DG1–DG2) i
+`jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
 retencja przed pilotażem) **[serwer]**; brak API poza trasami pdi; silnik jako usługa dla „Ask team” **[decyzja]**;
