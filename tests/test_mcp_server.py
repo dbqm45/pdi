@@ -55,6 +55,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "get_trace",
         "get_shipscope_connection",
         "record_problem",
+        "record_problem_from_conversation",
         "list_problems",
         "get_problem",
         "retry_problem_notifications",
@@ -86,6 +87,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
     assert tools["process_report"].annotations.read_only_hint is True
     assert tools["propose_process_changes"].annotations.read_only_hint is False
     assert tools["propose_decisions_from_conversation"].annotations.read_only_hint is False
+    assert tools["record_problem_from_conversation"].annotations.read_only_hint is False
     assert tools["forecast_report"].annotations.read_only_hint is True
     assert tools["forecast_change"].annotations.read_only_hint is False
     assert tools["autonomy_report"].annotations.read_only_hint is True
@@ -177,7 +179,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 34
+    assert len(listed.tools) == 35
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -350,6 +352,35 @@ async def test_forecast_through_tools(
     }
     with pytest.raises(ToolError, match="list_changes"):
         await server.call_tool("forecast_change", {"change": "CHG-404"})
+
+
+async def test_problem_from_conversation_through_tools(server: Any, registry: Registry) -> None:
+    from tests.test_problem_capture import SOURCE, THREAD, candidate
+
+    args = {"source": SOURCE, "text": THREAD, "candidate": candidate(), "reporter": "anna@example.com"}
+
+    draft = await call(server, "record_problem_from_conversation", args)
+    assert draft["status"] == "draft"
+    assert (await call(server, "list_problems", {}))["problems"] == []
+
+    recorded = await call(server, "record_problem_from_conversation", {**args, "confirmed": True})
+    assert recorded["status"] == "recorded"
+    assert recorded["problem"]["status"] == "new"
+    assert recorded["problem"]["channel"] == "slack"
+
+    again = await call(server, "record_problem_from_conversation", {**args, "confirmed": True})
+    assert again == {"status": "duplicate", "problem": recorded["problem"]["id"]}
+
+    invented = candidate(
+        impact="koszt 10 tys. zł miesięcznie",
+        quotes={**candidate()["quotes"], "impact": ["koszt 10 tys. zł miesięcznie"]},
+    )
+    refused = await call(server, "record_problem_from_conversation", {**args, "candidate": invented, "confirmed": True})
+    assert refused["status"] == "refused"
+    assert len((await call(server, "list_problems", {}))["problems"]) == 1
+
+    with pytest.raises(ToolError, match="reporter"):
+        await call(server, "record_problem_from_conversation", {**args, "reporter": " "})
 
 
 async def test_decisions_from_conversation_through_tools(server: Any, registry: Registry, make_draft: Draft) -> None:
