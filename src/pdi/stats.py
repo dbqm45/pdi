@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, forecast
+from pdi import autonomy, escalate, forecast
 from pdi.changes import ChangeStore
 from pdi.inbox import Inbox
 from pdi.registry import GENERAL_PROJECT_DIR, Registry
@@ -30,6 +30,45 @@ def summarize(registry: Registry) -> dict[str, Any]:
         ),
         "forecasts": forecast.calibration(ChangeStore(registry).all(status=None)),
         "captures": _captures(registry, decisions),
+        "decide_channel": decide_channel(registry),
+    }
+
+
+CLEANLINESS_DAYS = 30
+# Wartość wyjściowa do potwierdzenia po danych (jak inne wartości operating modelu): powyżej — routing jest zły.
+CLEANLINESS_WARN_SHARE = 0.20
+
+
+def decide_channel(registry: Registry, *, now: datetime | None = None, days: int = CLEANLINESS_DAYS) -> dict[str, Any]:
+    """Czystość kanału „decydujesz” (N5, plan budowy suity §3b zasada 4): ze spraw wysłanych do zatwierdzającego
+    w ostatnich `days` dniach i już zamkniętych — ile zamknięto bez jego decyzji: eskalowane do kogoś innego,
+    zastąpione przez nadawcę, odrzucone jako „to nie była decyzja” albo doszłe do etapu „do przeglądu”.
+    `warn`: odsetek powyżej `CLEANLINESS_WARN_SHARE`."""
+    moment = (now or datetime.now(UTC)).astimezone(UTC)
+    since = (moment - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    escalations = escalate.Escalations(registry.root, now=lambda: moment)
+    sent = [i for i in Inbox(registry).items(status=None) if str(i.get("received_at") or "") >= since]
+    closed = [i for i in sent if i.get("status") != "open"]
+    reasons: Counter[str] = Counter()
+    for i in closed:
+        if escalations.view(i["id"]) is not None:
+            reasons["escalated"] += 1
+        elif i.get("status") == "superseded":
+            reasons["superseded"] += 1
+        elif i.get("decision") is None and i.get("outcome") == "rejected":
+            reasons["not_a_decision"] += 1
+        elif i.get("needs_review"):
+            reasons["review"] += 1
+    without = sum(reasons.values())
+    share = round(without / len(closed), 3) if closed else None
+    return {
+        "days": days,
+        "sent": len(sent),
+        "closed": len(closed),
+        "without_decision": without,
+        "reasons": dict(reasons),
+        "share": share,
+        "warn": share is not None and share > CLEANLINESS_WARN_SHARE,
     }
 
 
@@ -67,6 +106,13 @@ def main() -> None:
     print(
         f"Szkice z rozmów (A5): wystawione {c['proposed']}, otwarte {c['open']}, zatwierdzone {c['approved']} "
         f"(z poprawką {c['edited']}), odrzucone {c['rejected']}"
+    )
+    d = s["decide_channel"]
+    share = "—" if d["share"] is None else f"{d['share']:.0%}"
+    warn = f" — powyżej {CLEANLINESS_WARN_SHARE:.0%}: routing do sprawdzenia" if d["warn"] else ""
+    print(
+        f"Kanał „decydujesz” ({d['days']} dni, N5): wysłane {d['sent']}, zamknięte {d['closed']}, "
+        f"bez decyzji zatwierdzającego {d['without_decision']} ({share}) {d['reasons']}{warn}"
     )
     print("Autonomia (szkice AI bez poprawek w oknie):")
     for row in autonomy.report(registry):

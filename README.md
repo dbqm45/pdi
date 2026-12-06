@@ -75,6 +75,22 @@ nieznanym właścicielu — powód), `change_context` w MCP podaje `owners`, a s
 `owners` w wierszu zmiany (DI Channels pokaże je przy N5). Zatwierdza dalej ten sam zatwierdzający; kto może
 zatwierdzać zmianę w usłudze, rozstrzyga N1.
 
+**Trzy poziomy powiadomień (N5, operating model §6).** Powiadomienie wynika z roli w sprawie
+(`team_notify.NOTIFICATION_POLICY`):
+
+| Poziom | Kto | Od razu | W dziennym skrócie |
+|---|---|---|---|
+| decydujesz | zatwierdzający (albo osoba, do której eskalowano) | „czeka na Ciebie” z etapami terminu, eskalacja | co czeka, z właścicielami usług (`owners`) |
+| jesteś pytany | wskazani w „Ask team” | pytanie z terminem zamknięcia | „Asked of you” |
+| informowany | właściciel i zastępca usługi zmiany (katalog usług, z `id`) | nic | „In your services” (`in_your_services`) |
+
+W „Ask team” właściciele i zastępcy usług zmiany z identyfikatorem suity są zaznaczeni z dopiskiem „owner:
+<usługa>”, także gdy nie logowali się jeszcze do konsoli; pytanie wysyła dopiero decydent. Informowani dostają w
+skrócie zmiany swoich usług, które czekają na bramce albo dostały decyzję w ostatniej dobie — nigdy osobnej
+wiadomości. Czystość kanału „decydujesz” liczy `pdi-stats`: ze spraw wysłanych do zatwierdzającego w ostatnich 30
+dniach i zamkniętych — odsetek zamkniętych bez jego decyzji (eskalowane, zastąpione przez nadawcę, „to nie była
+decyzja”, doszłe do „do przeglądu”); powyżej 20% (wartość wyjściowa) routing jest do sprawdzenia.
+
 **Tryb lokalny (tylko do rozwoju i prób, krok L2, decyzja DL1).** Przy `PDI_DISPATCH=local` pdi nie wysyła
 `workflow_dispatch`, tylko sam wykonuje kroki szablonu `sdlc-phase.yml` w lokalnym klonie repo produktu: czysty klon
 i świeży `main`, gałąź `pdi/<CHG>-<faza>` (istniejąca zdalna zostaje, więc poprawki trafiają do tego samego PR),
