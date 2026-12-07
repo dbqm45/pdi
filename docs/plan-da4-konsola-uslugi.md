@@ -1,7 +1,7 @@
 # Konsola pdi jako usługa (DA4) — plan
 
-Stan: 2026-12-07. Decyzja właściciela: DA4b w [`decyzje.md`](decyzje.md). Krok 1 jest zrobiony w tym PR, kroki 2–4
-czekają.
+Stan: 2026-12-07. Decyzja właściciela: DA4b w [`decyzje.md`](decyzje.md). Krok 1 zrobiony (`dbqm45/pdi#283`),
+krok 2 zrobiony w tym PR, kroki 3–4 czekają.
 
 ## Po co
 
@@ -29,7 +29,7 @@ przepisujemy jej teraz na TypeScript + Fastify + Postgres (DA4).
 
 ## Kroki (każdy to jeden PR)
 
-1. **Tryb usługi w konsoli (pdi, zrobione):**
+1. **Tryb usługi w konsoli (pdi, zrobione, `#283`):**
    - `PDI_CONSOLE_PUBLIC_URL`: sam adres https za proxy;
    - `PDI_CONSOLE_LISTEN`: nasłuch poza `127.0.0.1` tylko z publicznym adresem; publiczny adres tylko z logowaniem
      przez suitę (`PDI_SUITE_*`), więc token w adresie działa wyłącznie lokalnie;
@@ -39,11 +39,14 @@ przepisujemy jej teraz na TypeScript + Fastify + Postgres (DA4).
    - sesje w pliku `PDI_CONSOLE_SESSIONS_FILE` (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty
      SHA-256 identyfikatorów), więc restart kontenera nie wylogowuje;
    - usługa `console` w `compose.yaml`, port 8788 w obrazie, dym-test w CI (gość bez sesji → `/login`).
-2. **Bez lokalnego klonu (pdi):**
-   - na serwerze fazy uruchamia tylko workflow GitHub (`PDI_DISPATCH_REPO`), nigdy lokalnie (już dziś: tryb
-     `local` nie działa w kontenerze; konsola ma to mówić zamiast pokazywać przycisk ponowienia lokalnego);
-   - `plan.md` i pliki zmiany z GitHuba tokenem tylko do odczytu (Contents API przy gałęzi zmiany), z tymi samymi
-     limitami co dziś (biała lista, 256 KiB, bez sekretów); bez tokenu ślad zmiany bez plików.
+2. **Bez lokalnego klonu (pdi, zrobione):**
+   - za proxy fazy uruchamia tylko workflow GitHub (`PDI_DISPATCH_REPO`): `PDI_DISPATCH=local` albo
+     `PDI_DISPATCH_CHECKOUT` zatrzymują start konsoli z wyjaśnieniem;
+   - pliki zmiany (`plan.md` i reszta białej listy) i diff cięcia z API GitHuba (`pdi.change_files.GitHubFiles`:
+     Contents API na gałęziach faz od najnowszej do `main`, Git Blobs, Compare) tokenem `PDI_GITHUB_READ_TOKEN`
+     (pusty = `PDI_GITHUB_TOKEN`); te same limity co z klonu (biała lista, 256 KiB, symlink odrzucony, binarne
+     odrzucone); bez repo i tokenu ślad zmiany bez plików. Działa na tym także ostrzeżenie o „Choice” (`#282`) i o
+     artefakcie zmienionym po prośbie o bramkę.
 3. **API do odczytu (pdi):** `GET /api/v1/inbox`, decyzje od znacznika (`/api/v1/decisions?since=`) i
    `change_context` przez HTTP z tokenem suity (te same role co MCP). tf (`inbox_sync.py`, kopia decyzji D8) i
    DI Definition przechodzą z polecenia lokalnego na API, gdy ma adres; bez adresu zostaje polecenie lokalne.

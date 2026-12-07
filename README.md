@@ -611,8 +611,13 @@ docker compose up -d --build
   (`PDI_SUITE_ISSUER`, `PDI_SUITE_CLIENT_SECRET`, `PDI_SUITE_ORGANIZATION`); token w adresie działa tylko lokalnie.
   `PDI_CONSOLE_LISTEN` (w compose `0.0.0.0`) tylko z publicznym adresem. Sesje w `PDI_CONSOLE_SESSIONS_FILE`
   (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty identyfikatorów), więc restart nie wylogowuje.
-- **Czego nie ma w kontenerze:** lokalnego uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera) ani plików
-  zmiany z lokalnego klonu (krok 2 planu DA4); fazy idą przez GitHub Actions (`PDI_DISPATCH_REPO`).
+- **Pliki zmiany bez klonu (DA4 krok 2):** konsola czyta `docs/project/changes/<CHG>/` i diff cięcia z gałęzi faz w
+  `PDI_DISPATCH_REPO` przez API GitHuba (`pdi.change_files`), tokenem `PDI_GITHUB_READ_TOKEN` (tylko odczyt treści;
+  pusty = `PDI_GITHUB_TOKEN`). Biała lista nazw, 256 KiB i odrzucanie symlinków jak przy klonie. Bez repo i tokenu
+  ślad zmiany jest bez plików.
+- **Czego nie ma w kontenerze:** lokalnego uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera); fazy idą
+  przez GitHub Actions (`PDI_DISPATCH_REPO`). Konsola za proxy z `PDI_DISPATCH=local` albo `PDI_DISPATCH_CHECKOUT`
+  nie wstaje.
 - `tests/test_container.py` pilnuje obrazu i compose; CI buduje obraz. Każdy commit na `main` po zielonych testach
   publikuje go (po smoke teście odbiornika i metadanych MCP) jako `ghcr.io/dbqm45/pdi:latest` i `:sha-<commit>`;
   tagu wersji brak, bo pdi nie ma jeszcze workflow wydań.
