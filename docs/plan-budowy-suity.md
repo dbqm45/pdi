@@ -677,7 +677,8 @@ nie pokazuje rozbieżności.
 - Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
 - Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
 - Przegląd luk integracji z pdi L1–L10 zrobiony 2026-12-07 (`dbqm45/tf#490`): zamknięte L1, L2, L4, L7, L9; L3 + L10
-  zrobione lokalnie (skrzynka wyżej, `#491`); L5, L6, L8 zostają przy R2–R6 ci_for_sdlc, S7 i S4.
+  zrobione lokalnie (skrzynka wyżej, `#491`); L5, L6, L8 zostają przy R5–R6 ci_for_sdlc (R2–R4 zrobione
+  2026-12-07), S7 i S4.
 - Spójność spec/plan/zadania w mode-pdi; adaptery decyzji Teams/Confluence/Miro bez właściciela.
 - **[decyzja]** przepisanie historii (commit `40b0a3d` z `Co-authored-by`); ustawienia firmy z DI Suite.
 
@@ -686,7 +687,11 @@ nie pokazuje rozbieżności.
   bezpieczeństwa) i sprawdzenia przed TRUST.md **[decyzja] [serwer]**.
 - Pierwszy płatny przebieg ewaluacji recenzenta AI (brak `ANTHROPIC_API_KEY`, ~0,1–0,2 USD); po nim cztery pozycje
   recenzenta **[serwer]**.
-- Refinement R2–R6 nie ruszone; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11) **[decyzja]**.
+- Refinement R5–R6 czekają na pomiar hipotezy w becie; R7–R9 **[decyzja]**; pokój sprintdecka czy prosty tryb (D-P11)
+  **[decyzja]**. (R2–R4 zrobione 2026-12-07, wydanie 0.1.82: brzmienie pytania proponowane przez AI
+  `dbqm45/ci_for_sdlc#169`, łączenie pytań o to samo `#171`, odłożenie do daty i „to też moje pytanie” `#172`;
+  zależności `#170`; `suite.yaml`: `dbqm45/di-contract#70`. Zostaje płatny przebieg ewaluacji R2
+  `npm run eval:rephrase`, jak recenzenta.)
 - Tabele z Confluence z nagłówkami; reguła „próg na granicy”. (MCP `check_task` zrobione 2026-12-01:
   `dbqm45/ci_for_sdlc#159`, w tf tryb `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
 - Stan połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/ci_for_sdlc#160`); zostaje więcej organizacji na
