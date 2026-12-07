@@ -1,9 +1,10 @@
 """Autoryzacja zdalnego serwera MCP pdi tokenami suity (docs/plan-mcp-zdalny.md; ADR 17).
 
 pdi jest tu tylko serwerem zasobów DI Decision: tokeny wydaje Keycloak z `dbqm45/di-identity` (realm `suite`), a
-Claude Code loguje osobę klientem publicznym `di-decision-mcp` (PKCE). Token dostępu sprawdzany tutaj: RS256 z
-kluczem z JWKS wystawcy (nigdy wskazanym przez sam token), `iss`, `aud` (`di-decision`), `azp`, `exp`. Bez e-maila
-(DI3).
+Claude Code loguje osobę klientem publicznym `di-decision-mcp` (PKCE), a polecenie `tf login` fabryki (tf, S4)
+klientem `di-agent-factory-cli` (kod urządzenia); oba wydają tokeny tylko dla DI Decision (`PERSON_CLIENTS`). Token
+dostępu sprawdzany tutaj: RS256 z kluczem z JWKS wystawcy (nigdy wskazanym przez sam token), `iss`, `aud`
+(`di-decision`), `azp`, `exp`. Bez e-maila (DI3).
 
 Dostęp jak w konsoli (`suite_login.access`): członek organizacji `PDI_SUITE_ORGANIZATION`; `editor` i `admin` mogą
 też zapisywać, `viewer` tylko czyta. Agent (DI4: `kind` agent z właścicielem) tylko czyta, bez względu na role.
@@ -42,6 +43,9 @@ DEFAULT_PORT = 8790
 LOOPBACK = "127.0.0.1"
 AUDIENCE = "di-decision"
 CLIENT_ID = "di-decision-mcp"
+# Klienci publiczni DI Identity, z których przyjmujemy token osoby: MCP (Claude Code) i `tf login` (DI Agent Factory,
+# kod urządzenia, dbqm45/di-identity). Oba niosą tylko role i odbiorcę `di-decision`.
+PERSON_CLIENTS = (CLIENT_ID, "di-agent-factory-cli")
 # Zakresy, o które prosi klient MCP (`scopes_supported` w metadanych zasobu): bez nich wziąłby całą listę wystawcy, z
 # `email` (DI3), i Keycloak odmówiłby logowania. `organization:*` daje claim `organization` także osobie w kilku
 # organizacjach (dziś lista, po przejściu na role per organizacja obiekt z rolami); nigdy z `organization:<alias>`.
@@ -62,7 +66,7 @@ class McpAuthConfig:
     organization: str
     resource_url: str
     audience: str = AUDIENCE
-    client_id: str = CLIENT_ID
+    person_clients: tuple[str, ...] = PERSON_CLIENTS
     listen: str = LOOPBACK
     port: int = DEFAULT_PORT
     service_clients: tuple[str, ...] = ()
@@ -122,7 +126,7 @@ def config_from_env(env: Mapping[str, str]) -> McpAuthConfig | None:
             raise ValueError("PDI_MCP_PUBLIC_URL to sam adres https bez ścieżki, np. https://mcp.example.com.")
         resource_url = f"https://{site.netloc}/mcp"
     services = tuple(s.strip() for s in (env.get("PDI_SERVICE_CLIENTS") or "").split(",") if s.strip())
-    if any(s == CLIENT_ID or s.startswith("agent-") for s in services):
+    if any(s in PERSON_CLIENTS or s.startswith("agent-") for s in services):
         raise ValueError("PDI_SERVICE_CLIENTS to klienci aplikacji suity (np. di-definition), nie MCP ani agenci.")
     return McpAuthConfig(
         issuer=issuer,
@@ -277,7 +281,7 @@ class SuiteTokenVerifier(TokenVerifier):
         elif is_service(claims):
             if azp not in c.service_clients:
                 return None
-        elif azp != c.client_id:
+        elif azp not in c.person_clients:
             return None
         scope = claims.get("scope")
         scopes = scope.split() if isinstance(scope, str) else []

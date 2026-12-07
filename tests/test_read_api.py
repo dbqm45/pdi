@@ -78,6 +78,8 @@ def test_the_inbox_answers_like_pdi_records_inbox(api: str, registry: Registry) 
     # Agent z właścicielem też czyta.
     agent = token({"kind": "agent", "owner": "person-ola", "azp": "agent-architect-acme"})
     assert get(f"{api}/inbox", agent)[0] == 200
+    # Osoba zalogowana przez `tf login` (klient di-agent-factory-cli, S4) czyta jak przez MCP.
+    assert get(f"{api}/inbox?change=CHG-1", token({"azp": "di-agent-factory-cli"}))[0] == 200
 
 
 @pytest.mark.parametrize(
