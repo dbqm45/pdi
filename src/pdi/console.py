@@ -1315,11 +1315,12 @@ def _person_cell(value: Any) -> str:
     return _escape(value) if value else "<small>—</small>"
 
 
-def _operating_model_body(deps: Deps, token: str, viewer: Any) -> str:
+def _operating_model_body(deps: Deps, token: str, viewer: Any, *, edit: str | None = None) -> str:
     """Operating model (N1, OM3): kto decyduje przy typie, zastępca, termin, właściciel usługi; nieobecności.
 
-    Tylko odczyt pliku `operating-model.yaml` (zmienia go właściciel organizacji; docelowo Admin Console, AC3).
-    Nieobecność zapisuje tu sama osoba (albo admin za kogoś) — tylko w trybie suity, bo potrzebna jest osoba."""
+    Admin w trybie suity zmienia tu regułę domyślną i reguły typów (`edit` = typ do wypełnienia formularza), z
+    historią zmian; plik spod `PDI_OPERATING_MODEL` tylko do odczytu (docelowo Admin Console, AC3). Nieobecność
+    zapisuje sama osoba (albo admin za kogoś) — tylko w trybie suity, bo potrzebna jest osoba."""
     path = operating_model.model_path(deps.registry)
     try:
         model = operating_model.load(deps.registry)
@@ -1329,23 +1330,36 @@ def _operating_model_body(deps: Deps, token: str, viewer: Any) -> str:
             f"<p class='warn'>{_escape(str(e))}</p><p><small>Until the file is fixed nobody can decide items "
             "(<code>pdi-records operating-model check</code>).</small></p>"
         )
+    admin = viewer is not None and viewer.admin and operating_model.editable(deps.registry)
     if model is None:
         return (
             "<h1>Operating model</h1>"
             f"<p>No <code>{_escape(path.name)}</code> in the registry: anyone with the editor or admin role decides "
             "every item, deadlines follow OM1 (docs/16-operating-model.md).</p>"
+            + (_om_default_form(deps, None) + _om_history(deps) if admin else "")
         )
+
+    def actions(dtype: str) -> str:
+        if not admin or dtype == "(default)":
+            return ""
+        return (
+            f'<td><a href="/operating-model?type={_escape(dtype)}">Edit</a> '
+            '<form class="inline" method="post" action="/operating-model/rule/remove">'
+            f'<input type="hidden" name="type" value="{_escape(dtype)}">{_om_base(model)}'
+            '<button type="submit">Remove</button></form></td>'
+        )
+
     rows = "".join(
         f"<tr><td><code>{_escape(r['type'])}</code></td><td>{_escape(r['decider'])}</td>"
         f"<td>{_person_cell(r['deputy'])}{' (also protected)' if r['deputy'] and r['deputy_protected'] else ''}</td>"
         f"<td>{_escape(r['business_days']) + ' working days' if r['business_days'] else '<small>OM1</small>'}</td>"
-        f"<td>{_escape(r['service_owner'])}</td></tr>"
+        f"<td>{_escape(r['service_owner'])}</td>{actions(r['type'])}</tr>"
         for r in operating_model.summary(model)
     )
     after = "yes" if model.get("deputy_after_deadline", True) else "no"
     table = (
         "<table><thead><tr><th>Decision type</th><th>Decider</th><th>Deputy</th><th>Deadline</th>"
-        f"<th>Service owner</th></tr></thead><tbody>{rows}</tbody></table>"
+        f"<th>Service owner</th>{'<th></th>' if admin else ''}</tr></thead><tbody>{rows}</tbody></table>"
         f"<p><small>The deputy decides during a recorded absence of the decider; after the deadline too: {after}. "
         "Protected decisions only where marked. Service owner <code>may</code>: the owner or deputy of a service the "
         "change touches (service catalog, AN4) may approve; never a protected decision.</small></p>"
@@ -1385,8 +1399,170 @@ def _operating_model_body(deps: Deps, token: str, viewer: Any) -> str:
         "<h1>Operating model</h1>"
         f"<p><small>From <code>{_escape(path.name)}</code>"
         f"{', updated ' + _escape(model['updated_at']) if model.get('updated_at') else ''}. "
-        "Read only here: the organization owner changes the file.</small></p>" + table + section
+        + (
+            "An admin changes it here; each change is kept in the history below.</small></p>"
+            if admin
+            else "Read only here: an admin changes it on this page, or the file where it is managed.</small></p>"
+        )
+        + table
+        + (_om_default_form(deps, model) + _om_type_form(deps, model, edit) if admin else "")
+        + section
+        + (_om_history(deps) if admin else "")
     )
+
+
+def _om_rule_from_form(deps: Deps, model: Any, dtype: str | None, one: Callable[[str], str]) -> dict[str, Any]:
+    """Pola reguły z formularza; osoby tylko spośród znanych konsoli (decydujący i już wpisani w model)."""
+    people = _om_people(deps, model)
+
+    def person(field: str) -> dict[str, str] | None:
+        sub = one(field).strip()
+        if not sub or sub == "-":
+            return None
+        if sub not in people:
+            raise ValueError(f"{field}: no such person (they sign in here with a deciding role first)")
+        return {"name": people[sub], "id": sub}
+
+    days_text = one("business_days").strip()
+    if days_text and not days_text.isdigit():
+        raise ValueError("the deadline is a number of working days (1–20)")
+    days = int(days_text) if days_text else None
+    owner = one("service_owner").strip()
+    if dtype is None:
+        decider = person("decider")
+        if decider is None:
+            raise ValueError("the default rule needs a decider")
+        return {"decider": decider, "deputy": person("deputy"), "deputy_after_deadline": one("after") == "1",
+                "deputy_protected": one("protected") == "1", "service_owner": owner or "inform",
+                "business_days": days}  # fmt: skip
+    rule: dict[str, Any] = {}
+    if one("decider").strip():
+        rule["decider"] = person("decider")
+    if one("deputy").strip():
+        rule["deputy"] = person("deputy")  # "-" = typ bez zastępcy
+    if one("protected") in ("yes", "no"):
+        rule["deputy_protected"] = one("protected") == "yes"
+    if owner:
+        rule["service_owner"] = owner
+    if days is not None:
+        rule["business_days"] = days
+    return rule
+
+
+def _om_describe(rule: dict[str, Any]) -> str:
+    """Krótki opis reguły do historii zmian."""
+    parts = []
+    for key, value in rule.items():
+        if isinstance(value, dict):
+            value = value.get("name")
+        parts.append(f"{key.replace('_', ' ')} {'none' if value is None else value}")
+    return ", ".join(parts) or "as default"
+
+
+def _om_base(model: Any) -> str:
+    """Wersja pliku, którą widzi osoba (zapis odmawia, gdy plik zmienił się w międzyczasie)."""
+    base = "" if model is None else (model.get("updated_at") or "unstamped")
+    return f'<input type="hidden" name="base" value="{_escape(base)}">'
+
+
+def _om_people(deps: Deps, model: Any) -> dict[str, str]:
+    """Osoby do wyboru: decydujący, którzy logowali się do konsoli, i osoby już wpisane w model."""
+    people = {p.sub: p.name for p in deps.people.deciders()}
+    for person in _om_persons(model):
+        people.setdefault(person["id"], person["name"])
+    return people
+
+
+def _om_persons(model: Any) -> list[dict[str, str]]:
+    if not model:
+        return []
+    rules = [model, *(model.get("types") or {}).values()]
+    return [p for r in rules for p in (r.get("decider"), r.get("deputy")) if isinstance(p, dict)]
+
+
+def _om_select(name: str, people: dict[str, str], chosen: str, extra: list[tuple[str, str]]) -> str:
+    options = [*extra, *sorted(people.items(), key=lambda kv: kv[1])]
+    return (
+        f'<select name="{name}">'
+        + "".join(
+            f'<option value="{_escape(v)}"{" selected" if v == chosen else ""}>{_escape(label)}</option>'
+            for v, label in options
+        )
+        + "</select>"
+    )
+
+
+def _om_default_form(deps: Deps, model: Any) -> str:
+    m = model or {}
+    people = _om_people(deps, model)
+    decider = (m.get("decider") or {}).get("id", "")
+    deputy = (m.get("deputy") or {}).get("id", "")
+    owner = m.get("service_owner", "inform")
+    days = m.get("business_days")
+    return (
+        "<h2>Default rule</h2>"
+        '<form method="post" action="/operating-model/rule"><p>'
+        + _om_base(model)
+        + "<label>Decider "
+        + _om_select("decider", people, decider, [] if decider else [("", "— choose —")])
+        + "</label> <label>Deputy "
+        + _om_select("deputy", people, deputy, [("", "none")])
+        + "</label></p><p>"
+        + '<label><input type="checkbox" name="after" value="1"'
+        + (" checked" if m.get("deputy_after_deadline", True) else "")
+        + "> deputy decides after the deadline</label> "
+        + '<label><input type="checkbox" name="protected" value="1"'
+        + (" checked" if m.get("deputy_protected") else "")
+        + "> also protected decisions</label></p><p>"
+        + "<label>Service owner "
+        + _om_select("service_owner", {}, owner, [("inform", "inform"), ("may", "may")])
+        + '</label> <label>Deadline <input type="number" name="business_days" min="1" max="20"'
+        + f' value="{_escape(days) if days else ""}" placeholder="OM1"> working days</label> '
+        + '<button type="submit">Save default rule</button></p></form>'
+    )
+
+
+def _om_type_form(deps: Deps, model: Any, edit: str | None) -> str:
+    """Reguła typu: puste pole = jak w regule domyślnej."""
+    own = ((model or {}).get("types") or {}).get(edit or "") or {}
+    people = _om_people(deps, model)
+    deputy = "" if "deputy" not in own else ((own["deputy"] or {}).get("id") or "-")
+    protected = "" if "deputy_protected" not in own else ("yes" if own["deputy_protected"] else "no")
+    days = own.get("business_days")
+    types = "".join(f'<option value="{_escape(t)}">' for t in operating_model.known_types())
+    inherit = [("", "as default")]
+    return (
+        "<h2>Rule for a decision type</h2>"
+        "<p><small>Empty fields follow the default rule. Saving replaces the type's whole rule.</small></p>"
+        '<form method="post" action="/operating-model/rule"><p>'
+        + _om_base(model)
+        + '<label>Type <input type="text" name="type" required list="om-types" maxlength="80"'
+        + ' pattern="[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*"'
+        + f' value="{_escape(edit or "")}"></label><datalist id="om-types">{types}</datalist> '
+        + "<label>Decider "
+        + _om_select("decider", people, (own.get("decider") or {}).get("id", ""), inherit)
+        + "</label> <label>Deputy "
+        + _om_select("deputy", people, deputy, [*inherit, ("-", "none")])
+        + "</label></p><p>"
+        + "<label>Deputy on protected "
+        + _om_select("protected", {}, protected, [*inherit, ("yes", "yes"), ("no", "no")])
+        + "</label> <label>Service owner "
+        + _om_select(
+            "service_owner", {}, own.get("service_owner", ""), [*inherit, ("inform", "inform"), ("may", "may")]
+        )
+        + '</label> <label>Deadline <input type="number" name="business_days" min="1" max="20"'
+        + f' value="{_escape(days) if days else ""}" placeholder="as default"> working days</label> '
+        + '<button type="submit">Save type rule</button></p></form>'
+    )
+
+
+def _om_history(deps: Deps) -> str:
+    entries = operating_model.history(deps.registry)
+    listed = "".join(
+        f"<li>{_escape(e.get('at'))} · {_escape((e.get('by') or {}).get('name'))}: {_escape(e.get('what'))}</li>"
+        for e in entries
+    )
+    return f"<h2>Changes</h2><ul>{listed or '<li><small>no changes made here yet</small></li>'}</ul>"
 
 
 def _h(value: Any) -> str:
@@ -1902,7 +2078,7 @@ def make_server(
                         200, _render_page("Autonomia", _autonomy_body(deps, token), nonce=nonce, token=token)
                     )
                 if path == "/operating-model":
-                    body = _operating_model_body(deps, token, self.session)
+                    body = _operating_model_body(deps, token, self.session, edit=params.get("type"))
                     return self._html(200, _render_page("Operating model", body, nonce=nonce, token=token))
                 if path == "/flow":
                     body = _flow_body(deps, token, clock())
@@ -2033,8 +2209,12 @@ def make_server(
                 if suite is not None
                 else None
             )
+            om_rule = (  # edycja operating modelu przez admina (tylko suita: autor z sesji)
+                re.match(r"^/operating-model/rule(/remove)?$", url.path) if suite is not None else None
+            )
             if (
-                absence is None
+                om_rule is None
+                and absence is None
                 and agents_action is None
                 and draft_action is None
                 and match is None
@@ -2096,6 +2276,8 @@ def make_server(
                 return None
             if absence is not None:
                 return self._absence(absence.group(1), one)
+            if om_rule is not None:
+                return self._om_rule(bool(om_rule.group(1)), one)
             if draft_action is not None:
                 return self._draft_action(draft_action.group(1), draft_action.group(2), one)
             if team is not None:
@@ -2249,6 +2431,40 @@ def make_server(
             except LookupError as e:
                 return self._html(404, f"<h1>404</h1><p>{_escape(str(e))}</p>")
             except ValueError as e:
+                return self._html(400, f"<h1>400</h1><p>{_escape(str(e))}</p>")
+            self.send_response(303)
+            self.send_header("location", "/operating-model")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
+
+        def _om_rule(self, remove: bool, one: Callable[[str], str]) -> None:
+            """Zmiana reguły operating modelu (domyślnej albo typu) albo usunięcie reguły typu; tylko admin."""
+            assert self.session is not None  # noqa: S101 — trasa istnieje tylko w trybie suity, po sesji
+            if not self.session.admin:
+                return self._html(403, "<h1>403</h1><p>Only an admin changes the operating model.</p>")
+            me = {"sub": self.session.sub, "name": self.session.name}
+            dtype = one("type").strip() or None
+            try:
+                model = operating_model.load(deps.registry)
+                if remove:
+                    if dtype is None or model is None:
+                        return self._html(400, "<h1>400</h1><p>Which type?</p>")
+                    new = operating_model.without_type(model, dtype)
+                    what = f"removed the rule for {dtype}"
+                else:
+                    rule = _om_rule_from_form(deps, model, dtype, one)
+                    new = operating_model.with_rule(model, dtype, rule)
+                    what = f"set the rule for {dtype}" if dtype else "set the default rule"
+                    what += ": " + _om_describe(rule)
+                operating_model.save(deps.registry, new, by=me, base=one("base"), what=what)
+            except operating_model.NotEditable as e:
+                return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
+            except operating_model.Conflict as e:
+                return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
+            except LookupError as e:
+                return self._html(404, f"<h1>404</h1><p>{_escape(str(e))}</p>")
+            except ValueError as e:  # InvalidModel i złe pola formularza
                 return self._html(400, f"<h1>400</h1><p>{_escape(str(e))}</p>")
             self.send_response(303)
             self.send_header("location", "/operating-model")

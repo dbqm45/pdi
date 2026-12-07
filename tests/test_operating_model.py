@@ -368,3 +368,101 @@ def test_om17_records_check_and_show(registry: Registry, capsys: pytest.CaptureF
     with pytest.raises(SystemExit) as bad:
         records.main(["operating-model", "check"])
     assert bad.value.code == 1
+
+
+# --- edycja w konsoli ---
+
+
+def page(app: Console, session: str, query: str = "") -> str:
+    status, _, body, _ = app.request("GET", f"/operating-model{query}", cookie=session)
+    assert status == 200
+    return body
+
+
+def post_rule(app: Console, session: str, form: dict[str, str], remove: bool = False) -> tuple[int, str]:
+    path = "/operating-model/rule/remove" if remove else "/operating-model/rule"
+    status, _, body, _ = app.request("POST", path, cookie=session, form=form)
+    return status, body
+
+
+def test_om18_an_admin_creates_the_model_in_the_console_and_the_change_is_kept(
+    app: Console, registry: Registry
+) -> None:
+    s = suite_people(app)
+    assert "Save default rule" not in page(app, s["ola"]), "only an admin edits"
+    assert "Save default rule" in page(app, s["adm"])
+    assert post_rule(app, s["ola"], {"base": "", "decider": "s-ola"})[0] == 403
+    form = {"base": "", "decider": "s-ola", "deputy": "s-adm", "after": "1", "service_owner": "may"}
+    assert post_rule(app, s["adm"], form)[0] == 303
+    model = operating_model.load(registry)
+    assert model is not None
+    assert (model["decider"], model["deputy"], model["service_owner"]) == (OLA, ADM, "may")
+    assert model["updated_at"] == "2026-11-09T12:00:00Z" and "deputy_after_deadline" not in model
+    entry = operating_model.history(registry)[0]
+    assert entry["by"] == {"sub": "s-adm", "name": "Adm Test"} and entry["before"] is None
+    assert entry["what"].startswith("set the default rule: decider Ola Test, deputy Adm Test")
+    assert "set the default rule" in page(app, s["adm"])
+    item = _write_inbox_gate(registry)
+    assert decide(app, s["adm"], item)[0] == 403, "the new model decides at once"
+
+
+def test_om19_a_type_rule_is_set_edited_and_removed(app: Console, registry: Registry) -> None:
+    s = suite_people(app)
+    write_model(registry, {"updated_at": "2026-11-01T00:00:00Z", "decider": OLA})
+    form = {"base": "2026-11-01T00:00:00Z", "type": "gate.b3", "decider": "s-adm", "deputy": "-",
+            "protected": "", "service_owner": "", "business_days": "5"}  # fmt: skip
+    assert post_rule(app, s["adm"], form)[0] == 303
+    model = operating_model.load(registry)
+    assert model is not None
+    assert model["types"] == {"gate.b3": {"decider": ADM, "deputy": None, "business_days": 5}}
+    body = page(app, s["adm"], "?type=gate.b3")
+    assert 'value="gate.b3"' in body and '<option value="-" selected>none</option>' in body
+    assert '<a href="/operating-model?type=gate.b3">Edit</a>' in body
+    gone = {"base": model["updated_at"], "type": "gate.b3"}
+    assert post_rule(app, s["adm"], gone, remove=True)[0] == 303
+    model = operating_model.load(registry)
+    assert model is not None and "types" not in model
+    assert post_rule(app, s["adm"], {**gone, "base": model["updated_at"]}, remove=True)[0] == 404
+    assert [e["what"] for e in operating_model.history(registry)][:2] == [
+        "removed the rule for gate.b3",
+        "set the rule for gate.b3: decider Adm Test, deputy none, business days 5",
+    ]
+
+
+def test_om20_a_stale_page_a_bad_rule_or_an_unknown_person_changes_nothing(app: Console, registry: Registry) -> None:
+    s = suite_people(app)
+    path = write_model(registry, {"decider": OLA})
+    before = path.read_text(encoding="utf-8")
+    status, body = post_rule(app, s["adm"], {"base": "", "decider": "s-adm"})
+    assert status == 409 and "reload" in body, "a hand-written file without updated_at needs its own base"
+    assert post_rule(app, s["adm"], {"base": "unstamped", "decider": "s-x"})[0] == 400
+    status, body = post_rule(app, s["adm"], {"base": "unstamped", "decider": "s-ola", "deputy": "s-ola"})
+    assert status == 400 and "zastępca to ta sama osoba" in body
+    assert post_rule(app, s["adm"], {"base": "unstamped", "type": "Bad Type", "decider": "s-adm"})[0] == 400
+    assert post_rule(app, s["adm"], {"base": "unstamped", "decider": "s-ola", "business_days": "x"})[0] == 400
+    assert path.read_text(encoding="utf-8") == before and operating_model.history(registry) == []
+    write_model(registry, "decider: 1\n")
+    assert post_rule(app, s["adm"], {"base": "unstamped", "decider": "s-ola"})[0] == 400, "a bad file is fixed by hand"
+
+
+def test_om21_a_model_from_the_env_path_is_read_only_here(
+    app: Console, registry: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s = suite_people(app)
+    elsewhere = tmp_path / "om.yaml"
+    elsewhere.write_text(yaml.safe_dump({"decider": OLA}), encoding="utf-8")
+    monkeypatch.setenv(operating_model.ENV_PATH, str(elsewhere))
+    assert "Save default rule" not in page(app, s["adm"])
+    status, body = post_rule(app, s["adm"], {"base": "unstamped", "decider": "s-adm"})
+    assert status == 409 and operating_model.ENV_PATH in body
+
+
+def test_om22_two_saves_in_one_second_get_different_versions(registry: Registry) -> None:
+    by = {"sub": "s-adm", "name": "Adm Test"}
+    first = operating_model.save(registry, {"decider": OLA}, by=by, base="", what="a")
+    second = operating_model.save(registry, {"decider": ADM}, by=by, base=first["updated_at"], what="b")
+    assert second["updated_at"] > first["updated_at"]
+    with pytest.raises(operating_model.Conflict):
+        operating_model.save(registry, {"decider": OLA}, by=by, base=first["updated_at"], what="c")
+    with pytest.raises(operating_model.InvalidModel, match="set the default decider first"):
+        operating_model.with_rule(None, "gate.b3", {})

@@ -35,7 +35,7 @@ import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeAlias
 
@@ -51,6 +51,7 @@ ENV_PATH = "PDI_OPERATING_MODEL"
 ABSENCES_FILE = "absences.json"
 AUTHORITIES = ("decider", "deputy", "escalation", "service_owner")
 SERVICE_OWNER = ("inform", "may")
+_ONE_SECOND = timedelta(seconds=1)
 
 Model: TypeAlias = dict[str, Any]
 
@@ -415,3 +416,140 @@ def _row(model: Model, own: dict[str, Any]) -> dict[str, Any]:
         "service_owner": own.get("service_owner", model.get("service_owner", "inform")),
         "business_days": own.get("business_days", model.get("business_days")),
     }
+
+
+# --- edycja w konsoli (krok 1 edycji, przyjęty 2026-12-07; docelowo Admin Console, AC3) ---
+
+HISTORY_FILE = "operating-model-history.jsonl"
+HISTORY_SHOWN = 20
+
+
+class Conflict(RuntimeError):
+    """Plik zmienił się od chwili, gdy osoba otworzyła formularz; trzeba przeładować stronę."""
+
+
+class NotEditable(RuntimeError):
+    """Pliku nie zmienia się w konsoli: leży poza rejestrem (`PDI_OPERATING_MODEL`)."""
+
+
+def known_types() -> list[str]:
+    """Typy decyzji, które pdi nadaje pozycjom skrzynki (podpowiedzi w formularzu; inne nazwy też wolno)."""
+    from pdi.inbox import _DECISION_TYPE
+
+    gates = [f"gate.b{n}" for n in range(1, 6)] + ["gate.design_review"]
+    return sorted({*gates, "flag.stage_advance", *_DECISION_TYPE.values()})
+
+
+def editable(registry: Registry) -> bool:
+    """Konsola zmienia tylko plik w rejestrze; plik spod `PDI_OPERATING_MODEL` zmienia ten, kto nim zarządza."""
+    return not os.environ.get(ENV_PATH, "").strip()
+
+
+def with_rule(model: Model | None, decision_type: str | None, rule: dict[str, Any]) -> Model:
+    """Nowy model z regułą domyślną (`decision_type` None) albo typu zastąpioną przez `rule`.
+
+    Reguła domyślna: `decider` (wymagany), `deputy` (osoba albo None), `deputy_after_deadline`, `deputy_protected`,
+    `service_owner`, `business_days` (None = OM1). Reguła typu: tylko pola, które typ zmienia; brak pola = jak
+    domyślnie, `deputy: None` = typ bez zastępcy. Wynik sprawdza dopiero `save()`."""
+    out: Model = json.loads(json.dumps(model or {}))
+    out.pop("updated_at", None)
+    if decision_type is None:
+        for key in ("decider", "deputy", "deputy_after_deadline", "deputy_protected", "service_owner", "business_days"):
+            out.pop(key, None)
+        out["decider"] = rule["decider"]
+        if rule.get("deputy"):
+            out["deputy"] = rule["deputy"]
+        if rule.get("deputy_after_deadline") is False:
+            out["deputy_after_deadline"] = False
+        if rule.get("deputy_protected"):
+            out["deputy_protected"] = True
+        if rule.get("service_owner", "inform") != "inform":
+            out["service_owner"] = rule["service_owner"]
+        if rule.get("business_days") is not None:
+            out["business_days"] = rule["business_days"]
+        return out
+    if not out.get("decider"):
+        raise InvalidModel("set the default decider first")
+    types = dict(out.get("types") or {})
+    types[decision_type] = {k: v for k, v in rule.items() if k in _RULE_FIELDS}
+    out["types"] = dict(sorted(types.items()))
+    return out
+
+
+def without_type(model: Model, decision_type: str) -> Model:
+    """Nowy model bez wyjątku dla typu (typ wraca do reguły domyślnej)."""
+    out: Model = json.loads(json.dumps(model))
+    out.pop("updated_at", None)
+    types = dict(out.get("types") or {})
+    if types.pop(decision_type, None) is None:
+        raise LookupError(f"no rule for {decision_type}")
+    if types:
+        out["types"] = types
+    else:
+        out.pop("types", None)
+    return out
+
+
+_save_lock = threading.Lock()
+
+
+def save(registry: Registry, model: Model, *, by: dict[str, str], base: str | None, what: str) -> Model:
+    """Zapis modelu z konsoli: sprawdzony jak `check`, z nowym `updated_at` i wpisem w historii (kto, kiedy, co,
+    plik przed i po). `base` to `updated_at` pliku, który osoba widziała (pusty, gdy pliku nie było).
+
+    Raises:
+        NotEditable: plik spod `PDI_OPERATING_MODEL`.
+        Conflict: ktoś zmienił plik w międzyczasie.
+        InvalidModel: obecny albo nowy model jest zły (plik zostaje bez zmian).
+    """
+    if not editable(registry):
+        raise NotEditable(f"the operating model comes from {ENV_PATH}; change it where it is managed")
+    path = model_path(registry)
+    with _save_lock:
+        before = load(registry)  # zły plik poprawia się ręcznie (`check` mówi co); konsola go nie nadpisuje
+        old_text = path.read_text(encoding="utf-8") if path.is_file() else None
+        current = (before or {}).get("updated_at")
+        if before is not None and not current:
+            current = "unstamped"  # plik bez `updated_at`, pisany ręcznie
+        if (base or None) != current:
+            raise Conflict("the operating model changed since you opened the page; reload it")
+        stamp = _iso(registry.now())
+        if current not in (None, "unstamped") and stamp <= current:  # dwie zmiany w jednej sekundzie muszą się różnić
+            stamp = _iso(datetime.strptime(current, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC) + _ONE_SECOND)
+        new: Model = {"updated_at": stamp, **{k: v for k, v in model.items() if k != "updated_at"}}
+        found = problems(new)
+        if found:
+            raise InvalidModel("; ".join(found))
+        text = yaml.safe_dump(new, allow_unicode=True, sort_keys=False)
+        _write_text(path, text)
+        entry = {"at": stamp, "by": {"sub": by["sub"], "name": by["name"]}, "what": what,
+                 "before": old_text, "after": text}  # fmt: skip
+        with (registry.root / HISTORY_FILE).open("a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        return new
+
+
+def history(registry: Registry, limit: int = HISTORY_SHOWN) -> list[dict[str, Any]]:
+    """Ostatnie zmiany modelu z konsoli, najnowsze pierwsze."""
+    path = registry.root / HISTORY_FILE
+    if not path.is_file():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out[::-1][:limit]
+
+
+def _write_text(path: Path, text: str) -> None:
+    import tempfile
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
