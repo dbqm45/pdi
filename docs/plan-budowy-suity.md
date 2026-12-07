@@ -686,8 +686,8 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`).
   pola `reversibility`, `verify` i `supersedes` we wpisach `decisions.md`, wysyłane do pdi jako `reversibility`,
   `confirmation` i `supersedes`; `decision_record.py check` na razie ostrzega o braku śladu, śladzie bez treści i
   cytowaniu zastąpionej decyzji, a decyzja `broad`/`one_way` bez `verify` jest błędem. Zostaje: zamiana ostrzeżeń w
-  błędy, gdy projekty uzupełnią sekcję; „Choice” wskazujący odrzuconą opcję może sprawdzić tylko pdi (dziennik w repo
-  nie trzyma odrzuconych opcji). Adaptery decyzji Teams/Confluence/Miro bez właściciela.
+  błędy, gdy projekty uzupełnią sekcję. „Choice” wskazujący odrzuconą opcję sprawdza konsola pdi (dziennik w repo
+  nie trzyma odrzuconych opcji): ostrzeżenie przy bramce i na śladzie zmiany (`dbqm45/pdi#282`). Adaptery decyzji Teams/Confluence/Miro bez właściciela.
 - **[decyzja]** przepisanie historii (commit `40b0a3d` z `Co-authored-by`); ustawienia firmy z DI Suite.
 
 **DI Definition (ci_for_sdlc)**

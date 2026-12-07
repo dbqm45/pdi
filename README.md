@@ -64,6 +64,14 @@ kontrakt 0.35.0: osoba zalogowana w `qa login`; z CI pola nie ma), raport i odci
 (`fingerprint`); `change_context` w MCP podaje to samo jako dane. Na start tylko do wglądu — wynik nie zmienia stanu
 bramki, gotowości ani uruchamiania faz (decyzja właściciela 2026-12-01; blokowanie później, po danych).
 
+**„Choice” planu wobec decyzji zmiany.** Z klonem produktu (`PDI_DISPATCH_CHECKOUT`) konsola czyta `plan.md` zmiany z
+gałęzi fazy (jak panel „Pliki”) i porównuje opcję z wiersza `**Choice:** Option X` w `## Options considered` (nazwa z
+nagłówka `### Option X — <nazwa>`) z odrzuconymi opcjami decyzji zmiany w mocy (`options[].chosen: false`,
+`links.chg`). Gdy plan wybiera odrzuconą opcję, karta bramki i strona śladu zmiany pokazują ostrzeżenie z decyzją
+(`pdi.plan_choice`). Dziennik decyzji w repo tf nie trzyma odrzuconych opcji, więc tf tego nie sprawdzi
+(`dbqm45/tf#493`). Nazwy porównywane w przybliżeniu (bez wielkości liter, interpunkcji i przedrostka „Option X —”;
+równe albo zawarte jako całe słowa), więc to tylko ostrzeżenie — bramka i decyzje bez zmian.
+
 **Katalog usług i właścicieli (AN4, kontrakt 0.33.0).** Organizacja trzyma listę usług w `service-catalog.yaml` w
 katalogu rejestru (albo w pliku z `PDI_SERVICE_CATALOG`; YAML albo JSON) w kształcie
 `contract/service-catalog.schema.json`: usługa → właściciel i zastępca (nazwa i `sub` z usługi tożsamości, bez
