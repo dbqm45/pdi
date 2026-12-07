@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import socket
 import threading
@@ -452,3 +453,39 @@ async def test_mh12_stdio_server_without_auth_is_unchanged(registry: Registry) -
     server = build_server(lambda: registry)
     tools = await server.list_tools()
     assert len(tools) == 37  # 35 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
+
+
+# --- konta usługowe aplikacji suity (DI Definition: kopia indeksu decyzji, DA4) ---
+
+
+def _service_claims(client: str = "di-definition") -> dict[str, Any]:
+    return {
+        "azp": client,
+        "client_id": client,
+        "preferred_username": f"service-account-{client}",
+        "sub": f"sa-{client}",
+        "resource_access": {"di-decision": {"roles": ["decisions-reader"]}},
+    }
+
+
+def test_mh_service_accounts_only_from_listed_clients_and_never_for_mcp_tools() -> None:
+    with_list = dataclasses.replace(config(), service_clients=("di-definition",))
+    raw = token({**_service_claims(), "organization": None})
+    assert verifier().check(raw) is None  # bez PDI_SERVICE_CLIENTS
+    checked = mcp_auth.SuiteTokenVerifier(with_list, http=FakeIssuer()).check(raw)
+    assert checked is not None and checked.claims is not None
+    who = mcp_auth.caller(checked.claims, with_list)
+    assert who.kind == "service" and who.access is None and "read API" in who.reason
+    assert mcp_auth.service_caller(checked.claims, with_list).access == "read"
+    # Udawane konto usługowe: nazwa użytkownika nie pasuje — zwykły token osoby z obcego klienta, odrzucony.
+    fake = token({**_service_claims(), "preferred_username": "ola"})
+    assert mcp_auth.SuiteTokenVerifier(with_list, http=FakeIssuer()).check(fake) is None
+
+
+def test_mh_service_clients_from_env() -> None:
+    env = {"PDI_SUITE_ISSUER": ISSUER, "PDI_SUITE_ORGANIZATION": ORG, "PDI_SERVICE_CLIENTS": " di-definition , "}
+    c = mcp_auth.config_from_env(env)
+    assert c is not None and c.service_clients == ("di-definition",)
+    for bad in ("di-decision-mcp", "agent-architect-acme"):
+        with pytest.raises(ValueError, match="PDI_SERVICE_CLIENTS"):
+            mcp_auth.config_from_env({**env, "PDI_SERVICE_CLIENTS": bad})

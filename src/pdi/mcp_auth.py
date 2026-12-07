@@ -7,6 +7,10 @@ kluczem z JWKS wystawcy (nigdy wskazanym przez sam token), `iss`, `aud` (`di-dec
 
 Dostęp jak w konsoli (`suite_login.access`): członek organizacji `PDI_SUITE_ORGANIZATION`; `editor` i `admin` mogą
 też zapisywać, `viewer` tylko czyta. Agent (DI4: `kind` agent z właścicielem) tylko czyta, bez względu na role.
+
+Konto usługowe innej aplikacji suity (ADR 17 §2.4: token `client_credentials`, `client_id` = `azp`, użytkownik
+`service-account-<klient>`) tylko z klienta na liście `PDI_SERVICE_CLIENTS` i tylko w API do odczytu (`read_api`),
+z rolą `decisions-reader` w `resource_access.di-decision`; narzędzia MCP i konsola nigdy go nie przyjmują.
 """
 
 from __future__ import annotations
@@ -49,6 +53,7 @@ DISCOVERY_TTL_SECONDS = 3600
 JWKS_REFRESH_SECONDS = 300
 
 Access = Literal["write", "read"]
+SERVICE_ROLE = "decisions-reader"
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,7 @@ class McpAuthConfig:
     client_id: str = CLIENT_ID
     listen: str = LOOPBACK
     port: int = DEFAULT_PORT
+    service_clients: tuple[str, ...] = ()
 
     def transport_security(self) -> TransportSecuritySettings | None:
         """Ochrona przed DNS rebinding za proxy: tylko publiczny host i jego origin.
@@ -115,7 +121,36 @@ def config_from_env(env: Mapping[str, str]) -> McpAuthConfig | None:
         ):
             raise ValueError("PDI_MCP_PUBLIC_URL to sam adres https bez ścieżki, np. https://mcp.example.com.")
         resource_url = f"https://{site.netloc}/mcp"
-    return McpAuthConfig(issuer=issuer, organization=organization, resource_url=resource_url, listen=listen, port=port)
+    services = tuple(s.strip() for s in (env.get("PDI_SERVICE_CLIENTS") or "").split(",") if s.strip())
+    if any(s == CLIENT_ID or s.startswith("agent-") for s in services):
+        raise ValueError("PDI_SERVICE_CLIENTS to klienci aplikacji suity (np. di-definition), nie MCP ani agenci.")
+    return McpAuthConfig(
+        issuer=issuer,
+        organization=organization,
+        resource_url=resource_url,
+        listen=listen,
+        port=port,
+        service_clients=services,
+    )
+
+
+def is_service(claims: Mapping[str, Any]) -> bool:
+    """Token konta usługowego aplikacji (Keycloak: `client_id` = `azp`, użytkownik `service-account-<klient>`)."""
+    azp = claims.get("azp")
+    return (
+        claims.get("kind") is None
+        and isinstance(azp, str)
+        and bool(azp)
+        and claims.get("client_id") == azp
+        and claims.get("preferred_username") == f"service-account-{azp}"
+    )
+
+
+def service_roles(claims: Mapping[str, Any], audience: str = AUDIENCE) -> tuple[str, ...]:
+    """Role konta usługowego w kliencie `audience`, z `resource_access` (konto usługowe nie należy do organizacji)."""
+    access = claims.get("resource_access")
+    own = access.get(audience) if isinstance(access, dict) else None
+    return _strings(own.get("roles")) if isinstance(own, dict) else ()
 
 
 @dataclass(frozen=True)
@@ -124,7 +159,7 @@ class Caller:
 
     sub: str
     name: str
-    kind: Literal["person", "agent"]
+    kind: Literal["person", "agent", "service"]
     access: Access | None
     reason: str = ""
 
@@ -134,6 +169,15 @@ def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
     name = next(
         (v for v in (claims.get("name"), claims.get("preferred_username")) if isinstance(v, str) and v.strip()), sub
     )
+    if is_service(claims):
+        # Narzędzia MCP są dla osób i agentów; aplikacja czyta tylko przez API (`service_caller`).
+        return Caller(
+            sub=sub,
+            name=str(claims.get("azp"))[:200],
+            kind="service",
+            access=None,
+            reason="Suite applications read pdi through its read API, not through MCP tools.",
+        )
     kind: Literal["person", "agent"] = "agent" if claims.get("kind") == "agent" else "person"
     roles = client_roles(claims, config.organization, config.audience)
 
@@ -151,6 +195,23 @@ def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
     if kind == "agent":
         access = "read"  # AI szkicuje, człowiek zatwierdza: agent nigdy nie zapisuje.
     return Caller(sub=sub, name=name.strip()[:200], kind=kind, access=access)
+
+
+def service_caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
+    """Konto usługowe aplikacji suity w API do odczytu: klient z `PDI_SERVICE_CLIENTS` z rolą `decisions-reader`."""
+    azp = str(claims.get("azp") or "")
+    sub = str(claims.get("sub") or "")
+    if azp not in config.service_clients:
+        return Caller(sub=sub, name=azp[:200], kind="service", access=None, reason="This application may not read pdi.")
+    if SERVICE_ROLE not in service_roles(claims, config.audience):
+        return Caller(
+            sub=sub,
+            name=azp[:200],
+            kind="service",
+            access=None,
+            reason=f"The application's service account has no role {SERVICE_ROLE} in DI Decision.",
+        )
+    return Caller(sub=sub, name=azp[:200], kind="service", access="read")
 
 
 class SuiteTokenVerifier(TokenVerifier):
@@ -212,6 +273,9 @@ class SuiteTokenVerifier(TokenVerifier):
         if claims.get("kind") == "agent":
             # DI4: agent zawsze z właścicielem; wydany jego własnemu klientowi `agent-<persona>-<organizacja>`.
             if not isinstance(claims.get("owner"), str) or not claims["owner"] or not azp.startswith("agent-"):
+                return None
+        elif is_service(claims):
+            if azp not in c.service_clients:
                 return None
         elif azp != c.client_id:
             return None

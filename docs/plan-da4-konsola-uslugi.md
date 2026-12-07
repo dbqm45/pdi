@@ -55,8 +55,10 @@ przepisujemy jej teraz na TypeScript + Fastify + Postgres (DA4).
    - bez tokenu albo ze złym 401 z adresem metadanych zasobu, bez dostępu 403 z powodem, złe parametry 400, nieznana
      zmiana 404, odpowiedzi `cache-control: no-store`.
 
-   Osobne PR-y: tf (`inbox_sync.py`, kopia decyzji D8) i DI Definition przechodzą z polecenia lokalnego na API, gdy
-   mają adres; bez adresu zostaje polecenie lokalne.
+   Osobne PR-y: tf (`inbox_sync.py`, kopia decyzji D8; zrobione, `tf#495`, token z `TF_PDI_TOKEN_CMD`) i DI
+   Definition przechodzą z polecenia lokalnego na API, gdy mają adres; bez adresu zostaje polecenie lokalne. DI
+   Definition czyta kontem usługowym (ADR 17 §2.4): rola `di-decision:decisions-reader` w di-identity (`#36`), pdi
+   przyjmuje konta usługowe z `PDI_SERVICE_CLIENTS` tylko w `/api/v1/decisions/changes`.
 4. **di-deploy i di-identity:**
    - kontener `pdi-console` z `PDI_CONSOLE_PUBLIC_URL=https://<DECIDE_DOMAIN>`;
    - reguła `handle` w Caddyfile i nowy rekord DNS;
