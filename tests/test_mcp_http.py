@@ -121,6 +121,18 @@ async def test_mh01_valid_person_token_is_accepted() -> None:
     assert got.scopes == ["openid", "profile"]
 
 
+async def test_mh01b_tf_login_tokens_are_accepted_like_mcp_ones() -> None:
+    # `tf login` (DI Agent Factory, S4) loguje osobę klientem `di-agent-factory-cli` kodem urządzenia.
+    got = await verifier().verify_token(token({"azp": "di-agent-factory-cli"}))
+    assert got is not None and got.client_id == "di-agent-factory-cli"
+    assert got.claims is not None
+    assert mcp_auth.caller(got.claims, config()).access == "write"
+    viewer = token({"azp": "di-agent-factory-cli", "organization": in_org(["viewer"])})
+    checked = verifier().check(viewer)
+    assert checked is not None and checked.claims is not None
+    assert mcp_auth.caller(checked.claims, config()).access == "read"
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -486,6 +498,6 @@ def test_mh_service_clients_from_env() -> None:
     env = {"PDI_SUITE_ISSUER": ISSUER, "PDI_SUITE_ORGANIZATION": ORG, "PDI_SERVICE_CLIENTS": " di-definition , "}
     c = mcp_auth.config_from_env(env)
     assert c is not None and c.service_clients == ("di-definition",)
-    for bad in ("di-decision-mcp", "agent-architect-acme"):
+    for bad in ("di-decision-mcp", "di-agent-factory-cli", "agent-architect-acme"):
         with pytest.raises(ValueError, match="PDI_SERVICE_CLIENTS"):
             mcp_auth.config_from_env({**env, "PDI_SERVICE_CLIENTS": bad})

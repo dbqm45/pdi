@@ -514,7 +514,9 @@ zgłoszenia porzucone rozstrzyga się przyciskami. Plan:
 
 `pdi-mcp --http` ([plan](docs/plan-mcp-zdalny.md)) to ten sam serwer co w stdio, przez Streamable HTTP pod
 `http://127.0.0.1:8790/mcp` (port `PDI_MCP_PORT`). pdi tylko sprawdza tokeny (RS256 z JWKS wystawcy, `iss`, `aud`
-`di-decision`, `azp`, `exp`). Wydaje je Keycloak suity, a nie własny serwer autoryzacji. Metadane zasobu
+`di-decision`, `azp`, `exp`). Wydaje je Keycloak suity, a nie własny serwer autoryzacji. Token osoby przyjmuje od
+dwóch klientów publicznych di-identity: `di-decision-mcp` (Claude Code) i `di-agent-factory-cli` (`tf login` fabryki,
+kod urządzenia). Metadane zasobu
 (`/.well-known/oauth-protected-resource/mcp`) wskazują wystawcę i jedyny zakres `openid`. Dostęp:
 - członek organizacji `PDI_SUITE_ORGANIZATION` z rolą `viewer` widzi i woła tylko narzędzia do odczytu;
 - z rolą `editor` albo `admin` może też zapisywać;
