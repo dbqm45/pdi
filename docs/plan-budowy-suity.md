@@ -623,12 +623,14 @@ decyzji (N1, `dbqm45/di-contract#61`). Tego samego dnia wszystkie produkty z prz
 (0.1.25), qa-platform `#4`; `suite.yaml` (`dbqm45/di-contract#67`) jest w całości na 0.34.0, a `check_suite.py --live`
 nie pokazuje rozbieżności. Tego samego dnia kontrakt 0.35.0 dodał opcjonalne `started_by` w `tests.completed`
 (`dbqm45/di-contract#74`); przypięte są pdi (`#280`) i qa-platform (`#5`), reszta zostaje na 0.34.0, dopóki tego
-zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`).
+zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wydania z DA4 (tf 24.41.0, DI Definition
+0.1.85, DI Identity 0.1.27) są w `suite.yaml` od `dbqm45/di-contract#76`.
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
 1. Maszyna z Dockerem (6–8 GB RAM) i wybór dostawcy: Hetzner (DA4a) albo AWS **[decyzja] [serwer]**.
-2. Siedem rekordów DNS: `id.`, `shipscope.`, `pdi.`, `mcp.`, `channels.`, `definition.`, `control.` **[serwer]**.
+2. Osiem rekordów DNS: `id.`, `shipscope.`, `pdi.`, `mcp.`, `decide.` (konsola DI Decision), `channels.`,
+   `definition.`, `control.` **[serwer]**.
 3. Klient OAuth Google (DI2); GitHub App i Atlassian (DI Release, DI Definition); aplikacja Slack i klucz
    `ANTHROPIC_API_KEY` dla propozycji i podsumowań DI Channels **[serwer]**.
 4. Na maszynie wg `di-deploy/README.md` (próba lokalna z 2026-12-01 sprawdza całą suitę naraz, część 7,
@@ -646,11 +648,14 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`).
 - Konsola jako usługa (DA4; [plan](plan-da4-konsola-uslugi.md), decyzja DA4b z 2026-12-07: najpierw w Pythonie jako
   trzeci kontener obok odbiornika i MCP, bez przepisywania na TS). Krok 1 zrobiony 2026-12-07: tryb usługi za proxy
   (publiczny adres, tylko z logowaniem przez suitę, sesje na wolumenie, usługa `console` w compose, `#283`); krok 2
-  tego samego dnia: pliki zmiany i diff z GitHuba zamiast klonu, za proxy bez lokalnych faz (`#284`); krok 3: API do odczytu w `pdi-mcp --http` (`/api/v1/inbox`, `/api/v1/decisions/changes`, `/api/v1/context`, token suity jak w MCP); zostają przejście tf i DI Definition na to API oraz wpis w di-deploy. Do tego czasu konsola jest lokalna, dla jednej osoby; blokuje DI Team poza jednym komputerem, decyzję z
-  komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
-  Do tego czasu skrzynka dla sesji lokalnej: `pdi-records inbox` (2026-12-07, `dbqm45/pdi#269`) daje bramki czekające
-  na człowieka i decyzje od znacznika; tf czyta je przy starcie sesji i zapisuje decyzje bramek w
-  `changes/CHG-n/decisions.md` bez ręcznego importu (`dbqm45/tf#491`, 24.38.0).
+  tego samego dnia: pliki zmiany i diff z GitHuba zamiast klonu, za proxy bez lokalnych faz (`#284`); krok 3: API do odczytu w `pdi-mcp --http` (`/api/v1/inbox`, `/api/v1/decisions/changes`, `/api/v1/context`, token suity
+  jak w MCP, `#285`); konta usługowe innych aplikacji tylko z `PDI_SERVICE_CLIENTS`, tylko z rolą `decisions-reader` i
+  tylko na `/decisions/changes` (`#286`). Na API przeszły tf (`PDI_URL`, token z `TF_PDI_TOKEN_CMD`, `dbqm45/tf#495`,
+  24.41.0) i DI Definition (`CI_PDI_URL`, własne konto usługowe, `dbqm45/ci_for_sdlc#175`, 0.1.85; rola z
+  `dbqm45/di-identity#36`). Krok 4 tego samego dnia: usługa `pdi-console` w di-deploy pod `DECIDE_DOMAIN`, za Caddy,
+  sekret klienta z `suite-secrets.sh` (`dbqm45/di-deploy#12`). Zostaje uruchomienie na serwerze (8.1) i token dla
+  osoby w tf bez skryptu (`tf login`, S4). Bez `PDI_URL` tf dalej czyta lokalnie `pdi-records inbox`
+  (`dbqm45/pdi#269`, `dbqm45/tf#491`).
 - AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; DV2 część 2 (polityka bramek wg ryzyka, po danych);
   DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
   2026-12-06 (procedura, treść z zewnątrz jako dane w promptach, przypadek C2 z fałszywym źródłem-decyzją,
@@ -677,8 +682,9 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`).
 **DI Agent Factory (tf)**
 - Zrobione 2026-12-01–06: kolejka i wysyłka zdarzeń przebiegu do suity z poziomami (S1–S3, `dbqm45/tf#481`/`#482`),
   `tf work` w osobnych slotach z portami (`#486`) i czuwanie nad PR (`tf work --prs`, `#487`), decyzje agenta z
-  `source.tool` (`#489`). Zostają S4–S7 (`tf login`, ustawienia firmy i wersja fabryki z suity, dashboard w suicie) —
-  czekają na API i tożsamość w suicie (`docs/todo.md`).
+  `source.tool` (`#489`). Od 24.41.0 (`#495`) skrzynka i kopia decyzji suity z API pdi. Zostają S4–S7 (`tf login`,
+  ustawienia firmy i wersja fabryki z suity, dashboard w suicie); S4 jest odblokowane, bo API pdi już jest, reszta
+  czeka na API suity (`docs/todo.md`).
 - Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
 - Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
 - Przegląd luk integracji z pdi L1–L10 zrobiony 2026-12-07 (`dbqm45/tf#490`): zamknięte L1, L2, L4, L7, L9; L3 + L10
@@ -740,6 +746,8 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`).
 - Zrobione 2026-12-01: strona Applications (`dbqm45/di-identity#19`), pakiety — aplikacje włączane per organizacja
   (`#23`), strona Connections z narzędziami i stanem, który zgłaszają DI Release, DI Definition, DI Decision i
   DI Channels (`#21`, `#22`, `#24`; sekrety w di-deploy `#5`/`#6`), role nadawane per organizacja (`#25`–`#30`).
+  Od 0.1.27 (`#36`) role tylko dla kont usługowych (`serviceOnlyRoles`, nie do nadania osobie ani agentowi):
+  `di-decision:decisions-reader` dla DI Definition.
 - Zostaje krok 2 Connections („połącz raz”, decyzja: później, gdy będzie wiadomo, ile organizacji i jak często
   wygasają zgody); zaproszenia e-mailem (brak SMTP) **[serwer]**.
 - Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
