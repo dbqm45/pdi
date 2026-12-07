@@ -698,11 +698,14 @@ nie pokazuje rozbieżności.
   wskazuje plik katalogu w śledzonym repo (Settings → GitHub), rodzaj usług (frontend/backend) ustala rolę repo dla
   ostrzeżenia „FE on, BE off” zamiast ręcznej `service_role`, właściciel widoczny w Settings i w macierzy jako
   informacja. Od 0.2.83 (`#153`) wszystkie kopie schematów z 0.34.0; w `suite.yaml` przypięty 0.34.0.
+- Zrobione 2026-12-07 (`dbqm45/evdt-service-shipscope#154`, wydanie 0.2.84; `suite.yaml`: `dbqm45/di-contract#69`):
+  metryki API usług liczą kilka rekordów tego samego wdrożenia (usługa, środowisko, ref i wynik w ciągu godziny)
+  jako jedno, a środowisko z „prod” i słowem kroku przed produkcją (np. `production-approval`, `prod-gate`) czeka na
+  potwierdzenie admina w Settings zamiast od razu trafiać na PROD.
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
   zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
 - Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
-- `JIRA_WEBHOOK_REQUIRE_EXP=1` na produkcji po kilku tygodniach bez tokenu bez `exp`; metryki API bez duplikatów
-  wdrożeń; mapowanie środowisk typu `production-approval`.
+- `JIRA_WEBHOOK_REQUIRE_EXP=1` na produkcji po kilku tygodniach bez tokenu bez `exp`.
 - Rola tylko do odczytu dla osób z suity (dziś `viewer` → member) **[decyzja]**; reguła ochrony `main`
   (wymaga planu GitHub albo publicznego repo) **[serwer]**; test układu w przeglądarce w CI; tryb jasny (36/91 kolorów).
 
