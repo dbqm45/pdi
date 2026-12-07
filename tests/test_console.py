@@ -542,6 +542,7 @@ def test_menu_links_keep_the_token(registry: Registry) -> None:
             "/inbox",
             "/decisions",
             "/autonomy",
+            "/operating-model",
             "/flow",
             "/drafts",
         ]

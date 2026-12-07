@@ -62,8 +62,12 @@ _HARD_DAYS = 5  # OM1 §3: bramka trudna do cofnięcia (B3)
 
 
 def deadline_days(item: dict[str, Any]) -> int:
-    """Termin pozycji w dniach roboczych: OM1, a `reversibility: one_way` z bramki (kontrakt 0.19.0) daje bramce
-    bez własnego terminu w OM1 tyle, co bramka trudna do cofnięcia."""
+    """Termin pozycji w dniach roboczych: z operating modelu (N1, `business_days` zapisane w pozycji), inaczej OM1,
+    a `reversibility: one_way` z bramki (kontrakt 0.19.0) daje bramce bez własnego terminu w OM1 tyle, co bramka
+    trudna do cofnięcia."""
+    own = item.get("business_days")
+    if isinstance(own, int) and not isinstance(own, bool) and own > 0:
+        return own  # N1: termin typu z operating modelu, zapisany w pozycji przy wpływie
     kind, gate = str(item["kind"]), item.get("gate")
     days = business_days(kind, gate)
     has_own = kind == "gate" and gate and (gate in _GATE_DAYS or str(gate).startswith("stage:"))
@@ -149,10 +153,14 @@ def due_date(received: date, days: int) -> date:
     return d
 
 
-def message(item: dict[str, Any], config: ChannelsConfig, stage: str = "new") -> dict[str, Any]:
+def message(
+    item: dict[str, Any], config: ChannelsConfig, stage: str = "new", to: list[dict[str, str]] | None = None
+) -> dict[str, Any]:
     """Treść „czeka na Ciebie”: co, przy jakiej zmianie, do kiedy i gdzie zdecydować. Bez treści artefaktów.
 
-    `stage` ≠ „new” (N3) dokleja etap do `id`, więc każdy etap to osobna wiadomość, a ponowiony — ta sama."""
+    `stage` ≠ „new” (N3) dokleja etap do `id`, więc każdy etap to osobna wiadomość, a ponowiony — ta sama. `to` (N1):
+    osoby z operating modelu (`id` = `sub` w suicie), do których DI Channels kieruje wiadomość zamiast stałego
+    zatwierdzającego; bez nich — jak dotąd."""
     received = date.fromisoformat(str(item["received_at"])[:10])
     days = deadline_days(item)
     closes = _closes_at(item, _moment(str(item["received_at"])))
@@ -179,6 +187,8 @@ def message(item: dict[str, Any], config: ChannelsConfig, stage: str = "new") ->
             out[key] = item[key]
     if config.console_url:
         out["url"] = f"{config.console_url.rstrip('/')}/inbox/{item['id']}"
+    if to:
+        out["to"] = [p["id"] for p in to][:5]
     return out
 
 
@@ -190,10 +200,13 @@ def notify(
     post: Post | None = None,
     now: int | None = None,
     stage: str = "new",
+    to: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Wysyła „czeka na Ciebie” (albo etap N3); wynik `{"status": sent | skipped | failed, …}` do zapisu w pozycji."""
-    msg = message(item, config, stage)
+    msg = message(item, config, stage, to)
     result: dict[str, Any] = {"status": "failed", "at": at, "id": msg["id"], "due": msg["due"]}
+    if msg.get("to"):
+        result["to"] = msg["to"]
     if not config.url:
         return {**result, "status": "skipped", "error": "Brak PDI_CHANNELS_URL — „czeka na Ciebie” nie wysłane."}
     sent = _send(

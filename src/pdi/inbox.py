@@ -41,6 +41,7 @@ from pdi import (
     flow,
     forecast,
     impact,
+    operating_model,
     phase_decisions,
     process,
     quality,
@@ -376,6 +377,7 @@ class Inbox:
             "decided_by_id",
             "consulted",
             "escalation",
+            "authority",
             "draft_edited",
             "automation",
             "applies_to",
@@ -735,8 +737,9 @@ class Inbox:
             for skipped in reached[:-1]:
                 notices[skipped] = {"status": "superseded", "at": at}
             stage = reached[-1]
+            to = operating_model.recipients(self.registry, item, moment)
             notices[stage] = (
-                waiting.notify(self._channels, item, at=at, post=self._channels_post, stage=stage)
+                waiting.notify(self._channels, item, at=at, post=self._channels_post, stage=stage, to=to)
                 if self._channels.url
                 else {"status": "recorded", "at": at}
             )
@@ -828,6 +831,12 @@ class Inbox:
         escalation = escalations.field(item_id)
         if escalation is not None:
             draft = {**draft, "escalation": escalation}
+        # N1: operating model — decyduje decydent typu, zastępca (nieobecność, po terminie) albo właściciel usługi;
+        # decyzja niesie `authority` (kontrakt 0.34.0). Bez pliku jak dotąd.
+        try:
+            draft = operating_model.check(self.registry, item, draft)
+        except operating_model.InvalidModel as e:
+            raise InvalidDecision(f"{e} — popraw plik (pdi-records operating-model check).") from e
         if item["kind"] == "gate" and outcome not in GATE_OUTCOMES:
             raise InvalidDecision(f"Bramka wymaga outcome: jednego z {', '.join(GATE_OUTCOMES)}.")
         if item["kind"] == "impact_review" and outcome not in IMPACT_OUTCOMES:
@@ -1171,11 +1180,19 @@ class Inbox:
         return self._dir / f"{item_id}.yaml"
 
     def _write(self, item: Item, *, overwrite: bool) -> None:
+        if not overwrite and item.get("status") == "open":
+            days = operating_model.business_days(self.registry, item)  # N1: termin typu z operating modelu
+            if days is not None and not item.get("business_days"):
+                item["business_days"] = days
         if not overwrite and item.get("status") == "open" and self._channels.url:
             if self._path(item["id"]).exists():
                 raise FileExistsError(item["id"])
             item["waiting_notice"] = waiting.notify(
-                self._channels, item, at=_iso(self.registry.now()), post=self._channels_post
+                self._channels,
+                item,
+                at=_iso(self.registry.now()),
+                post=self._channels_post,
+                to=operating_model.recipients(self.registry, item),
             )
         text = yaml.safe_dump(item, sort_keys=False, allow_unicode=True, width=1000)
         with self._path(item["id"]).open("w" if overwrite else "x", encoding="utf-8") as f:

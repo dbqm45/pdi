@@ -1,6 +1,6 @@
 # Operating model — kto zatwierdza, w jakim terminie i co, gdy nie zatwierdzi
 
-Data: 2026-11-22 · Status: **przyjęty 2026-11-22 (decyzja właściciela, OM1)**, eskalacja dopisana 2026-11-26 (OM2), wariant z jednym zatwierdzającym · Realizuje
+Data: 2026-11-22 · Status: **przyjęty 2026-11-22 (decyzja właściciela, OM1)**, eskalacja dopisana 2026-11-26 (OM2), konfiguracja dopisana 2026-12-07 (OM3, N1: §12), wariant z jednym zatwierdzającym · Realizuje
 P1 z [`plan-program-ai-wg-aplikacji.md`](plan-program-ai-wg-aplikacji.md) i krok 8 / N1 z
 [`plan-budowy-suity.md`](plan-budowy-suity.md) · Po przyjęciu: wpis w [`decyzje.md`](decyzje.md).
 
@@ -18,7 +18,7 @@ Nie dotyczy decyzji operacyjnych AI (bramka `operational-ai`, P2/P3 planu progra
 | Rola | Kto | Co robi |
 |---|---|---|
 | **Zatwierdzający** | właściciel projektu (dbqm45) | decyduje na każdej bramce i przy każdym typie chronionym; jedyna osoba, która może obniżyć poziom autonomii |
-| **Zastępca** | brak (2026-11-22): przy nieobecności bramki czekają, zmiany przechodzą w stan „wstrzymana” (§5) | decyduje zamiast zatwierdzającego tylko w czasie zapisanej nieobecności (§5) |
+| **Zastępca** | brak (2026-11-22): przy nieobecności bramki czekają, zmiany przechodzą w stan „wstrzymana” (§5); od OM3 wpisywany w `operating-model.yaml` (§12) | decyduje zamiast zatwierdzającego w czasie zapisanej nieobecności (§5) i od terminu pozycji (§12) |
 | **Zgłaszający** | każdy, kto opisał problem | odpowiada na pytania doprecyzowujące; dostaje wynik triażu i informację o wydaniu |
 | **Pytany** | osoba wskazana przez zatwierdzającego przy konkretnej sprawie | doradza w terminie; nie decyduje |
 | **Agenci** (persony fabryki) | DI Agent Factory | przygotowują artefakt i rekomendację, proszą o bramkę; nie zatwierdzają niczego |
@@ -158,7 +158,7 @@ Dokument opisuje zachowanie docelowe; dziś skrzynka nie zna terminów ani stanu
 
 | Element | Stan | Krok planu budowy suity |
 |---|---|---|
-| zatwierdzający i zastępca per typ decyzji w konfiguracji | brak | N1 |
+| zatwierdzający i zastępca per typ decyzji w konfiguracji | **zrobione 2026-12-07** (§12, OM3) | N1 |
 | termin, odwracalność, opcja tymczasowa w kontrakcie | brak (`reversibility` na liście w `TODO.md`) | N2 |
 | przypomnienia i stan „wstrzymana” po terminie | brak | N3 |
 | agent idzie dalej z opcją tymczasową | brak | N4 |
@@ -173,3 +173,74 @@ Dokument opisuje zachowanie docelowe; dziś skrzynka nie zna terminów ani stanu
 4. Mnożniki z §5 (2 × i 4 × termin): jak w szkicu.
 5. Godziny ciszy: 18:00–8:00 i weekendy, Europe/Warsaw (§4).
 6. Cele miar z §8; pierwszy przegląd 2027-01-03.
+
+## 12. Konfiguracja (N1, przyjęte 2026-12-07 jako OM3)
+
+Role i terminy z §2–§5 mają od N1 źródło w pliku `operating-model.yaml` w katalogu rejestru (obok `autonomy.yaml` i
+`service-catalog.yaml`; inna ścieżka: `PDI_OPERATING_MODEL`). Bez pliku pdi działa jak przy OM1: decyduje każdy
+z rolą `editor` albo `admin` w DI Decision, terminy z §3–§4.
+
+```yaml
+updated_at: 2026-12-07T09:00:00Z
+decider: {name: Właściciel, id: <sub w usłudze tożsamości suity>}   # decydent każdego typu
+deputy: {name: Zastępca, id: <sub>}                                  # opcjonalnie
+deputy_after_deadline: true                                          # domyślnie true
+types:                                                               # wyjątki per typ decyzji
+  gate.b3: {decider: {name: Architekt, id: <sub>}, business_days: 5}
+  gate.b5: {deputy_protected: true}
+  gate.b4: {service_owner: may}
+```
+
+Typy decyzji są te same co w decyzji: `gate.b1`…`gate.b5`, `gate.design_review`, `gate.approve_for_implementation`,
+`flag.stage_advance`, `triage`, `outcome.assessment`, `autonomy.level_change` i inne z kontraktu. Osobę wskazuje
+`id` (`sub` z DI Identity), bo po nim konsola rozpoznaje, kto klika. Sprawdzenie pliku:
+`pdi-records operating-model check`; zestawienie z nieobecnościami: `pdi-records operating-model show`; w konsoli
+strona **Operating model** (tylko odczyt pliku, zapis nieobecności).
+
+**Kto może zdecydować o pozycji skrzynki**, gdy plik jest (decyzja zapisuje to w `authority`, kontrakt 0.34.0):
+
+| `authority` | Kto | Kiedy |
+|---|---|---|
+| `escalation` | adresat eskalacji (OM2) | zawsze, dopóki nie odda sprawy; pierwszeństwo przed resztą |
+| `decider` | decydent typu | zawsze |
+| `deputy` | zastępca typu | w czasie zapisanej nieobecności decydenta albo od terminu pozycji (`deputy_after_deadline`); przy typie chronionym tylko z `deputy_protected: true` |
+| `service_owner` | właściciel albo zastępca usługi zmiany z katalogu usług (AN4) | gdy typ ma `service_owner: may`; nigdy przy typie chronionym |
+
+Każdy inny dostaje odmowę z informacją, kto decyduje. Rola `editor` albo `admin` w DI Decision jest nadal
+potrzebna; plik jej nie nadaje. Zły plik zatrzymuje decyzje, dopóki ktoś go nie poprawi: bezpieczniej niż zgadywać.
+Triaż zgłoszenia (`triage`) i decyzja o porzuconym zgłoszeniu podlegają tym samym regułom.
+
+**Właściciel usługi: może, nie musi.** `service_owner: inform` (domyślnie) zostawia go przy informacji z AN4 i N5.
+`may` pozwala mu zatwierdzić bramkę zmiany jego usługi zamiast decydenta. Wariantu `must` (drugie zatwierdzenie
+oprócz decydenta) nie ma: wymaga zatwierdzeń wieloosobowych w kontrakcie, w pozycji skrzynki i w tf. Wraca, gdy
+zajdzie pierwszy warunek z §9.
+
+**Nieobecność** zapisuje w konsoli sama osoba albo admin za kogoś: od–do (najwyżej 90 dni) i notatka, w
+`absences.json` w rejestrze. Odwołuje ją ta osoba albo admin. W tym czasie zastępca każdego typu tej osoby decyduje
+na równi z nią.
+
+**Terminy.** `business_days` przy typie (1–20) zastępuje termin z §3 dla nowych pozycji tego typu; zapisuje się w
+pozycji przy wpływie, więc zmiana pliku nie przesuwa terminów spraw już czekających. Termin z bramki (`closes_at`,
+kontrakt 0.19.0) ma pierwszeństwo jak dotąd.
+
+**„Decydujesz” (§6).** Wiadomość do DI Channels niesie adresatów (`to`): decydenta typu, a zastępcę także w
+czasie nieobecności decydenta i od terminu; przy sprawie eskalowanej — adresata eskalacji. Bez pliku albo przy złym
+pliku DI Channels wysyła jak dotąd stałemu zatwierdzającemu (`DI_CHANNELS_APPROVER`).
+
+**Gdzie się to ustawia.** Dziś plik w rejestrze (zmienia go właściciel organizacji) i strona w konsoli pdi tylko do
+odczytu. Edycja w interfejsie to etap AC3 Admin Console (plan budowy suity §2b): konsola zmienia ustawienie przez API
+DI Decision, bez własnej kopii.
+
+## 13. Poziomy L0–L5 a poziomy autonomii (AN7)
+
+Opis „AI Native IT” ([źródło](zrodla/2026-11-23-ai-native-it.md)) stopniuje autonomię agenta L0–L5; poziomy DA1
+dotyczą pojedynczego typu decyzji (3 → 0). Odpowiedniość, bez nowej decyzji:
+
+| L | Opis | Poziom DA1 | Uwagi |
+|---|---|---|---|
+| L0 | informuje | 3 | agent nie proponuje decyzji |
+| L1 | rekomenduje | 3 | rekomendacja w skrzynce, decyduje człowiek |
+| L2 | przygotowuje akcję, zatwierdzenie | 3 | szkic decyzji (drafts), zatwierdza człowiek |
+| L3 | wykonuje ograniczone akcje według polityki | 2 albo 1 | automat z wetem albo z logiem, dla typu decyzji |
+| L4 | autonomicznie realizuje proces, człowiek przy wyjątkach | 1 dla wielu typów naraz | dotyczy całej zmiany: polityka „jaka zmiana, jakie bramki” (DV2 część 2, po danych) |
+| L5 | koordynuje proces end-to-end | — | poza zakresem: typy chronione nigdy nie schodzą poniżej 3 (§2) |

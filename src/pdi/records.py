@@ -8,7 +8,10 @@
   JSON na wyjściu (D7, dla pamięci podręcznej aplikacji suity; plan: docs/plan-d7-odczyt-przyrostowy.md);
 - `catalog check` — sprawdza katalog usług organizacji (AN4, `service-catalog.yaml` w rejestrze albo
   `PDI_SERVICE_CATALOG`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku;
-  `catalog show [--change CHG]` — katalog albo właściciele zmiany jako JSON.
+  `catalog show [--change CHG]` — katalog albo właściciele zmiany jako JSON;
+- `operating-model check` — sprawdza operating model (N1, `operating-model.yaml` w rejestrze albo
+  `PDI_OPERATING_MODEL`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `operating-model show` — kto
+  decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, madr, service_catalog
+from pdi import agents_pause, madr, operating_model, service_catalog
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
 
@@ -43,8 +46,13 @@ def main(argv: list[str] | None = None) -> None:
     catalog = sub.add_parser("catalog", help="katalog usług i właścicieli (AN4): check, show")
     catalog.add_argument("action", choices=["check", "show"])
     catalog.add_argument("--change", help="show: właściciele tej zmiany (CHG) zamiast całego katalogu")
+    om = sub.add_parser("operating-model", help="kto decyduje przy typie decyzji (N1): check, show")
+    om.add_argument("action", choices=["check", "show"])
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "operating-model":
+        _operating_model(parser, registry, args.action)
+        return
     if args.command == "catalog":
         _catalog(parser, registry, args.action, args.change)
         return
@@ -99,6 +107,23 @@ def _catalog(parser: argparse.ArgumentParser, registry: Registry, action: str, c
         f"✓ {path.name}: {len(catalog['services'])} usług organizacji {catalog['organization']}, "
         f"właściciel z identyfikatorem suity przy {owners}"
     )
+
+
+def _operating_model(parser: argparse.ArgumentParser, registry: Registry, action: str) -> None:
+    path = operating_model.model_path(registry)
+    try:
+        model = operating_model.load(registry)
+    except operating_model.InvalidModel as e:
+        parser.exit(1, f"✗ {e}\n")
+    if model is None:
+        parser.exit(2, f"✗ brak operating modelu: {path} (decyduje każdy z rolą editor albo admin, terminy z OM1)\n")
+    if action == "show":
+        absences = operating_model.Absences(registry.root, now=registry.now).current()
+        print(json.dumps({"types": operating_model.summary(model), "absences": absences}, ensure_ascii=False))
+        return
+    types = len(model.get("types") or {})
+    deputy = model["deputy"]["name"] if model.get("deputy") else "brak"
+    print(f"✓ {path.name}: decydent {model['decider']['name']}, zastępca {deputy}, wyjątków dla typów: {types}")
 
 
 def _export(registry: Registry, out: Path, project: str | None, fmt: str) -> None:
