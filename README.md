@@ -521,6 +521,10 @@ zgłoszenia porzucone rozstrzyga się przyciskami. Plan:
 - agent (DI4) tylko czyta;
 - bez roli albo spoza organizacji nie widzi żadnego narzędzia, a wywołanie dostaje odmowę z powodem.
 
+Ten sam proces i token służą też do odczytu przez zwykłe HTTP (tf, DI Definition; `pdi.read_api`, tylko GET, każda
+rola i agent z właścicielem): `GET /api/v1/inbox` (jak `pdi-records inbox`), `GET /api/v1/decisions/changes` (jak
+`pdi-records changes`) i `GET /api/v1/context` (jak `change_context`), parametry jak w poleceniach.
+
 Przez HTTP `decided_by_id` zawsze pochodzi z tokenu, a `decided_by`, gdy go nie podano, to nazwa z tokenu. `sdlc up`
 startuje serwer, gdy suita działa i jest ustawione `PDI_SUITE_ORGANIZATION`, i wypisuje polecenie dla Claude Code:
 

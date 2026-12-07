@@ -39,7 +39,7 @@ przepisujemy jej teraz na TypeScript + Fastify + Postgres (DA4).
    - sesje w pliku `PDI_CONSOLE_SESSIONS_FILE` (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty
      SHA-256 identyfikatorów), więc restart kontenera nie wylogowuje;
    - usługa `console` w `compose.yaml`, port 8788 w obrazie, dym-test w CI (gość bez sesji → `/login`).
-2. **Bez lokalnego klonu (pdi, zrobione):**
+2. **Bez lokalnego klonu (pdi, zrobione, `#284`):**
    - za proxy fazy uruchamia tylko workflow GitHub (`PDI_DISPATCH_REPO`): `PDI_DISPATCH=local` albo
      `PDI_DISPATCH_CHECKOUT` zatrzymują start konsoli z wyjaśnieniem;
    - pliki zmiany (`plan.md` i reszta białej listy) i diff cięcia z API GitHuba (`pdi.change_files.GitHubFiles`:
@@ -47,9 +47,16 @@ przepisujemy jej teraz na TypeScript + Fastify + Postgres (DA4).
      (pusty = `PDI_GITHUB_TOKEN`); te same limity co z klonu (biała lista, 256 KiB, symlink odrzucony, binarne
      odrzucone); bez repo i tokenu ślad zmiany bez plików. Działa na tym także ostrzeżenie o „Choice” (`#282`) i o
      artefakcie zmienionym po prośbie o bramkę.
-3. **API do odczytu (pdi):** `GET /api/v1/inbox`, decyzje od znacznika (`/api/v1/decisions?since=`) i
-   `change_context` przez HTTP z tokenem suity (te same role co MCP). tf (`inbox_sync.py`, kopia decyzji D8) i
-   DI Definition przechodzą z polecenia lokalnego na API, gdy ma adres; bez adresu zostaje polecenie lokalne.
+3. **API do odczytu (pdi, zrobione):** w procesie `pdi-mcp --http` (ten sam adres, ten sam token suity, te same
+   role co MCP: członek organizacji z dowolną rolą albo agent z właścicielem), tylko GET (`pdi.read_api`):
+   - `GET /api/v1/inbox?since=&change=&limit=` — jak `pdi-records inbox`;
+   - `GET /api/v1/decisions/changes?since=&project=&app=&scope=&limit=` — jak `pdi-records changes`;
+   - `GET /api/v1/context?change=&path=&component=` — jak narzędzie MCP `change_context`;
+   - bez tokenu albo ze złym 401 z adresem metadanych zasobu, bez dostępu 403 z powodem, złe parametry 400, nieznana
+     zmiana 404, odpowiedzi `cache-control: no-store`.
+
+   Osobne PR-y: tf (`inbox_sync.py`, kopia decyzji D8) i DI Definition przechodzą z polecenia lokalnego na API, gdy
+   mają adres; bez adresu zostaje polecenie lokalne.
 4. **di-deploy i di-identity:**
    - kontener `pdi-console` z `PDI_CONSOLE_PUBLIC_URL=https://<DECIDE_DOMAIN>`;
    - reguła `handle` w Caddyfile i nowy rekord DNS;

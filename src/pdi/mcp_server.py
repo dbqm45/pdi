@@ -36,6 +36,7 @@ from pdi import (
     pr_state,
     problem_capture,
     process,
+    read_api,
     sprintdeck,
     stale,
     team_notify,
@@ -956,6 +957,8 @@ def main(argv: list[str] | None = None) -> None:
         host=config.listen,
         transport_security=config.transport_security(),
     )
+    # API do odczytu dla tf i DI Definition (DA4 krok 3): ten sam adres i ten sam token suity, tylko odczyt.
+    app.router.routes.extend(read_api.routes(config, mcp_auth.SuiteTokenVerifier(config)))
     print(f"pdi MCP: {config.resource_url} (tokeny z {config.issuer})", file=sys.stderr)  # noqa: T201
     uvicorn.run(app, host=config.listen, port=config.port, log_level="warning", proxy_headers=False)
 
