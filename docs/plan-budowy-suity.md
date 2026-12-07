@@ -618,8 +618,10 @@ dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkt
 pdi czyta go od `dbqm45/pdi#261` i jest przypięty do 0.33.0 (`suite.yaml`: `dbqm45/di-contract#58`).
 ShipScope czyta go od `dbqm45/evdt-service-shipscope#151` (0.2.81, `suite.yaml`: `dbqm45/di-contract#60`), a od
 `#152` (0.2.82) wszystkie jego kopie schematów są z 0.33.0. 2026-12-07 kontrakt 0.34.0 dodał opcjonalne `authority` w
-decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe produkty zostają na 0.32.0–0.33.0
-(zgodne wstecz, `check_suite.py --live` bez rozbieżności).
+decyzji (N1, `dbqm45/di-contract#61`). Tego samego dnia wszystkie produkty z przypięciem przeszły na 0.34.0: tf
+`#492` (24.39.0), ci_for_sdlc `#168`, ShipScope `#153` (0.2.83), DI Channels `#28` (0.1.12), DI Identity `#34`
+(0.1.25), qa-platform `#4`; `suite.yaml` (`dbqm45/di-contract#67`) jest w całości na 0.34.0, a `check_suite.py --live`
+nie pokazuje rozbieżności.
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
@@ -695,7 +697,7 @@ decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe pr
 - Odczyt katalogu usług AN4 zrobiony 2026-12-06 (`dbqm45/evdt-service-shipscope#151`, wydanie 0.2.81): admin
   wskazuje plik katalogu w śledzonym repo (Settings → GitHub), rodzaj usług (frontend/backend) ustala rolę repo dla
   ostrzeżenia „FE on, BE off” zamiast ręcznej `service_role`, właściciel widoczny w Settings i w macierzy jako
-  informacja. Od 0.2.82 (`#152`) wszystkie kopie schematów z 0.33.0; w `suite.yaml` przypięty 0.33.0.
+  informacja. Od 0.2.83 (`#153`) wszystkie kopie schematów z 0.34.0; w `suite.yaml` przypięty 0.34.0.
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
   zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
 - Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
@@ -734,7 +736,7 @@ decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe pr
 - Głosowanie, odpowiedzi w wątku, Teams; „Summarize thread” czyta pierwsze 40 wiadomości wątku.
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
-kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-06 przypięty 0.32.0, `#3`); zostaje logowanie przez suitę; usługa
+kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-07 przypięty 0.34.0, `#4`); zostaje logowanie przez suitę; usługa
 centralna i UI dopiero po lokalnym przepływie.
 
 **DI Contract (di-contract)** — od 2026-12-01: 0.28.0 (`tests.completed`), 0.29.0 (podsumowanie połączeń), 0.31.0
