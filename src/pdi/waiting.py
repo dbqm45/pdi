@@ -18,6 +18,7 @@ i tak wstrzyma wiadomość do 8:00), „po terminie”, „wstrzymana” (2 × t
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -26,6 +27,7 @@ from pdi.dispatch import Post
 from pdi.notify import _send
 
 PATH = "/pdi/waiting"
+_PERSON = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # OM1 §3: bramki trudne do cofnięcia i wydanie mają inne terminy niż reszta.
 _GATE_DAYS = {"B3": 5, "B5": 1}
@@ -187,8 +189,9 @@ def message(
             out[key] = item[key]
     if config.console_url:
         out["url"] = f"{config.console_url.rstrip('/')}/inbox/{item['id']}"
-    if to:
-        out["to"] = [p["id"] for p in to][:5]
+    ids = [p["id"] for p in to or [] if _PERSON.fullmatch(str(p.get("id", "")))]
+    if ids:  # DI Channels przyjmuje tylko `sub` suity (UUID); inny identyfikator nie blokuje całej wiadomości
+        out["to"] = list(dict.fromkeys(ids))[:5]
     return out
 
 

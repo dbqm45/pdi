@@ -256,7 +256,10 @@ def test_om12_you_decide_goes_to_the_decider_and_to_the_deputy_once_they_may_dec
     assert operating_model.recipients(registry, gate()) == [OLA, ADM]
     assert operating_model.recipients(registry, gate("B5")) == [OLA], "protected: not the deputy"
     msg = waiting.message(gate(), waiting.ChannelsConfig(url=None), "overdue", [OLA, ADM])
-    assert msg["to"] == ["s-ola", "s-adm"]
+    assert "to" not in msg, "only suite ids (UUID) go to DI Channels"
+    anna = {"name": "Anna", "id": ANNA}
+    msg = waiting.message(gate(), waiting.ChannelsConfig(url=None), "overdue", [anna, OLA, anna])
+    assert msg["to"] == [ANNA]
     assert "to" not in waiting.message(gate(), waiting.ChannelsConfig(url=None))
     write_model(registry, "decider: [")
     assert operating_model.recipients(registry, gate()) == [], "a bad file: DI Channels sends as before"
