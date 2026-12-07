@@ -86,6 +86,11 @@ nieobecności (`absences.json`). „Decydujesz” niesie adresatów (`to`) do DI
 `pdi-records operating-model check|show`. Bez pliku pdi działa jak dotąd. Szczegóły:
 [`docs/16-operating-model.md`](docs/16-operating-model.md) §12.
 
+**Skrzynka dla sesji tf (L3 + L10).** `pdi-records inbox [--since ZNACZNIK] [--change CHG …]` wypisuje jako JSON
+pozycje czekające na człowieka (etap terminu, termin, kto decyduje według operating modelu) i pozycje zamknięte
+decyzją od znacznika, z decyzją w kształcie `decision_record.py decision import` w tf; `next` to znacznik na następny
+raz. tf czyta to przy starcie sesji (hook `inbox_sync.py` w mode-pdi), dopóki pdi nie działa jako usługa (DA4).
+
 **Trzy poziomy powiadomień (N5, operating model §6).** Powiadomienie wynika z roli w sprawie
 (`team_notify.NOTIFICATION_POLICY`):
 
