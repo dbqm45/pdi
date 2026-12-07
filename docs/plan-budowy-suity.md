@@ -729,8 +729,9 @@ decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe pr
   katalogu na wolumenie (`#25`, wydanie 0.1.9; w di-deploy wolumen `channels-data`, `dbqm45/di-deploy#11`): restart
   ani druga replika nie wysyłają drugi raz wiadomości ponowionej przez pdi. Propozycja decyzji z całego wątku (`#26`,
   wydanie 0.1.10): odpowiedź w wątku model ocenia z wcześniejszymi wiadomościami wątku (do 20), więc krótka zgoda daje
-  decyzję, do której doszedł wątek.
-- Głosowanie, odpowiedzi w wątku, Teams; w długim wątku (ponad 40 wiadomości) kontekstem jest jego początek.
+  decyzję, do której doszedł wątek; w długim wątku kontekstem jest pierwsza wiadomość i najnowsze przed odpowiedzią
+  (`#27`, wydanie 0.1.11).
+- Głosowanie, odpowiedzi w wątku, Teams; „Summarize thread” czyta pierwsze 40 wiadomości wątku.
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
 kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-06 przypięty 0.32.0, `#3`); zostaje logowanie przez suitę; usługa
