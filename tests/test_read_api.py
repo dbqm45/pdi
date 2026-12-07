@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import threading
 import time
@@ -24,7 +25,7 @@ from tests.test_mcp_http import FakeIssuer, _free_port, config, in_org, token
 @pytest.fixture
 def api(registry: Registry) -> Iterator[str]:
     port = _free_port()
-    c = config("https://mcp.example.test/mcp")
+    c = dataclasses.replace(config("https://mcp.example.test/mcp"), service_clients=("di-definition",))
     app = Starlette(routes=read_api.routes(c, mcp_auth.SuiteTokenVerifier(c, http=FakeIssuer()), lambda: registry))
     uv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=uv.run, daemon=True)
@@ -103,6 +104,28 @@ def test_context_for_files_and_an_unknown_change(api: str) -> None:
     status, _, body = get(f"{api}/context?change=CHG-404", token())
     assert status == 404 and "CHG-404" in body["error"]
     assert get(f"{api}/context?change=nope", token())[0] == 400
+
+
+def service(roles: list[str], client: str = "di-definition") -> str:
+    """Token konta usługowego aplikacji suity (client_credentials): bez organizacji, role w `resource_access`."""
+    return token({
+        "azp": client, "client_id": client, "preferred_username": f"service-account-{client}", "sub": f"sa-{client}",
+        "organization": None, "name": None, "resource_access": {"di-decision": {"roles": roles}},
+    })  # fmt: skip
+
+
+def test_a_suite_application_reads_only_the_decision_changes(api: str, registry: Registry) -> None:
+    saved = registry.record(draft(statement="Kolejka zostaje w Postgresie."))
+    reader = service(["decisions-reader"])
+    status, _, body = get(f"{api}/decisions/changes", reader)
+    assert status == 200 and [d["id"] for d in body["decisions"]] == [saved["id"]]
+    for path in ("inbox", "context?change=CHG-1"):
+        status, _, body = get(f"{api}/{path}", reader)
+        assert status == 403 and "decisions/changes" in body["error"]
+    status, _, body = get(f"{api}/decisions/changes", service(["viewer"]))
+    assert status == 403 and "decisions-reader" in body["error"]
+    # Aplikacja spoza PDI_SERVICE_CLIENTS: token nieprzyjęty.
+    assert get(f"{api}/decisions/changes", service(["decisions-reader"], "di-release"))[0] == 401
 
 
 def test_only_get_is_served(api: str) -> None:

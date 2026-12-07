@@ -11,8 +11,10 @@ zdalnego MCP (`pdi-mcp --http`, ten sam adres i ten sam token suity):
 
 Tylko odczyt. Token: `Authorization: Bearer` od wystawcy suity, sprawdzony tak samo jak w MCP
 (`mcp_auth.SuiteTokenVerifier`); dostęp jak w MCP (`mcp_auth.caller`): członek organizacji z dowolną rolą w DI Decision
-(viewer, editor, admin), agent z właścicielem też. Bez tokenu albo ze złym — 401 z adresem metadanych zasobu; bez
-dostępu — 403 z powodem. Błędy po angielsku, jak w MCP; nigdy z treścią tokenu.
+(viewer, editor, admin), agent z właścicielem też. Konto usługowe innej aplikacji suity (klient z
+`PDI_SERVICE_CLIENTS` z rolą `decisions-reader`, `mcp_auth.service_caller`) czyta tylko `/decisions/changes` — kopię
+indeksu decyzji DI Definition. Bez tokenu albo ze złym — 401 z adresem metadanych zasobu; bez dostępu — 403 z
+powodem. Błędy po angielsku, jak w MCP; nigdy z treścią tokenu.
 """
 
 from __future__ import annotations
@@ -83,7 +85,7 @@ def routes(
             headers={"www-authenticate": f'Bearer error="invalid_token", resource_metadata="{metadata}"'},
         )
 
-    async def _caller(request: Request) -> mcp_auth.Caller | JSONResponse:
+    async def _caller(request: Request, services: bool) -> mcp_auth.Caller | JSONResponse:
         header = request.headers.get("authorization") or ""
         scheme, _, token = header.partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
@@ -91,14 +93,21 @@ def routes(
         checked = await anyio.to_thread.run_sync(verifier.check, token.strip())
         if checked is None or checked.claims is None:
             return _unauthorized("The suite access token is not valid for DI Decision.")
-        who = mcp_auth.caller(checked.claims, config)
+        if mcp_auth.is_service(checked.claims):
+            if not services:
+                return JSONResponse(
+                    {"error": "Suite applications read only /api/v1/decisions/changes."}, status_code=403
+                )
+            who = mcp_auth.service_caller(checked.claims, config)
+        else:
+            who = mcp_auth.caller(checked.claims, config)
         if who.access is None:
             return JSONResponse({"error": who.reason}, status_code=403)
         return who
 
-    def _endpoint(answer: Callable[[Request, Registry], Any]) -> Callable[[Request], Any]:
+    def _endpoint(answer: Callable[[Request, Registry], Any], *, services: bool = False) -> Callable[[Request], Any]:
         async def handle(request: Request) -> JSONResponse:
-            who = await _caller(request)
+            who = await _caller(request, services)
             if isinstance(who, JSONResponse):
                 return who
             try:
@@ -134,6 +143,6 @@ def routes(
 
     return [
         Route(f"{PREFIX}/inbox", _endpoint(inbox), methods=["GET"]),
-        Route(f"{PREFIX}/decisions/changes", _endpoint(decision_changes), methods=["GET"]),
+        Route(f"{PREFIX}/decisions/changes", _endpoint(decision_changes, services=True), methods=["GET"]),
         Route(f"{PREFIX}/context", _endpoint(change_context), methods=["GET"]),
     ]
