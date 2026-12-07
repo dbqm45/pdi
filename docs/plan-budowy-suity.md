@@ -1,7 +1,7 @@
 # Plan budowy Delivery Intelligence Suite jako całości
 
 Data: 2026-11-22 · Status: **propozycja; dwie decyzje właściciela z 2026-11-22 przyjęte** (osobne repozytorium
-dla każdej części suity; usługa tożsamości suity), pozostałe pytania w §6 · Realizacja: stan na końcu §4 (ostatni 2026-11-30), co zostało — §8 (stan 2026-12-06) · Opis stanu z 2026-11-22: artefakt „Delivery Intelligence Suite v3”,
+dla każdej części suity; usługa tożsamości suity), pozostałe pytania w §6 · Realizacja: stan na końcu §4 (ostatni 2026-11-30), co zostało — §8 (stan 2026-12-07) · Opis stanu z 2026-11-22: artefakt „Delivery Intelligence Suite v3”,
 https://claude.ai/artifact/ChP4fFzYQS95Pc8VPf8MG9
 
 Ten dokument uzupełnia [`plan-program-ai-wg-aplikacji.md`](plan-program-ai-wg-aplikacji.md). Tamten rozpisuje
@@ -641,6 +641,9 @@ decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe pr
 **DI Decision (pdi)**
 - Konsola jako usługa (DA4): dziś lokalna, jedna osoba; blokuje DI Team poza jednym komputerem, decyzję z
   komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
+  Do tego czasu skrzynka dla sesji lokalnej: `pdi-records inbox` (2026-12-07, `dbqm45/pdi#269`) daje bramki czekające
+  na człowieka i decyzje od znacznika; tf czyta je przy starcie sesji i zapisuje decyzje bramek w
+  `changes/CHG-n/decisions.md` bez ręcznego importu (`dbqm45/tf#491`, 24.38.0).
 - AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; DV2 część 2 (polityka bramek wg ryzyka, po danych);
   DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
   2026-12-06 (procedura, treść z zewnątrz jako dane w promptach, przypadek C2 z fałszywym źródłem-decyzją,
@@ -671,8 +674,9 @@ decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe pr
   czekają na API i tożsamość w suicie (`docs/todo.md`).
 - Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
 - Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
-- Przegląd luk integracji z pdi L1–L10 (`docs/todo.md:442`, pisane przy kontrakcie 0.10.0); spójność spec/plan/zadania
-  w mode-pdi; adaptery decyzji Teams/Confluence/Miro bez właściciela.
+- Przegląd luk integracji z pdi L1–L10 zrobiony 2026-12-07 (`dbqm45/tf#490`): zamknięte L1, L2, L4, L7, L9; L3 + L10
+  zrobione lokalnie (skrzynka wyżej, `#491`); L5, L6, L8 zostają przy R2–R6 ci_for_sdlc, S7 i S4.
+- Spójność spec/plan/zadania w mode-pdi; adaptery decyzji Teams/Confluence/Miro bez właściciela.
 - **[decyzja]** przepisanie historii (commit `40b0a3d` z `Co-authored-by`); ustawienia firmy z DI Suite.
 
 **DI Definition (ci_for_sdlc)**
