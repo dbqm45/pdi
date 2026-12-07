@@ -11,7 +11,9 @@
   `catalog show [--change CHG]` — katalog albo właściciele zmiany jako JSON;
 - `operating-model check` — sprawdza operating model (N1, `operating-model.yaml` w rejestrze albo
   `PDI_OPERATING_MODEL`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `operating-model show` — kto
-  decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON.
+  decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON;
+- `inbox [--since ZNACZNIK] [--change CHG …] [--limit N]` — skrzynka dla sesji lokalnej tf (L3 + L10): pozycje
+  czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`).
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, madr, operating_model, service_catalog
+from pdi import agents_pause, madr, operating_model, service_catalog, session_inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
 
@@ -48,8 +50,19 @@ def main(argv: list[str] | None = None) -> None:
     catalog.add_argument("--change", help="show: właściciele tej zmiany (CHG) zamiast całego katalogu")
     om = sub.add_parser("operating-model", help="kto decyduje przy typie decyzji (N1): check, show")
     om.add_argument("action", choices=["check", "show"])
+    box = sub.add_parser("inbox", help="co czeka na człowieka i co zamknięto decyzją od znacznika (JSON, dla tf)")
+    box.add_argument("--since", help="znacznik next z poprzedniego wywołania (RRRR-MM-DDTGG:MM:SSZ)")
+    box.add_argument("--change", action="append", default=[], help="tylko pozycje tej zmiany (można powtórzyć)")
+    box.add_argument("--limit", type=int, default=200)
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "inbox":
+        try:
+            answer = session_inbox.read(registry, args.since, changes=args.change, limit=args.limit)
+        except ValueError as e:
+            parser.exit(2, f"{e}\n")
+        print(json.dumps(answer, ensure_ascii=False))
+        return
     if args.command == "operating-model":
         _operating_model(parser, registry, args.action)
         return
