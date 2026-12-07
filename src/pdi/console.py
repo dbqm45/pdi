@@ -25,7 +25,9 @@ Bezpieczeństwo:
   adres powrotu logowania, `Origin`/`Referer` i nagłówek `Host` muszą być tym adresem, a ciasteczka mają `Secure`.
   Nasłuch poza 127.0.0.1 (`PDI_CONSOLE_LISTEN`, np. 0.0.0.0) tylko z publicznym adresem i logowaniem przez suitę:
   token w adresie zostaje wyłącznie lokalny. Sesje w pliku `PDI_CONSOLE_SESSIONS_FILE` (domyślnie
-  `<rejestr>/.console/sessions.json`), więc restart kontenera nie wylogowuje.
+  `<rejestr>/.console/sessions.json`), więc restart kontenera nie wylogowuje. Za proxy nie ma klonu produktu: pliki
+  zmiany i diff cięcia czyta z GitHuba (`pdi.change_files`, `PDI_DISPATCH_REPO` z `PDI_GITHUB_READ_TOKEN` albo
+  `PDI_GITHUB_TOKEN`), a `PDI_DISPATCH=local` i `PDI_DISPATCH_CHECKOUT` zatrzymują start.
 - Każde pole treści (tekst decyzji, pytania, logi, ścieżki, nazwy gałęzi) idzie przez `html.escape`; linie postępu
   wyświetlane w `<pre>` po escapie.
 - Pliki artefaktów: tylko biała lista nazw pod `docs/project/changes/<CHG>/`; bez symlinków; rozmiar ≤ 256 KiB;
@@ -64,6 +66,7 @@ from pdi import (
     agenda,
     agents_pause,
     autonomy,
+    change_files,
     consult,
     delays,
     di_quality,
@@ -270,6 +273,7 @@ class Deps:
         checkout: Path | None,
         git: Callable[[list[str], Path], tuple[int, str]] | None = None,
         inbox: Inbox | None = None,
+        files: change_files.ChangeFiles | None = None,
     ) -> None:
         self.registry = registry
         self.inbox = inbox or Inbox(registry)
@@ -283,6 +287,10 @@ class Deps:
         self.test_results = di_quality.ResultStore(registry)  # wyniki testów z DI Quality (kontrakt 0.28.0)
         self.checkout = checkout
         self.git = git or _git_run
+        # Pliki zmiany i diff: z klonu (lokalnie) albo z GitHuba (konsola jako usługa, DA4 krok 2); None — bez plików.
+        self.files = files
+        if files is None and checkout is not None:
+            self.files = change_files.LocalGit(checkout, lambda argv, cwd: self.git(argv, cwd))
 
     def trace(self, change: str) -> dict[str, Any]:
         """Graf śladu zmiany (bez `live`, żeby konsola nie biła do ShipScope)."""
@@ -677,7 +685,7 @@ def _pr_ready_html(item: dict[str, Any]) -> str:
 
 def _files_section(deps: Deps, change: str, token: str) -> str:
     """Artefakty zmiany z gita (gałąź fazy i commit), a nie z katalogu roboczego klonu — tylko te, które istnieją."""
-    found = _find_artifacts(deps, change) if deps.checkout is not None else {}
+    found = _find_artifacts(deps, change) if deps.files is not None else {}
     rows = []
     for name in ALLOWED_ARTIFACTS:
         if name not in found:
@@ -692,32 +700,19 @@ def _files_section(deps: Deps, change: str, token: str) -> str:
     return listing + f'<p><a href="{diff_link}">diff bieżącego cięcia</a></p>'
 
 
-PHASES_NEWEST_FIRST = ("delivery", "design", "architecture", "requirements", "intent")
-
-
-def _artifact_refs(change: str) -> list[str]:
-    """Gałęzie, na których szukamy artefaktów: najpierw najnowsza faza (lokalna, potem z origin), na końcu main."""
-    local = [f"pdi/{change}-{phase}" for phase in PHASES_NEWEST_FIRST]
-    remote = [f"origin/{ref}" for ref in local]
-    return [*local, *remote, "main", "origin/main"]
-
-
 def _find_artifacts(deps: Deps, change: str) -> dict[str, tuple[str, str, str]]:
-    """`{nazwa: (gałąź, tryb, sha blobu)}` z `git ls-tree` — pierwsza gałąź z listy, na której plik jest."""
-    if deps.checkout is None or not re.match(r"^CHG-[0-9]+$", change):
+    """`{nazwa: (gałąź, tryb, sha blobu)}` — pierwsza gałąź (od najnowszej fazy do main), na której plik jest."""
+    if deps.files is None or not re.match(r"^CHG-[0-9]+$", change):
         return {}
     found: dict[str, tuple[str, str, str]] = {}
     folder = f"docs/project/changes/{change}/"
-    for ref in _artifact_refs(change):
-        code, out = deps.git(["ls-tree", ref, folder], Path(deps.checkout))
-        if code != 0:
+    for ref in deps.files.refs(change):
+        entries = deps.files.list(ref, folder)
+        if entries is None:
             continue
-        for line in out.splitlines():
-            meta, _, path = line.partition("\t")
-            parts = meta.split()
-            name = path.rsplit("/", 1)[-1]
-            if len(parts) == 3 and name in ALLOWED_ARTIFACTS and name not in found:
-                found[name] = (ref, parts[0], parts[2])
+        for mode, sha, name in entries:
+            if name in ALLOWED_ARTIFACTS and name not in found:
+                found[name] = (ref, mode, sha)
         if len(found) == len(ALLOWED_ARTIFACTS):
             break
     return found
@@ -1753,7 +1748,7 @@ def _choice_html(deps: Deps, change: Any) -> str:
     """Ostrzeżenie, gdy „Choice” w `plan.md` zmiany wybiera opcję, którą odrzuciła decyzja zmiany w mocy (tf#493:
     dziennik w repo nie trzyma odrzuconych opcji, rejestr pdi tak). Bez klonu, planu, wiersza „Choice” albo konfliktu
     nic. Tylko informacja: bramka i decyzje bez zmian. Nazwy opcji i treść decyzji po escapie."""
-    if not change or deps.checkout is None:
+    if not change or deps.files is None:
         return ""
     try:
         text = _read_artifact(deps, str(change), "plan.md").decode("utf-8", "replace")
@@ -1917,7 +1912,7 @@ def _artifact_changed(deps: Deps, item: dict[str, Any]) -> str | None:
     jest ten sam albo nie da się tego sprawdzić (brak skrótu, klonu albo pliku). Końce linii jako LF, jak liczy tf."""
     expected = item.get("artifact_sha256")
     artifact = str(item.get("artifact") or "")
-    if not expected or not item.get("change") or deps.checkout is None:
+    if not expected or not item.get("change") or deps.files is None:
         return None
     name = artifact.rsplit("/", 1)[-1]
     try:
@@ -1934,7 +1929,8 @@ def _artifact_changed(deps: Deps, item: dict[str, Any]) -> str | None:
 
 
 def _read_artifact(deps: Deps, change: str, name: str) -> bytes:
-    """Treść artefaktu z gita (gałąź fazy zmiany), po białej liście; bez symlinków, binariów i za dużych plików."""
+    """Treść artefaktu z gałęzi fazy zmiany (klon albo GitHub), po białej liście; bez symlinków, binariów i za dużych
+    plików."""
     if name not in ALLOWED_ARTIFACTS:
         raise Refused(f"plik {name!r} spoza białej listy")
     if _SECRETISH.search(name):
@@ -1949,24 +1945,24 @@ def _read_artifact(deps: Deps, change: str, name: str) -> bytes:
         raise Refused("symlink odrzucony")
     if mode not in ("100644", "100755"):
         raise Refused("to nie jest zwykły plik")
-    if deps.checkout is None:  # pragma: no cover — _find_artifacts zwraca {} bez klonu
-        raise Refused("brak klonu produktu")
-    code, size = deps.git(["cat-file", "-s", blob], Path(deps.checkout))
-    if code != 0 or not size.strip().isdigit():
-        raise Refused("nie da się odczytać pliku z gita")
-    if int(size) > FILE_SIZE_LIMIT:
-        raise Refused(f"plik za duży: {size.strip()} > {FILE_SIZE_LIMIT}")
-    code, text = deps.git(["cat-file", "blob", blob], Path(deps.checkout))
-    if code != 0:
-        raise Refused("nie da się odczytać pliku z gita")
-    if "\x00" in text[:BINARY_PEEK]:
+    if deps.files is None:  # pragma: no cover — _find_artifacts zwraca {} bez źródła plików
+        raise Refused("brak dostępu do plików zmiany")
+    size = deps.files.size(blob)
+    if size is None:
+        raise Refused("nie da się odczytać pliku")
+    if size > FILE_SIZE_LIMIT:
+        raise Refused(f"plik za duży: {size} > {FILE_SIZE_LIMIT}")
+    data = deps.files.blob(blob)
+    if data is None:
+        raise Refused("nie da się odczytać pliku")
+    if len(data) > FILE_SIZE_LIMIT:
+        raise Refused(f"plik za duży: {len(data)} > {FILE_SIZE_LIMIT}")
+    if b"\x00" in data[:BINARY_PEEK]:
         raise Refused("plik wygląda na binarny")
-    return text.encode("utf-8")
+    return data
 
 
-def _diff_of_current_cut(
-    state: dict[str, Any], git: Callable[[list[str], Path], tuple[int, str]], checkout: Path
-) -> str:
+def _diff_of_current_cut(state: dict[str, Any], files: change_files.ChangeFiles) -> str:
     """`git diff base..head` bieżącego cięcia; bez cięcia — pusty tekst."""
     dispatch = state.get("dispatch") or {}
     cuts = dispatch.get("cuts") or []
@@ -1976,10 +1972,7 @@ def _diff_of_current_cut(
     branch = cuts[0].get("branch") if isinstance(cuts[0], dict) else None
     if not branch:
         return "(bieżące cięcie bez nazwy gałęzi)"
-    code, out = git(["diff", f"{ref}...{branch}"], checkout)
-    if code != 0:
-        return f"(git zwrócił kod {code})\n{out}"[:FILE_SIZE_LIMIT]
-    return out
+    return files.diff(str(ref), str(branch))[:FILE_SIZE_LIMIT]
 
 
 # --- SSE ---
@@ -2234,21 +2227,21 @@ def make_server(
                 )
             action = parts[3]
             if action == "file":
-                if deps.checkout is None:
-                    return self._html(404, "<h1>404</h1><p>brak klonu produktu</p>")
+                if deps.files is None:
+                    return self._html(404, "<h1>404</h1><p>brak dostępu do plików zmiany</p>")
                 try:
                     data = _read_artifact(deps, change, params.get("path", ""))
                 except Refused as e:
                     return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
                 return self._raw(200, data, "text/plain; charset=utf-8")
             if action == "diff":
-                if deps.checkout is None:
-                    return self._html(404, "<h1>404</h1><p>brak klonu produktu</p>")
+                if deps.files is None:
+                    return self._html(404, "<h1>404</h1><p>brak dostępu do plików zmiany</p>")
                 try:
                     state = deps.changes.get(change)
                 except LookupError:
                     state = {"change": change, "dispatch": {}}
-                diff = _diff_of_current_cut(state, deps.git, Path(deps.checkout))
+                diff = _diff_of_current_cut(state, deps.files)
                 return self._raw(200, diff.encode("utf-8")[:FILE_SIZE_LIMIT], "text/plain; charset=utf-8")
             return self._html(404, "<h1>404</h1>")
 
@@ -2884,7 +2877,17 @@ def main() -> None:
         raise SystemExit(str(e)) from e
     checkout_raw = os.environ.get("PDI_DISPATCH_CHECKOUT")
     checkout = Path(checkout_raw) if checkout_raw else None
-    deps = Deps(registry, checkout=checkout, inbox=inbox_from_env(registry))
+    if service.public_url and (os.environ.get("PDI_DISPATCH") == "local" or checkout is not None):
+        # Za proxy nie ma klonu produktu ani piaskownicy faz: fazy uruchamia workflow GitHuba, pliki są z GitHuba.
+        raise SystemExit(
+            "Konsola za proxy (PDI_CONSOLE_PUBLIC_URL) nie uruchamia faz lokalnie i nie czyta klonu: usuń "
+            "PDI_DISPATCH=local i PDI_DISPATCH_CHECKOUT; fazy i pliki zmiany idą przez PDI_DISPATCH_REPO."
+        )
+    try:
+        files = change_files.from_env(os.environ, checkout=checkout, git=_git_run)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    deps = Deps(registry, checkout=checkout, inbox=inbox_from_env(registry), files=files)
     sessions = os.environ.get("PDI_CONSOLE_SESSIONS_FILE") or ""
     store = Path(sessions) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
     suite = suite_login.SuiteLogin(suite_config, store=store) if suite_config is not None else None
