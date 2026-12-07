@@ -1,0 +1,139 @@
+"""API do odczytu pdi dla innych aplikacji suity (DA4 krok 3, docs/plan-da4-konsola-uslugi.md).
+
+tf (`inbox_sync.py`, kopia decyzji D8) i DI Definition czytały pdi poleceniem lokalnym (`pdi-records inbox`,
+`pdi-records changes`). Na serwerze nie ma do niego dostępu, więc te same odpowiedzi idą przez HTTP, w procesie
+zdalnego MCP (`pdi-mcp --http`, ten sam adres i ten sam token suity):
+
+- `GET /api/v1/inbox?since=&change=&limit=` — jak `pdi-records inbox` (`session_inbox.read`);
+- `GET /api/v1/decisions/changes?since=&project=&app=&scope=&limit=` — jak `pdi-records changes`
+  (`Registry.changes_since`);
+- `GET /api/v1/context?change=&path=&component=` — jak narzędzie MCP `change_context` (`context.reconstruct`).
+
+Tylko odczyt. Token: `Authorization: Bearer` od wystawcy suity, sprawdzony tak samo jak w MCP
+(`mcp_auth.SuiteTokenVerifier`); dostęp jak w MCP (`mcp_auth.caller`): członek organizacji z dowolną rolą w DI Decision
+(viewer, editor, admin), agent z właścicielem też. Bez tokenu albo ze złym — 401 z adresem metadanych zasobu; bez
+dostępu — 403 z powodem. Błędy po angielsku, jak w MCP; nigdy z treścią tokenu.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from typing import Any
+
+import anyio.to_thread
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from pdi import context, mcp_auth, session_inbox
+from pdi.changes import ChangeNotFound
+from pdi.registry import InvalidDecision, Registry
+
+PREFIX = "/api/v1"
+CHANGE = re.compile(r"^CHG-[0-9]{1,9}$")
+MAX_VALUE = 300
+MAX_REPEATED = 50
+MAX_LIMIT = 1000
+
+
+class BadRequest(ValueError):
+    pass
+
+
+def _one(request: Request, name: str) -> str | None:
+    values = request.query_params.getlist(name)
+    if len(values) > 1:
+        raise BadRequest(f"{name}: give it once")
+    if not values or values[0] == "":
+        return None
+    if len(values[0]) > MAX_VALUE:
+        raise BadRequest(f"{name}: too long")
+    return values[0]
+
+
+def _many(request: Request, name: str) -> list[str]:
+    values = [v for v in request.query_params.getlist(name) if v]
+    if len(values) > MAX_REPEATED or any(len(v) > MAX_VALUE for v in values):
+        raise BadRequest(f"{name}: at most {MAX_REPEATED} values of at most {MAX_VALUE} characters")
+    return values
+
+
+def _limit(request: Request) -> int:
+    raw = _one(request, "limit")
+    if raw is None:
+        return 200
+    if not raw.isdigit() or not 1 <= int(raw) <= MAX_LIMIT:
+        raise BadRequest(f"limit: a number from 1 to {MAX_LIMIT}")
+    return int(raw)
+
+
+def routes(
+    config: mcp_auth.McpAuthConfig,
+    verifier: mcp_auth.SuiteTokenVerifier,
+    registry: Callable[[], Registry] = Registry.from_env,
+) -> list[Route]:
+    """Trasy API do dołączenia do aplikacji HTTP zdalnego MCP."""
+    metadata = f"{config.resource_url.rsplit('/mcp', 1)[0]}/.well-known/oauth-protected-resource/mcp"
+
+    def _unauthorized(reason: str) -> JSONResponse:
+        return JSONResponse(
+            {"error": reason},
+            status_code=401,
+            headers={"www-authenticate": f'Bearer error="invalid_token", resource_metadata="{metadata}"'},
+        )
+
+    async def _caller(request: Request) -> mcp_auth.Caller | JSONResponse:
+        header = request.headers.get("authorization") or ""
+        scheme, _, token = header.partition(" ")
+        if scheme.lower() != "bearer" or not token.strip():
+            return _unauthorized("Send a suite access token: Authorization: Bearer <token>.")
+        checked = await anyio.to_thread.run_sync(verifier.check, token.strip())
+        if checked is None or checked.claims is None:
+            return _unauthorized("The suite access token is not valid for DI Decision.")
+        who = mcp_auth.caller(checked.claims, config)
+        if who.access is None:
+            return JSONResponse({"error": who.reason}, status_code=403)
+        return who
+
+    def _endpoint(answer: Callable[[Request, Registry], Any]) -> Callable[[Request], Any]:
+        async def handle(request: Request) -> JSONResponse:
+            who = await _caller(request)
+            if isinstance(who, JSONResponse):
+                return who
+            try:
+                body = await anyio.to_thread.run_sync(lambda: answer(request, registry()))
+            except (BadRequest, ValueError, InvalidDecision) as e:
+                return JSONResponse({"error": str(e)[:300]}, status_code=400)
+            except ChangeNotFound as e:
+                return JSONResponse({"error": str(e)[:300]}, status_code=404)
+            return JSONResponse(body, headers={"cache-control": "no-store"})
+
+        return handle
+
+    def inbox(request: Request, reg: Registry) -> Any:
+        changes = _many(request, "change")
+        if any(not CHANGE.match(c) for c in changes):
+            raise BadRequest("change: CHG-n")
+        return session_inbox.read(reg, _one(request, "since"), changes=changes, limit=_limit(request))
+
+    def decision_changes(request: Request, reg: Registry) -> Any:
+        return reg.changes_since(
+            _one(request, "since"),
+            project=_one(request, "project"),
+            app=_one(request, "app"),
+            scope=_one(request, "scope"),
+            limit=_limit(request),
+        )
+
+    def change_context(request: Request, reg: Registry) -> Any:
+        change = _one(request, "change")
+        if change is not None and not CHANGE.match(change):
+            raise BadRequest("change: CHG-n")
+        return context.reconstruct(reg, change, paths=_many(request, "path"), components=_many(request, "component"))
+
+    return [
+        Route(f"{PREFIX}/inbox", _endpoint(inbox), methods=["GET"]),
+        Route(f"{PREFIX}/decisions/changes", _endpoint(decision_changes), methods=["GET"]),
+        Route(f"{PREFIX}/context", _endpoint(change_context), methods=["GET"]),
+    ]
