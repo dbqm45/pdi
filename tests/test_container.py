@@ -34,12 +34,13 @@ def test_ct02_image_runs_unprivileged_with_git_for_the_registry() -> None:
     assert re.search(r"^USER pdi$", DOCKERFILE, re.M)
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
     assert re.search(r'^CMD \["pdi-receiver"\]$', DOCKERFILE, re.M)
-    assert {"pdi-receiver", "pdi-mcp"} <= set(scripts)
+    assert {"pdi-receiver", "pdi-mcp", "pdi-console"} <= set(scripts)
 
 
-def test_ct03_compose_runs_receiver_and_mcp_on_one_registry_volume() -> None:
+def test_ct03_compose_runs_receiver_mcp_and_console_on_one_registry_volume() -> None:
     assert 'command: ["pdi-mcp", "--http"]' in service("mcp")
-    for name in ("receiver", "mcp"):
+    assert 'command: ["pdi-console"]' in service("console")
+    for name in ("receiver", "mcp", "console"):
         assert "registry:/data/registry" in service(name), name
         assert "PDI_REGISTRY_PATH: /data/registry" in service(name), name
         assert re.search(r'"127\.0\.0\.1:\$\{PDI_[A-Z_]+:-\d+\}:\d+"', service(name)), f"{name}: port tylko na maszynie"
@@ -47,6 +48,10 @@ def test_ct03_compose_runs_receiver_and_mcp_on_one_registry_volume() -> None:
     assert "PDI_MCP_LISTEN: 0.0.0.0" in service("mcp")
     assert "PDI_RECEIVER_HOST: 0.0.0.0" in service("receiver")
     assert re.search(r"^PDI_MCP_PUBLIC_URL=$", EXAMPLE, re.M)
+    # Konsola: 0.0.0.0 tylko z publicznym adresem i logowaniem przez suitę (console.service_config, DA4 krok 1).
+    assert "PDI_CONSOLE_LISTEN: 0.0.0.0" in service("console")
+    assert re.search(r"^PDI_CONSOLE_PUBLIC_URL=$", EXAMPLE, re.M)
+    assert re.search(r"^PDI_SUITE_CLIENT_SECRET=$", EXAMPLE, re.M)
 
 
 def test_ct04_secrets_stay_out_of_git_and_the_build_context() -> None:

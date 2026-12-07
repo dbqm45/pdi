@@ -605,8 +605,14 @@ docker compose up -d --build
   wymaga tego zakresu; bez niego dostaje 403 `insufficient_scope`.
 - **Rejestr:** wolumin; z katalogiem `.git` każdy zapis jest commitem (obraz ma `git`), bez niego zwykłe pliki.
   Kopię zapasową woluminu robi host.
-- **Czego nie ma w kontenerze:** konsoli (zostaje lokalna, jedna osoba, `127.0.0.1`, do usługi pdi, DA4) i lokalnego
-  uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera); fazy idą przez GitHub Actions (`PDI_DISPATCH_REPO`).
+- **Konsola za proxy (DA4 krok 1, [plan](docs/plan-da4-konsola-uslugi.md)):** usługa `console` (`pdi-console`).
+  `PDI_CONSOLE_PUBLIC_URL` (np. `https://decide.example.com`) to adres powrotu logowania; `Host`, `Origin` i
+  `Referer` muszą być tym adresem (inny `Host` → 421), a ciasteczka mają `Secure`. Wymaga logowania przez suitę
+  (`PDI_SUITE_ISSUER`, `PDI_SUITE_CLIENT_SECRET`, `PDI_SUITE_ORGANIZATION`); token w adresie działa tylko lokalnie.
+  `PDI_CONSOLE_LISTEN` (w compose `0.0.0.0`) tylko z publicznym adresem. Sesje w `PDI_CONSOLE_SESSIONS_FILE`
+  (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty identyfikatorów), więc restart nie wylogowuje.
+- **Czego nie ma w kontenerze:** lokalnego uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera) ani plików
+  zmiany z lokalnego klonu (krok 2 planu DA4); fazy idą przez GitHub Actions (`PDI_DISPATCH_REPO`).
 - `tests/test_container.py` pilnuje obrazu i compose; CI buduje obraz. Każdy commit na `main` po zielonych testach
   publikuje go (po smoke teście odbiornika i metadanych MCP) jako `ghcr.io/dbqm45/pdi:latest` i `:sha-<commit>`;
   tagu wersji brak, bo pdi nie ma jeszcze workflow wydań.

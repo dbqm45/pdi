@@ -1,11 +1,12 @@
-# DI Decision (pdi) na jednej maszynie: odbiornik zdarzeń i zdalny serwer MCP z jednego obrazu (Dockerfile), rejestr
-# decyzji na wspólnym woluminie. Przed nimi proxy TLS (Caddy suity albo inne): odbiornik pod jednym adresem https,
-# MCP pod drugim (PDI_MCP_PUBLIC_URL). Porty tylko na 127.0.0.1 maszyny.
+# DI Decision (pdi) na jednej maszynie: odbiornik zdarzeń, zdalny serwer MCP i konsola z jednego obrazu (Dockerfile),
+# rejestr decyzji na wspólnym woluminie. Przed nimi proxy TLS (Caddy suity albo inne): odbiornik pod jednym adresem
+# https, MCP pod drugim (PDI_MCP_PUBLIC_URL), konsola pod trzecim (PDI_CONSOLE_PUBLIC_URL, tylko z logowaniem przez
+# suitę). Porty tylko na 127.0.0.1 maszyny.
 #
 #   cp deploy/compose.env.example .env      # uzupełnij; nigdy do repozytorium
 #   docker compose up -d --build
 #
-# Konsola zostaje lokalna (jedna osoba, 127.0.0.1) do usługi pdi (DA4). README.md, „Kontener”.
+# Konsola jako usługa: DA4 krok 1 (docs/plan-da4-konsola-uslugi.md). README.md, „Kontener”.
 services:
   receiver:
     build: .
@@ -34,6 +35,22 @@ services:
       - registry:/data/registry
     ports:
       - "127.0.0.1:${PDI_MCP_PORT_HOST:-8790}:8790"
+    depends_on:
+      - receiver
+
+  console:
+    image: pdi:${PDI_IMAGE_TAG:-local}
+    restart: unless-stopped
+    env_file: .env
+    command: ["pdi-console"]
+    environment:
+      PDI_REGISTRY_PATH: /data/registry
+      PDI_CONSOLE_LISTEN: 0.0.0.0
+      PDI_CONSOLE_PORT: "8788"
+    volumes:
+      - registry:/data/registry
+    ports:
+      - "127.0.0.1:${PDI_CONSOLE_PORT_HOST:-8788}:8788"
     depends_on:
       - receiver
 

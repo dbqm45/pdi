@@ -19,7 +19,13 @@ Bezpieczeństwo:
   otwiera. POST wymaga sesji z rolą `editor`/`admin` (DI Decision) i nagłówka Origin albo Referer z tej konsoli;
   `decided_by` = nazwa osoby z tokenu. `/logout` kończy sesję.
 - CSP bez `script-src 'unsafe-inline'`; jedyny JS to statyczny plik z nonce.
-- POST tylko `application/x-www-form-urlencoded`; `Origin` i `Referer` ograniczone do `http://127.0.0.1:<port>`.
+- POST tylko `application/x-www-form-urlencoded`; `Origin` i `Referer` ograniczone do adresu konsoli
+  (`http://127.0.0.1:<port>`).
+- Konsola jako usługa (DA4, docs/plan-da4-konsola-uslugi.md): z `PDI_CONSOLE_PUBLIC_URL` (sam adres https za proxy)
+  adres powrotu logowania, `Origin`/`Referer` i nagłówek `Host` muszą być tym adresem, a ciasteczka mają `Secure`.
+  Nasłuch poza 127.0.0.1 (`PDI_CONSOLE_LISTEN`, np. 0.0.0.0) tylko z publicznym adresem i logowaniem przez suitę:
+  token w adresie zostaje wyłącznie lokalny. Sesje w pliku `PDI_CONSOLE_SESSIONS_FILE` (domyślnie
+  `<rejestr>/.console/sessions.json`), więc restart kontenera nie wylogowuje.
 - Każde pole treści (tekst decyzji, pytania, logi, ścieżki, nazwy gałęzi) idzie przez `html.escape`; linie postępu
   wyświetlane w `<pre>` po escapie.
 - Pliki artefaktów: tylko biała lista nazw pod `docs/project/changes/<CHG>/`; bez symlinków; rozmiar ≤ 256 KiB;
@@ -44,6 +50,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -84,6 +91,43 @@ from pdi.waiting import ChannelsConfig
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
+SESSIONS_FILE = Path(".console") / "sessions.json"
+
+
+@dataclass(frozen=True)
+class ServiceConfig:
+    """Gdzie konsola słucha i pod jakim adresem widzi ją przeglądarka (None — lokalnie, `http://<listen>:<port>`)."""
+
+    listen: str = DEFAULT_HOST
+    port: int = DEFAULT_PORT
+    public_url: str | None = None
+
+
+def service_config(env: Mapping[str, str], *, suite: bool) -> ServiceConfig:
+    """`PDI_CONSOLE_LISTEN`, `PDI_CONSOLE_PORT` i `PDI_CONSOLE_PUBLIC_URL`; ValueError dla ustawień, które
+    wystawiłyby konsolę bez logowania albo pod niesprawdzonym adresem.
+
+    Publiczny adres to sam adres https (bez ścieżki, zapytania i danych logowania) i wymaga logowania przez suitę;
+    nasłuch poza 127.0.0.1 wymaga publicznego adresu. Bez obu — konsola lokalna jak dotąd."""
+    listen = (env.get("PDI_CONSOLE_LISTEN") or "").strip() or DEFAULT_HOST
+    port = int((env.get("PDI_CONSOLE_PORT") or "").strip() or DEFAULT_PORT)
+    public = (env.get("PDI_CONSOLE_PUBLIC_URL") or "").strip()
+    if not public:
+        if listen != DEFAULT_HOST:
+            raise ValueError("Nasłuch poza 127.0.0.1 (PDI_CONSOLE_LISTEN) wymaga PDI_CONSOLE_PUBLIC_URL: adresu https.")
+        return ServiceConfig(listen=listen, port=port)
+    site = urlsplit(public)
+    if site.scheme != "https":
+        raise ValueError("PDI_CONSOLE_PUBLIC_URL musi być https.")
+    if not site.hostname or site.username or site.password or site.path not in ("", "/") or site.query or site.fragment:
+        raise ValueError("PDI_CONSOLE_PUBLIC_URL to sam adres https bez ścieżki, np. https://decide.example.com.")
+    if not suite:
+        raise ValueError(
+            "PDI_CONSOLE_PUBLIC_URL wymaga logowania przez suitę (PDI_SUITE_*): token w adresie jest tylko lokalny."
+        )
+    return ServiceConfig(listen=listen, port=port, public_url=f"https://{site.netloc}")
+
+
 MAX_BODY = 128 * 1024
 POLL_SECONDS = 0.5
 FILE_SIZE_LIMIT = 256 * 1024
@@ -1965,15 +2009,23 @@ def make_server(
     port: int = DEFAULT_PORT,
     clock: Callable[[], datetime] = _utc_now,
     suite: suite_login.SuiteLogin | None = None,
+    public_url: str | None = None,
 ) -> ThreadedHTTPServer:
     """Serwer HTTP konsoli; `port=0` wybiera wolny port (do testów).
 
     Z `suite` (logowanie przez tożsamość suity, docs/plan-konsola-tozsamosc.md) strony wymagają sesji z logowania,
     a `token` w adresie niczego nie otwiera; decyzja zapisuje osobę z sesji w `decided_by`, a decydować może tylko
-    rola `editor` albo `admin` klienta `di-decision`."""
+    rola `editor` albo `admin` klienta `di-decision`.
+
+    Z `public_url` (konsola jako usługa, tylko z `suite`) adres powrotu, `Origin`/`Referer` i `Host` są tym adresem,
+    a ciasteczka mają `Secure`."""
     nonce = secrets.token_urlsafe(16)
+    if public_url is not None and suite is None:
+        raise ValueError("publiczny adres konsoli tylko z logowaniem przez suitę")
     if suite is not None:
         token = SUITE_LINK_TOKEN
+    cookie_attrs = "HttpOnly; SameSite=Lax" + ("; Secure" if public_url else "")
+    public_host = urlsplit(public_url).netloc if public_url else None
 
     def _csp() -> str:
         return (
@@ -1998,8 +2050,23 @@ def make_server(
             morsel = jar.get(name)
             return morsel.value if morsel is not None else ""
 
+        def _site(self) -> str:
+            """Adres konsoli widziany przez przeglądarkę: publiczny albo lokalny `http://<host>:<port>`."""
+            return public_url or f"http://{host}:{cast(ThreadedHTTPServer, self.server).server_port}"
+
         def _redirect_uri(self) -> str:
-            return f"http://{host}:{cast(ThreadedHTTPServer, self.server).server_port}/callback"
+            return f"{self._site()}/callback"
+
+        def _same_site(self, value: str) -> bool:
+            site = self._site()
+            return value == site or value.startswith(f"{site}/")
+
+        def _host_refused(self) -> bool:
+            """Za proxy żądanie musi nieść publiczny `Host` (inaczej np. DNS rebinding); odpowiada 421."""
+            if public_host is None or (self.headers.get("host") or "").lower() == public_host.lower():
+                return False
+            self._html(421, "<h1>421</h1><p>Nieznany adres konsoli.</p>")
+            return True
 
         def _decider(self) -> str:
             if self.session is not None:
@@ -2030,11 +2097,11 @@ def make_server(
                     self._html(502, "<h1>502</h1><p>Usługa tożsamości suity nie odpowiada. Spróbuj za chwilę.</p>")
                     return True
                 ttl = suite_login.LOGIN_TTL_SECONDS
-                cookie = f"{LOGIN_COOKIE}={state}; Path=/callback; Max-Age={ttl}; HttpOnly; SameSite=Lax"
+                cookie = f"{LOGIN_COOKIE}={state}; Path=/callback; Max-Age={ttl}; {cookie_attrs}"
                 self._redirect(location, [cookie])
                 return True
             if path == "/callback":
-                clear = f"{LOGIN_COOKIE}=; Path=/callback; Max-Age=0; HttpOnly; SameSite=Lax"
+                clear = f"{LOGIN_COOKIE}=; Path=/callback; Max-Age=0; {cookie_attrs}"
                 try:
                     session_id, signed_in = suite.complete(
                         self._redirect_uri(), code=params.get("code", ""), state=params.get("state", ""),
@@ -2065,7 +2132,7 @@ def make_server(
                     admin=signed_in.admin,
                 )
                 ttl = suite_login.SESSION_TTL_SECONDS
-                session = f"{SESSION_COOKIE}={session_id}; Path=/; Max-Age={ttl}; HttpOnly; SameSite=Lax"
+                session = f"{SESSION_COOKIE}={session_id}; Path=/; Max-Age={ttl}; {cookie_attrs}"
                 self._redirect("/", [clear, session])
                 return True
             self.session = suite.session(self._cookie(SESSION_COOKIE))
@@ -2075,6 +2142,8 @@ def make_server(
             return False
 
         def do_GET(self) -> None:  # noqa: N802
+            if self._host_refused():
+                return None
             url = urlsplit(self.path)
             params = {k: v[-1] for k, v in parse_qs(url.query).items() if v}
             given = params.get("t", "")
@@ -2235,6 +2304,8 @@ def make_server(
                         time.sleep(POLL_SECONDS)
 
         def do_POST(self) -> None:  # noqa: N802
+            if self._host_refused():
+                return None
             url = urlsplit(self.path)
             # /inbox/<ID>/decide albo /problems/<PRB>/triage
             match = re.match(r"^/inbox/([A-Za-z0-9._-]{1,128})/decide$", url.path)
@@ -2275,9 +2346,9 @@ def make_server(
                 return self._html(404, "<h1>404</h1>")
             origin = self.headers.get("origin") or ""
             referer = self.headers.get("referer") or ""
-            if origin and not origin.startswith(f"http://{host}:"):
+            if origin and not self._same_site(origin):
                 return self._html(403, "<h1>403</h1><p>origin</p>")
-            if referer and not referer.startswith(f"http://{host}:"):
+            if referer and not self._same_site(referer):
                 return self._html(403, "<h1>403</h1><p>referer</p>")
             if suite is not None:
                 # Sesja jedzie w ciasteczku, więc zmiana musi przyjść z tej strony: Origin albo Referer jest wymagany.
@@ -2286,7 +2357,7 @@ def make_server(
                 self.session = suite.session(self._cookie(SESSION_COOKIE))
                 if logout:
                     suite.end(self._cookie(SESSION_COOKIE))
-                    return self._redirect("/login", [f"{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"])
+                    return self._redirect("/login", [f"{SESSION_COOKIE}=; Path=/; Max-Age=0; {cookie_attrs}"])
                 if self.session is None:
                     return self._redirect("/login")
                 # Odpowiedzieć może każdy zapytany, także z rolą viewer; resztę zmian robi editor albo admin.
@@ -2803,7 +2874,10 @@ def main() -> None:
     token = os.environ.get("PDI_CONSOLE_TOKEN") or ""
     if not token and suite_config is None:
         raise SystemExit("Brak PDI_CONSOLE_TOKEN — token sesji konsoli (albo PDI_SUITE_* — logowanie przez suitę).")
-    port = int(os.environ.get("PDI_CONSOLE_PORT", str(DEFAULT_PORT)))
+    try:
+        service = service_config(os.environ, suite=suite_config is not None)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
     try:
         registry = Registry(Path(registry_path))
     except (OSError, ValueError) as e:
@@ -2811,9 +2885,15 @@ def main() -> None:
     checkout_raw = os.environ.get("PDI_DISPATCH_CHECKOUT")
     checkout = Path(checkout_raw) if checkout_raw else None
     deps = Deps(registry, checkout=checkout, inbox=inbox_from_env(registry))
-    suite = suite_login.SuiteLogin(suite_config) if suite_config is not None else None
-    server = make_server(deps, token=token or secrets.token_urlsafe(32), port=port, suite=suite)
-    sys.stderr.write(f"pdi-console: nasłuchuje na http://{DEFAULT_HOST}:{port}/\n")
+    sessions = os.environ.get("PDI_CONSOLE_SESSIONS_FILE") or ""
+    store = Path(sessions) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
+    suite = suite_login.SuiteLogin(suite_config, store=store) if suite_config is not None else None
+    server = make_server(
+        deps, token=token or secrets.token_urlsafe(32), host=service.listen, port=service.port, suite=suite,
+        public_url=service.public_url,
+    )  # fmt: skip
+    where = service.public_url or f"http://{service.listen}:{service.port}"
+    sys.stderr.write(f"pdi-console: nasłuchuje na {service.listen}:{service.port}, adres {where}/\n")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

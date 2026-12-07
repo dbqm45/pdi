@@ -19,5 +19,5 @@ RUN uv sync --locked --no-dev
 RUN useradd --system --uid 10001 --home-dir /data pdi && mkdir -p /data/registry && chown -R pdi /data
 USER pdi
 ENV PDI_REGISTRY_PATH=/data/registry PDI_RECEIVER_HOST=0.0.0.0 PDI_RECEIVER_PORT=8787
-EXPOSE 8787 8790
+EXPOSE 8787 8788 8790
 CMD ["pdi-receiver"]
