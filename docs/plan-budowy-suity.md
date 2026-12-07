@@ -679,7 +679,13 @@ nie pokazuje rozbieżności.
 - Przegląd luk integracji z pdi L1–L10 zrobiony 2026-12-07 (`dbqm45/tf#490`): zamknięte L1, L2, L4, L7, L9; L3 + L10
   zrobione lokalnie (skrzynka wyżej, `#491`); L5, L6, L8 zostają przy R5–R6 ci_for_sdlc (R2–R4 zrobione
   2026-12-07), S7 i S4.
-- Spójność spec/plan/zadania w mode-pdi; adaptery decyzji Teams/Confluence/Miro bez właściciela.
+- Spójność spec/plan/zadania w mode-pdi zrobiona 2026-12-07 (`dbqm45/tf#493`, 24.40.0; `suite.yaml`:
+  `dbqm45/di-contract#73`): sekcja `## Decisions` w `plan.md` (decyzja → cięcia → wymaganie → jak albo „n/a — powód”),
+  pola `reversibility`, `verify` i `supersedes` we wpisach `decisions.md`, wysyłane do pdi jako `reversibility`,
+  `confirmation` i `supersedes`; `decision_record.py check` na razie ostrzega o braku śladu, śladzie bez treści i
+  cytowaniu zastąpionej decyzji, a decyzja `broad`/`one_way` bez `verify` jest błędem. Zostaje: zamiana ostrzeżeń w
+  błędy, gdy projekty uzupełnią sekcję; „Choice” wskazujący odrzuconą opcję może sprawdzić tylko pdi (dziennik w repo
+  nie trzyma odrzuconych opcji). Adaptery decyzji Teams/Confluence/Miro bez właściciela.
 - **[decyzja]** przepisanie historii (commit `40b0a3d` z `Co-authored-by`); ustawienia firmy z DI Suite.
 
 **DI Definition (ci_for_sdlc)**
@@ -715,7 +721,10 @@ nie pokazuje rozbieżności.
 - Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
 - `JIRA_WEBHOOK_REQUIRE_EXP=1` na produkcji po kilku tygodniach bez tokenu bez `exp`.
 - Rola tylko do odczytu dla osób z suity (dziś `viewer` → member) **[decyzja]**; reguła ochrony `main`
-  (wymaga planu GitHub albo publicznego repo) **[serwer]**; test układu w przeglądarce w CI; tryb jasny (36/91 kolorów).
+  (wymaga planu GitHub albo publicznego repo) **[serwer]**. Test układu w przeglądarce w CI zrobiony 2026-12-07
+  (`dbqm45/evdt-service-shipscope#155`: Chromium sprawdza wyrównanie macierzy, wspólne przewijanie flag i karty bez
+  poziomego paska). Trybu jasnego nie robimy osobno: ShipScope i pozostałe aplikacje przejdą na wspólny wygląd
+  DI Suite.
 
 **DI Release Control (evdt-shipscope-flags)**
 - Hosting — rozwiązany przez di-deploy po wyborze dostawcy; pierwszy konsument i walidacja FR-012 w usługach
