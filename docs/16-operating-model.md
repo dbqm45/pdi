@@ -195,7 +195,7 @@ Typy decyzji są te same co w decyzji: `gate.b1`…`gate.b5`, `gate.design_revie
 `flag.stage_advance`, `triage`, `outcome.assessment`, `autonomy.level_change` i inne z kontraktu. Osobę wskazuje
 `id` (`sub` z DI Identity), bo po nim konsola rozpoznaje, kto klika. Sprawdzenie pliku:
 `pdi-records operating-model check`; zestawienie z nieobecnościami: `pdi-records operating-model show`; w konsoli
-strona **Operating model** (tylko odczyt pliku, zapis nieobecności).
+strona **Operating model** (zestawienie, edycja przez admina, nieobecności).
 
 **Kto może zdecydować o pozycji skrzynki**, gdy plik jest (decyzja zapisuje to w `authority`, kontrakt 0.34.0):
 
@@ -227,9 +227,21 @@ kontrakt 0.19.0) ma pierwszeństwo jak dotąd.
 czasie nieobecności decydenta i od terminu; przy sprawie eskalowanej — adresata eskalacji. Bez pliku albo przy złym
 pliku DI Channels wysyła jak dotąd stałemu zatwierdzającemu (`DI_CHANNELS_APPROVER`).
 
-**Gdzie się to ustawia.** Dziś plik w rejestrze (zmienia go właściciel organizacji) i strona w konsoli pdi tylko do
-odczytu. Edycja w interfejsie to etap AC3 Admin Console (plan budowy suity §2b): konsola zmienia ustawienie przez API
-DI Decision, bez własnej kopii.
+**Gdzie się to ustawia.** Admin DI Decision zmienia model na stronie **Operating model** w konsoli pdi (od
+2026-12-07, tylko w trybie logowania przez suitę, bo autor zmiany pochodzi z sesji): regułę domyślną i regułę
+każdego typu (puste pole = jak domyślnie, „none” = typ bez zastępcy), usuwa regułę typu. Osoby wybiera spośród
+decydujących, którzy logowali się do konsoli, i już wpisanych w model. Zapis:
+
+- sprawdza nowy model tak jak `pdi-records operating-model check`; zły nie trafia do pliku;
+- odmawia (409), gdy plik zmienił się od otwarcia strony (porównanie `updated_at`), i nadaje nowe `updated_at`;
+- dopisuje do `operating-model-history.jsonl` w rejestrze: kto, kiedy, co, cały plik przed i po; strona pokazuje
+  ostatnie 20 zmian;
+- zapisuje YAML bez komentarzy (ręczne komentarze znikają przy pierwszej zmianie z konsoli; tekst sprzed niej
+  zostaje w historii).
+
+Zły plik i plik spod `PDI_OPERATING_MODEL` (zarządzany gdzie indziej) konsola tylko pokazuje; poprawia się je
+ręcznie. Edycja w Admin Console suity to etap AC3 (plan budowy suity §2b): Admin Console zmieni ustawienie przez
+API DI Decision, bez własnej kopii, gdy pdi będzie działać jako usługa.
 
 ## 13. Poziomy L0–L5 a poziomy autonomii (AN7)
 

@@ -654,9 +654,9 @@ decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe pr
   powyżej 20%; konsola nie ma strony statystyk). N1 zrobione 2026-12-07 (`#266`, OM3): `operating-model.yaml` w
   rejestrze (albo `PDI_OPERATING_MODEL`), `pdi-records operating-model check|show`, decydent i zastępca per typ
   decyzji, nieobecności zapisywane w konsoli (strona „Operating model”), właściciel usługi z katalogu `inform` albo
-  `may` (rozstrzyga pytanie z AN4), `authority` w zapisanej decyzji. Zostaje edycja modelu w konsoli (dziś tylko
-  podgląd i nieobecności; plik edytuje się ręcznie) i edycja w Admin Console (AC3, po konsoli jako usłudze)
-  **[decyzja]**; godziny ciszy zostają w DI Channels (AC4); dzienny skrót idzie dalej do jednego zatwierdzającego.
+  `may` (rozstrzyga pytanie z AN4), `authority` w zapisanej decyzji. Edycja modelu w konsoli przez admina
+  zrobiona 2026-12-07 (reguła domyślna i reguły typów, historia zmian); zostaje edycja w Admin Console (AC3, po
+  konsoli jako usłudze); godziny ciszy zostają w DI Channels (AC4); dzienny skrót idzie dalej do jednego zatwierdzającego.
 - Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
   dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
   (`#255`) z DI Channels, MCP zapisuje problem z rozmowy ze sprawdzonymi cytatami (`#253`).

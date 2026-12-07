@@ -80,8 +80,9 @@ z `PDI_OPERATING_MODEL`) mówi, kto decyduje przy każdym typie decyzji (`gate.b
 kto go zastępuje, jaki termin ma typ i czy właściciel usługi z katalogu może zatwierdzać (`service_owner: may`).
 Z plikiem decyduje tylko decydent typu, zastępca (w czasie zapisanej nieobecności decydenta i od terminu; przy typie
 chronionym tylko z `deputy_protected`), adresat eskalacji albo właściciel usługi przy `may` (nigdy przy typie
-chronionym); inni dostają odmowę z informacją, kto decyduje, a decyzja zapisuje `authority`. Nieobecność zapisuje się
-w konsoli (strona Operating model, `absences.json`). „Decydujesz” niesie adresatów (`to`) do DI Channels.
+chronionym); inni dostają odmowę z informacją, kto decyduje, a decyzja zapisuje `authority`. Admin zmienia model w konsoli
+(strona Operating model, tylko w trybie suity; historia zmian w `operating-model-history.jsonl`), tam też zapisuje się
+nieobecności (`absences.json`). „Decydujesz” niesie adresatów (`to`) do DI Channels.
 `pdi-records operating-model check|show`. Bez pliku pdi działa jak dotąd. Szczegóły:
 [`docs/16-operating-model.md`](docs/16-operating-model.md) §12.
 
