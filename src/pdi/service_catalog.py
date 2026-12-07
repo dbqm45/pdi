@@ -6,7 +6,8 @@ usługa → właściciel i zastępca → zależności → repozytoria, w kształ
 `catalog_reference_problems` w `tools/check_contract.py` di-contract): nazwy unikalne, zależność tylko do usługi
 z katalogu i nigdy do siebie.
 
-Właściciel jest informacją przy bramce, nie uprawnieniem: zatwierdza dalej ten, kto dziś (N1 to osobny krok).
+Właściciel jest informacją przy bramce, nie uprawnieniem; zatwierdzać może tylko tam, gdzie operating model daje typowi
+`service_owner: may` (N1, `pdi.operating_model`).
 pdi zna repozytoria zmiany tylko z przebiegów tf (`run.started` niesie `change` i `repo`), więc usługi zmiany to
 usługi z tymi repozytoriami; `path` usługi nie zawęża wyniku, bo pdi nie zna zmienionych plików — przy kilku
 usługach w jednym repozytorium pokazuje wszystkie.
@@ -27,7 +28,7 @@ from pdi.runs import RunStore
 
 CATALOG_FILE = "service-catalog.yaml"
 ENV_PATH = "PDI_SERVICE_CATALOG"
-NOTE = "Właściciel z katalogu usług (AN4) — informacja, nie uprawnienie; zatwierdza ten sam zatwierdzający co dotąd."
+NOTE = "Właściciel z katalogu usług (AN4) — informacja, nie uprawnienie, chyba że operating model daje `may` (N1)."
 
 Catalog: TypeAlias = dict[str, Any]
 

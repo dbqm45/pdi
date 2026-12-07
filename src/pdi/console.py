@@ -44,7 +44,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -63,6 +63,7 @@ from pdi import (
     dispatch_local,
     drafts,
     escalate,
+    operating_model,
     pr_state,
     process,
     service_catalog,
@@ -295,6 +296,7 @@ def _nav(token: str) -> str:
         ("inbox", "Skrzynka"),
         ("decisions", "Decyzje"),
         ("autonomy", "Autonomia"),
+        ("operating-model", "Operating model"),
         ("flow", "Przepływ"),
         ("drafts", "Drafts"),
     )
@@ -816,6 +818,20 @@ def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     return verdict + f"<ul>{rows}</ul>" + effects_html
 
 
+def _decides_here_html(deps: Deps, item: dict[str, Any]) -> str:
+    """Kto decyduje o pozycji według operating modelu (N1); pusto bez pliku."""
+    try:
+        model = operating_model.load(deps.registry)
+    except operating_model.InvalidModel:
+        return "<p class='warn'><small>The operating model file is invalid: nobody decides until fixed.</small></p>"
+    if model is None:
+        return ""
+    rule = operating_model.rule_for(model, item)
+    absences = operating_model.Absences(deps.registry.root, now=deps.registry.now)
+    text = operating_model.refusal(rule, item, absences, deps.registry.now())
+    return f"<p><small>{_escape(text)}</small></p>"
+
+
 def _escalate_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     """„Escalate” (DI Team T7, OM2) na karcie: stan eskalacji, formularz przekazania decyzji i oddanie sprawy."""
     if viewer is None or item.get("kind") == "pr_ready":
@@ -839,9 +855,9 @@ def _escalate_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
             f'<p class="pill warn">Escalated to {to} · since {_escape(e["at"])}</p>'
             f"<p><small>By {by}: {_escape(e['reason'])}. Only {to} decides now.</small></p>"
         )
-    note = ""
+    note = _decides_here_html(deps, item)
     if e is not None and e.get("returned_at"):
-        note = f"<p><small>{_escape(e['to']['name'])} gave it back: {_escape(e.get('return_note') or '')}</small></p>"
+        note += f"<p><small>{_escape(e['to']['name'])} gave it back: {_escape(e.get('return_note') or '')}</small></p>"
     if viewer.access != "decide":
         return note
     admin_only = escalate.protected(item)
@@ -1292,6 +1308,84 @@ def _autonomy_body(deps: Deps, token: str) -> str:
         "<h1>Autonomia</h1>"
         "<table><thead><tr><th>Typ decyzji</th><th>Poziom</th></tr></thead>"
         f"<tbody>{''.join(rows) or '<tr><td colspan=2><small>brak konfiguracji</small></td></tr>'}</tbody></table>"
+    )
+
+
+def _person_cell(value: Any) -> str:
+    return _escape(value) if value else "<small>—</small>"
+
+
+def _operating_model_body(deps: Deps, token: str, viewer: Any) -> str:
+    """Operating model (N1, OM3): kto decyduje przy typie, zastępca, termin, właściciel usługi; nieobecności.
+
+    Tylko odczyt pliku `operating-model.yaml` (zmienia go właściciel organizacji; docelowo Admin Console, AC3).
+    Nieobecność zapisuje tu sama osoba (albo admin za kogoś) — tylko w trybie suity, bo potrzebna jest osoba."""
+    path = operating_model.model_path(deps.registry)
+    try:
+        model = operating_model.load(deps.registry)
+    except operating_model.InvalidModel as e:
+        return (
+            "<h1>Operating model</h1>"
+            f"<p class='warn'>{_escape(str(e))}</p><p><small>Until the file is fixed nobody can decide items "
+            "(<code>pdi-records operating-model check</code>).</small></p>"
+        )
+    if model is None:
+        return (
+            "<h1>Operating model</h1>"
+            f"<p>No <code>{_escape(path.name)}</code> in the registry: anyone with the editor or admin role decides "
+            "every item, deadlines follow OM1 (docs/16-operating-model.md).</p>"
+        )
+    rows = "".join(
+        f"<tr><td><code>{_escape(r['type'])}</code></td><td>{_escape(r['decider'])}</td>"
+        f"<td>{_person_cell(r['deputy'])}{' (also protected)' if r['deputy'] and r['deputy_protected'] else ''}</td>"
+        f"<td>{_escape(r['business_days']) + ' working days' if r['business_days'] else '<small>OM1</small>'}</td>"
+        f"<td>{_escape(r['service_owner'])}</td></tr>"
+        for r in operating_model.summary(model)
+    )
+    after = "yes" if model.get("deputy_after_deadline", True) else "no"
+    table = (
+        "<table><thead><tr><th>Decision type</th><th>Decider</th><th>Deputy</th><th>Deadline</th>"
+        f"<th>Service owner</th></tr></thead><tbody>{rows}</tbody></table>"
+        f"<p><small>The deputy decides during a recorded absence of the decider; after the deadline too: {after}. "
+        "Protected decisions only where marked. Service owner <code>may</code>: the owner or deputy of a service the "
+        "change touches (service catalog, AN4) may approve; never a protected decision.</small></p>"
+    )
+    absences = operating_model.Absences(deps.registry.root, now=deps.registry.now)
+    listed = "".join(
+        f"<li>{_escape(a['person']['name'])}: {_escape(a['from'])} – {_escape(a['to'])}"
+        f"{' · ' + _escape(a['note']) if a.get('note') else ''} <small>(recorded by {_escape(a['by']['name'])})</small>"
+        + (
+            f'<form class="inline" method="post" action="/operating-model/absences/{_escape(a["id"])}/cancel">'
+            '<button type="submit">Cancel</button></form>'
+            if viewer is not None and (viewer.sub == a["person"]["sub"] or viewer.admin)
+            else ""
+        )
+        + "</li>"
+        for a in absences.current()
+    )
+    section = f"<h2>Absences</h2><ul>{listed or '<li><small>none recorded</small></li>'}</ul>"
+    if viewer is not None and viewer.access == "decide":
+        options = ""
+        if viewer.admin:
+            people = {p.sub: p.name for p in deps.people.deciders()}
+            people.setdefault(viewer.sub, viewer.name)
+            options = (
+                '<label>Who <select name="person">'
+                + "".join(f'<option value="{_escape(s)}">{_escape(n)}</option>' for s, n in sorted(people.items()))
+                + "</select></label> "
+            )
+        section += (
+            '<form method="post" action="/operating-model/absences"><p>'
+            f'{options}<label>From <input type="date" name="from" required></label> '
+            '<label>To <input type="date" name="to" required></label> '
+            f'<input type="text" name="note" maxlength="{operating_model.Absences.MAX_NOTE}" placeholder="Note">'
+            ' <button type="submit">Record absence</button></p></form>'
+        )
+    return (
+        "<h1>Operating model</h1>"
+        f"<p><small>From <code>{_escape(path.name)}</code>"
+        f"{', updated ' + _escape(model['updated_at']) if model.get('updated_at') else ''}. "
+        "Read only here: the organization owner changes the file.</small></p>" + table + section
     )
 
 
@@ -1807,6 +1901,9 @@ def make_server(
                     return self._html(
                         200, _render_page("Autonomia", _autonomy_body(deps, token), nonce=nonce, token=token)
                     )
+                if path == "/operating-model":
+                    body = _operating_model_body(deps, token, self.session)
+                    return self._html(200, _render_page("Operating model", body, nonce=nonce, token=token))
                 if path == "/flow":
                     body = _flow_body(deps, token, clock())
                     return self._html(200, _render_page("Przepływ", body, nonce=nonce, token=token))
@@ -1931,8 +2028,14 @@ def make_server(
             logout = suite is not None and url.path == "/logout"
             draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject)$", url.path)
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
+            absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
+                re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
+                if suite is not None
+                else None
+            )
             if (
-                agents_action is None
+                absence is None
+                and agents_action is None
                 and draft_action is None
                 and match is None
                 and triage is None
@@ -1991,6 +2094,8 @@ def make_server(
                 self.send_header("content-length", "0")
                 self.end_headers()
                 return None
+            if absence is not None:
+                return self._absence(absence.group(1), one)
             if draft_action is not None:
                 return self._draft_action(draft_action.group(1), draft_action.group(2), one)
             if team is not None:
@@ -2081,6 +2186,8 @@ def make_server(
                 draft["consulted"] = consulted  # kogo zapytano i co odpowiedział (kontrakt 0.26.0)
             try:
                 result = deps.inbox.decide(item_id, draft, outcome=outcome)
+            except operating_model.NotYours as e:
+                return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
             except (InvalidDecision, ItemClosed) as e:
                 return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
             except ItemNotFound as e:
@@ -2100,6 +2207,54 @@ def make_server(
                 info += f"<p class='warn'>{_escape(warning)}</p>"
             info += f'<p><a href="{back}">wróć do skrzynki</a></p>'
             return self._html(200, _render_page("Decyzja zapisana", info, nonce=nonce, token=token))
+
+        def _triage_authority(self, problem_id: str, draft: Decision) -> Decision | None:
+            """N1: triaż zgłoszenia (typ `triage`) według operating modelu: szkic z `authority` albo odpowiedź
+            403 / 409 i None."""
+            try:
+                checked: Decision = operating_model.check(deps.registry, {"id": problem_id, "kind": "problem"}, draft)
+            except operating_model.NotYours as e:
+                self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
+                return None
+            except operating_model.InvalidModel as e:
+                self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
+                return None
+            return checked
+
+        def _absence(self, absence_id: str | None, one: Callable[[str], str]) -> None:
+            """Zapis albo odwołanie nieobecności (N1, OM1 §5.3): za siebie, admin także za innych."""
+            assert self.session is not None  # noqa: S101 — trasa istnieje tylko w trybie suity, po sesji
+            me = {"sub": self.session.sub, "name": self.session.name}
+            store = operating_model.Absences(deps.registry.root, now=deps.registry.now)
+            try:
+                if absence_id is not None:
+                    store.cancel(absence_id, by=me, admin=self.session.admin)
+                else:
+                    person = me
+                    chosen = one("person").strip()
+                    if chosen and chosen != me["sub"]:
+                        if not self.session.admin:
+                            return self._html(403, "<h1>403</h1><p>Only an admin records someone else's absence.</p>")
+                        known = deps.people.get(chosen)
+                        if known is None:
+                            return self._html(400, "<h1>400</h1><p>No such person signed in here.</p>")
+                        person = {"sub": chosen, "name": str(known.get("name") or chosen)}
+                    try:
+                        start, end = date.fromisoformat(one("from")), date.fromisoformat(one("to"))
+                    except ValueError:
+                        return self._html(400, "<h1>400</h1><p>From and To are dates (YYYY-MM-DD).</p>")
+                    store.add(person=person, start=start, end=end, by=me, note=one("note"))
+            except PermissionError as e:
+                return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
+            except LookupError as e:
+                return self._html(404, f"<h1>404</h1><p>{_escape(str(e))}</p>")
+            except ValueError as e:
+                return self._html(400, f"<h1>400</h1><p>{_escape(str(e))}</p>")
+            self.send_response(303)
+            self.send_header("location", "/operating-model")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
 
         def _draft_action(self, draft_id: str, action: str, one: Callable[[str], str]) -> None:
             """Zatwierdzenie albo odrzucenie szkicu decyzji przez człowieka (rola decydująca sprawdzona wyżej)."""
@@ -2142,6 +2297,10 @@ def make_server(
                 "kind": "triage",
                 "source": {"kind": "console", "url": f"http://{host}:{port}/inbox", "excerpt": problem_id},
             }
+            checked = self._triage_authority(problem_id, draft)
+            if checked is None:
+                return None
+            draft = checked
             try:
                 result = deps.inbox.problems.review_stale(problem_id, outcome, draft)
             except InvalidDecision as e:
@@ -2188,6 +2347,10 @@ def make_server(
                 "kind": "triage",
                 "source": {"kind": "console", "url": f"http://{host}:{port}/inbox", "excerpt": problem_id},
             }
+            checked = self._triage_authority(problem_id, draft)
+            if checked is None:
+                return None
+            draft = checked
             try:
                 result = deps.inbox.problems.triage(
                     problem_id,

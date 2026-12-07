@@ -36,6 +36,7 @@ FIELD_ORDER = (
     "decided_by_id",
     "consulted",
     "escalation",
+    "authority",
     "recorded_at",
     "kind",
     "decision_type",

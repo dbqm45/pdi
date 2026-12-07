@@ -1,0 +1,417 @@
+"""Operating model w konfiguracji (N1 planu budowy suity §3b; `docs/16-operating-model.md`, OM3).
+
+Plik `operating-model.yaml` w katalogu rejestru (obok `autonomy.yaml` i `service-catalog.yaml`) albo pod ścieżką
+z `PDI_OPERATING_MODEL` mówi, kto decyduje przy każdym typie decyzji (typy jak w decyzji: `gate.b1`, `gate.b3`,
+`flag.stage_advance`, `triage`, `outcome.assessment`, …), kto go zastępuje, czy zastępca może po terminie, czy
+właściciel usługi z katalogu (AN4) może zatwierdzać i jaki termin ma typ, gdy inny niż w OM1:
+
+    updated_at: 2026-12-07T09:00:00Z
+    decider: {name: Ola, id: <sub w usłudze tożsamości suity>}   # domyślny decydent każdego typu
+    deputy: {name: Marek, id: <sub>}                              # opcjonalnie
+    deputy_after_deadline: true                                   # domyślnie true
+    types:                                                        # opcjonalnie: wyjątki per typ
+      gate.b3: {decider: {...}, deputy: null, business_days: 5, service_owner: may}
+      gate.b5: {deputy_protected: true}
+
+Bez pliku pdi działa jak przed N1: decyduje każdy z rolą `editor` albo `admin`, decyzja nie dostaje `authority`.
+Z plikiem decyzję na pozycji skrzynki może podjąć tylko (pole `authority` w decyzji, kontrakt 0.34.0):
+
+- `escalation` — adresat eskalacji (OM2; sprawdza `pdi.escalate`, pierwszeństwo przed resztą);
+- `decider` — decydent typu;
+- `deputy` — zastępca typu w czasie zapisanej nieobecności decydenta (`absences.json`) albo od terminu pozycji
+  (`deputy_after_deadline`); przy typie chronionym tylko z `deputy_protected: true`;
+- `service_owner` — właściciel albo zastępca usługi zmiany z katalogu usług (AN4), gdy typ ma
+  `service_owner: may`; nigdy przy typie chronionym. `must` (drugie zatwierdzenie) świadomie nie istnieje: wymaga
+  zatwierdzeń wieloosobowych w kontrakcie i w tf, wraca przy pierwszym drugim zespole (OM §9).
+
+Osoby wskazuje `id` (`sub` z DI Identity): bez niego nie da się sprawdzić, kto klika w konsoli. Rola `editor` albo
+`admin` w DI Decision jest dalej potrzebna (konsola odmawia wcześniej); plik jej nie nadaje.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any, TypeAlias
+
+import yaml
+from jsonschema import Draft202012Validator
+
+from pdi import contract, escalate, service_catalog
+from pdi.consult import _write_json
+from pdi.registry import Registry
+
+MODEL_FILE = "operating-model.yaml"
+ENV_PATH = "PDI_OPERATING_MODEL"
+ABSENCES_FILE = "absences.json"
+AUTHORITIES = ("decider", "deputy", "escalation", "service_owner")
+SERVICE_OWNER = ("inform", "may")
+
+Model: TypeAlias = dict[str, Any]
+
+_PERSON = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["name", "id"],
+    "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 120},
+        "id": {"type": "string", "minLength": 1, "maxLength": 255},
+    },
+}
+_RULE_FIELDS = {
+    "decider": _PERSON,
+    "deputy": {"oneOf": [_PERSON, {"type": "null"}]},
+    "deputy_protected": {"type": "boolean"},
+    "service_owner": {"enum": list(SERVICE_OWNER)},
+    "business_days": {"type": "integer", "minimum": 1, "maximum": 20},
+}
+SCHEMA: dict[str, Any] = {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["decider"],
+    "properties": {
+        "updated_at": {"type": "string", "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+        "deputy_after_deadline": {"type": "boolean"},
+        **_RULE_FIELDS,
+        "types": {
+            "type": "object",
+            "maxProperties": 100,
+            "propertyNames": {"pattern": r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*$", "maxLength": 80},
+            "additionalProperties": {"type": "object", "additionalProperties": False, "properties": _RULE_FIELDS},
+        },
+    },
+}
+
+
+class InvalidModel(ValueError):
+    """Operating model niezgodny ze schematem albo z regułami, których schemat nie wyraża."""
+
+
+class NotYours(PermissionError):
+    """Tej osobie operating model nie pozwala zdecydować o tej pozycji; komunikat mówi, kto decyduje."""
+
+
+@dataclass(frozen=True)
+class Rule:
+    """Reguła jednego typu decyzji: wartości z `types.<typ>` nałożone na wartości domyślne pliku."""
+
+    decision_type: str | None
+    decider: dict[str, str]
+    deputy: dict[str, str] | None
+    deputy_after_deadline: bool
+    deputy_protected: bool
+    service_owner: str
+    business_days: int | None
+    protected: bool
+
+
+def model_path(registry: Registry) -> Path:
+    """`PDI_OPERATING_MODEL`, gdy ustawiona, inaczej `operating-model.yaml` w katalogu rejestru."""
+    custom = os.environ.get(ENV_PATH, "").strip()
+    return Path(custom) if custom else registry.root / MODEL_FILE
+
+
+def _plain(value: Any) -> Any:
+    if isinstance(value, datetime):
+        at = value if value.tzinfo else value.replace(tzinfo=UTC)
+        return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
+
+
+def _deputy(model: Model, own: dict[str, Any]) -> dict[str, str] | None:
+    """Zastępca typu: `types.<typ>.deputy` (także `null` = bez zastępcy), inaczej domyślny."""
+    deputy = own["deputy"] if "deputy" in own else model.get("deputy")
+    return dict(deputy) if deputy else None
+
+
+def problems(data: Any) -> list[str]:
+    """Wszystko, co jest nie tak z plikiem (pusta lista = poprawny): schemat, potem zastępca różny od decydenta."""
+    if not isinstance(data, dict):
+        return ["(obiekt): oczekiwany obiekt z co najmniej `decider`"]
+    found = []
+    for e in sorted(Draft202012Validator(SCHEMA).iter_errors(data), key=lambda e: list(e.absolute_path)):
+        where = ".".join(str(p) for p in e.absolute_path) or "(obiekt)"
+        found.append(f"{where}: {e.message}")
+    if found:
+        return found
+    rules = [("(domyślnie)", data), *((f"types.{t}", own) for t, own in (data.get("types") or {}).items())]
+    for where, own in rules:
+        decider = own.get("decider") or data["decider"]
+        deputy = _deputy(data, own)
+        if deputy and deputy["id"] == decider["id"]:
+            found.append(f"{where}: zastępca to ta sama osoba co decydent")
+    return found
+
+
+def load(registry: Registry) -> Model | None:
+    """Operating model organizacji; None, gdy pliku nie ma. Zły plik to `InvalidModel` ze wszystkimi problemami."""
+    path = model_path(registry)
+    if not path.is_file():
+        return None
+    try:
+        data = _plain(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except yaml.YAMLError as e:
+        raise InvalidModel(f"{path.name}: to nie jest poprawny YAML ani JSON ({e.__class__.__name__}).") from e
+    found = problems(data)
+    if found:
+        raise InvalidModel(f"{path.name}: " + "; ".join(found))
+    model: Model = data
+    return model
+
+
+def decision_type_of(item: dict[str, Any]) -> str | None:
+    """Typ decyzji pozycji skrzynki, ten sam, który dostanie decyzja (`Inbox._decision_type`)."""
+    from pdi.inbox import _decision_type  # skrzynka importuje ten moduł
+
+    gate = str(item.get("gate") or "") if item.get("kind") == "gate" else ""
+    if gate.startswith("stage:"):
+        return "flag.stage_advance"
+    return _decision_type({**item, "event": item.get("event") or {"type": ""}}, gate)
+
+
+def is_protected(item: dict[str, Any], decision_type: str | None) -> bool:
+    """Typ chroniony: z polityki autonomii kontraktu (DA2) albo z OM1 §2 (triaż, ocena skutku, B5)."""
+    return escalate.protected(item) or decision_type in contract.settings()["autonomy"]["protected_types"]
+
+
+def rule_for(model: Model, item: dict[str, Any]) -> Rule:
+    """Reguła typu decyzji pozycji: `types.<typ>` nałożone na domyślne."""
+    dtype = decision_type_of(item)
+    own = (model.get("types") or {}).get(dtype or "", {})
+    return Rule(
+        decision_type=dtype,
+        decider=dict(own.get("decider") or model["decider"]),
+        deputy=_deputy(model, own),
+        deputy_after_deadline=bool(model.get("deputy_after_deadline", True)),
+        deputy_protected=bool(own.get("deputy_protected", model.get("deputy_protected", False))),
+        service_owner=str(own.get("service_owner", model.get("service_owner", "inform"))),
+        business_days=own.get("business_days", model.get("business_days")),
+        protected=is_protected(item, dtype),
+    )
+
+
+# --- nieobecności (OM1 §5.3: zapisywane, nie domyślane) ---
+
+
+def _iso(at: datetime) -> str:
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Absences:
+    """Zapisane nieobecności decydentów: `absences.json` w rejestrze. W tym czasie decyduje zastępca typu."""
+
+    MAX_DAYS = 90
+    MAX_NOTE = 300
+
+    def __init__(self, root: Path, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self.path = root / ABSENCES_FILE
+        self.now = now
+        self._lock = threading.Lock()
+
+    def _load(self) -> list[dict[str, Any]]:
+        if not self.path.exists():
+            return []
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        return [a for a in data if isinstance(a, dict)] if isinstance(data, list) else []
+
+    def all(self) -> list[dict[str, Any]]:
+        return self._load()
+
+    def add(
+        self, *, person: dict[str, str], start: date, end: date, by: dict[str, str], note: str = ""
+    ) -> dict[str, Any]:
+        """Nieobecność osoby od `start` do `end` włącznie (daty w UTC); zapisuje ją sama osoba albo admin."""
+        note = " ".join(str(note or "").split())
+        today = self.now().astimezone(UTC).date()
+        if end < start:
+            raise ValueError("the absence ends before it starts")
+        if end < today:
+            raise ValueError("the absence is already over")
+        if (end - start).days + 1 > self.MAX_DAYS:
+            raise ValueError(f"at most {self.MAX_DAYS} days at a time")
+        if len(note) > self.MAX_NOTE:
+            raise ValueError(f"the note is too long (up to {self.MAX_NOTE} characters)")
+        with self._lock:
+            entries = self._load()
+            entry = {
+                "id": f"abs-{len(entries) + 1}",
+                "person": {"sub": person["sub"], "name": person["name"]},
+                "from": start.isoformat(),
+                "to": end.isoformat(),
+                "by": {"sub": by["sub"], "name": by["name"]},
+                "at": _iso(self.now()),
+            }
+            if note:
+                entry["note"] = note
+            _write_json(self.path, [*entries, entry])
+            return entry
+
+    def cancel(self, absence_id: str, *, by: dict[str, str], admin: bool) -> None:
+        """Odwołanie nieobecności: przez tę osobę albo admina."""
+        with self._lock:
+            entries = self._load()
+            for a in entries:
+                if a.get("id") == absence_id and not a.get("cancelled_at"):
+                    if a["person"]["sub"] != by["sub"] and not admin:
+                        raise PermissionError("only the absent person or an admin cancels an absence")
+                    a["cancelled_at"] = _iso(self.now())
+                    a["cancelled_by"] = {"sub": by["sub"], "name": by["name"]}
+                    _write_json(self.path, entries)
+                    return
+        raise LookupError("no such absence")
+
+    def away(self, sub: str, at: datetime | None = None) -> bool:
+        """Czy osoba ma zapisaną nieobecność w dniu `at` (UTC)."""
+        day = (at or self.now()).astimezone(UTC).date().isoformat()
+        return any(
+            a["person"]["sub"] == sub and a["from"] <= day <= a["to"] and not a.get("cancelled_at")
+            for a in self._load()
+        )
+
+    def current(self, at: datetime | None = None) -> list[dict[str, Any]]:
+        """Nieobecności trwające albo przyszłe, nieodwołane."""
+        day = (at or self.now()).astimezone(UTC).date().isoformat()
+        return [a for a in self._load() if a["to"] >= day and not a.get("cancelled_at")]
+
+
+# --- kto decyduje ---
+
+
+def _overdue_at(item: dict[str, Any]) -> datetime | None:
+    from pdi import waiting
+
+    if not item.get("received_at"):
+        return None
+    return dict(waiting.stages(item)).get("overdue")
+
+
+def _owner_ids(registry: Registry, item: dict[str, Any]) -> list[dict[str, str]]:
+    """Właściciele i zastępcy usług zmiany z katalogu (AN4), z `id`."""
+    if not item.get("change"):
+        return []
+    out = []
+    for row in service_catalog.owners_of_change(registry, str(item["change"]))["services"]:
+        for role in ("owner", "deputy"):
+            person = row.get(role)
+            if person and person.get("id"):
+                out.append({"name": person["name"], "id": person["id"]})
+    return out
+
+
+def deputy_may(rule: Rule, item: dict[str, Any], absences: Absences, now: datetime) -> str | None:
+    """Dlaczego zastępca może teraz zdecydować (`absence` / `overdue`), albo None."""
+    if rule.deputy is None or (rule.protected and not rule.deputy_protected):
+        return None
+    if absences.away(rule.decider["id"], now):
+        return "absence"
+    overdue = _overdue_at(item)
+    if rule.deputy_after_deadline and overdue is not None and now >= overdue:
+        return "overdue"
+    return None
+
+
+def authority(registry: Registry, item: dict[str, Any], sub: str | None) -> str | None:
+    """Z jakiego tytułu osoba `sub` może zdecydować o pozycji: `decider`, `deputy`, `service_owner`; None bez
+    operating modelu (decyduje każdy z rolą decydującą). Eskalację sprawdza wcześniej skrzynka.
+
+    Raises:
+        NotYours: operating model wskazuje kogoś innego; komunikat mówi kogo.
+        InvalidModel: plik jest zły — nikt nie decyduje, dopóki go nie poprawią (bezpieczniej niż zgadywać).
+    """
+    model = load(registry)
+    if model is None:
+        return None
+    rule = rule_for(model, item)
+    if sub and sub == rule.decider["id"]:
+        return "decider"
+    now = registry.now()
+    absences = Absences(registry.root, now=registry.now)
+    if sub and rule.deputy and sub == rule.deputy["id"] and deputy_may(rule, item, absences, now):
+        return "deputy"
+    owners = _owner_ids(registry, item) if sub and rule.service_owner == "may" and not rule.protected else []
+    if any(p["id"] == sub for p in owners):
+        return "service_owner"
+    raise NotYours(refusal(rule, item, absences, now))
+
+
+def refusal(rule: Rule, item: dict[str, Any], absences: Absences, now: datetime) -> str:
+    """„Decides here: …” — kto i kiedy może zdecydować o tej pozycji (dla konsoli, po angielsku jak jej komunikaty)."""
+    who = f"Decides here: {rule.decider['name']} (operating model, {rule.decision_type or 'this item'})"
+    if rule.deputy is None:
+        tail = "; no deputy."
+    elif rule.protected and not rule.deputy_protected:
+        tail = f"; the deputy {rule.deputy['name']} does not decide protected decisions."
+    elif deputy_may(rule, item, absences, now):
+        tail = f"; now also the deputy {rule.deputy['name']}."
+    else:
+        when = "during a recorded absence" + (" or after the deadline" if rule.deputy_after_deadline else "")
+        tail = f"; the deputy {rule.deputy['name']} {when}."
+    if rule.service_owner == "may" and not rule.protected:
+        tail += " Owners of the change's services may approve too."
+    return who + tail
+
+
+def check(registry: Registry, item: dict[str, Any], draft: dict[str, Any]) -> dict[str, Any]:
+    """Szkic decyzji z `authority`, gdy operating model jest; bez niego bez zmian. `NotYours`, gdy to nie ta osoba."""
+    if draft.get("escalation") and not draft["escalation"].get("returned_at"):
+        return {**draft, "authority": "escalation"} if load(registry) is not None else draft
+    found = authority(registry, item, draft.get("decided_by_id"))
+    return {**draft, "authority": found} if found else draft
+
+
+def recipients(registry: Registry, item: dict[str, Any], now: datetime | None = None) -> list[dict[str, str]]:
+    """Komu „decydujesz” o tej pozycji teraz (N5 + N1): decydent typu, a zastępca też w czasie nieobecności
+    decydenta albo od terminu (`deputy_after_deadline`); adresat eskalacji zamiast nich. Pusto bez operating modelu
+    albo przy złym pliku (wtedy DI Channels wysyła zatwierdzającemu jak dotąd)."""
+    holder = escalate.Escalations(registry.root, now=registry.now).view(str(item.get("id") or ""))
+    if holder and not holder.get("returned_at"):
+        return [{"id": holder["to"]["sub"], "name": holder["to"]["name"]}]
+    try:
+        model = load(registry)
+    except InvalidModel:
+        return []
+    if model is None:
+        return []
+    rule = rule_for(model, item)
+    out = [dict(rule.decider)]
+    if rule.deputy and deputy_may(rule, item, Absences(registry.root, now=registry.now), now or registry.now()):
+        out.append(dict(rule.deputy))
+    return out
+
+
+def business_days(registry: Registry, item: dict[str, Any]) -> int | None:
+    """Termin typu z operating modelu (dni robocze), gdy plik go podaje; None — termin z OM1."""
+    try:
+        model = load(registry)
+    except InvalidModel:
+        return None
+    return rule_for(model, item).business_days if model is not None else None
+
+
+def summary(model: Model) -> list[dict[str, Any]]:
+    """Wiersze „typ → decydent, zastępca, termin, właściciel usługi” do pokazania (konsola, `show`)."""
+    rows = [{"type": "(default)", **_row(model, model)}]
+    for dtype, own in sorted((model.get("types") or {}).items()):
+        rows.append({"type": dtype, **_row(model, own)})
+    return rows
+
+
+def _row(model: Model, own: dict[str, Any]) -> dict[str, Any]:
+    deputy = _deputy(model, own)
+    return {
+        "decider": (own.get("decider") or model["decider"])["name"],
+        "deputy": deputy["name"] if deputy else None,
+        "deputy_protected": bool(own.get("deputy_protected", model.get("deputy_protected", False))),
+        "service_owner": own.get("service_owner", model.get("service_owner", "inform")),
+        "business_days": own.get("business_days", model.get("business_days")),
+    }

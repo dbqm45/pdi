@@ -72,8 +72,18 @@ CHG]` pokazuje katalog albo właścicieli zmiany. Usługi zmiany to usługi repo
 (`run.started` niesie `repo`); `path` usługi nie zawęża wyniku, bo pdi nie zna zmienionych plików. Właściciel jest
 informacją, nie uprawnieniem: konsola pokazuje go przy bramce i na stronie śladu zmiany (bez katalogu nic, przy
 nieznanym właścicielu — powód), `change_context` w MCP podaje `owners`, a skrót dla zatwierdzającego dostaje
-`owners` w wierszu zmiany (DI Channels pokaże je przy N5). Zatwierdza dalej ten sam zatwierdzający; kto może
-zatwierdzać zmianę w usłudze, rozstrzyga N1.
+`owners` w wierszu zmiany (DI Channels pokaże je przy N5). Zatwierdzać może tylko tam, gdzie pozwala mu operating
+model (N1, niżej).
+
+**Operating model w konfiguracji (N1, OM3, kontrakt 0.34.0).** `operating-model.yaml` w katalogu rejestru (albo plik
+z `PDI_OPERATING_MODEL`) mówi, kto decyduje przy każdym typie decyzji (`gate.b3`, `triage`, `flag.stage_advance`…),
+kto go zastępuje, jaki termin ma typ i czy właściciel usługi z katalogu może zatwierdzać (`service_owner: may`).
+Z plikiem decyduje tylko decydent typu, zastępca (w czasie zapisanej nieobecności decydenta i od terminu; przy typie
+chronionym tylko z `deputy_protected`), adresat eskalacji albo właściciel usługi przy `may` (nigdy przy typie
+chronionym); inni dostają odmowę z informacją, kto decyduje, a decyzja zapisuje `authority`. Nieobecność zapisuje się
+w konsoli (strona Operating model, `absences.json`). „Decydujesz” niesie adresatów (`to`) do DI Channels.
+`pdi-records operating-model check|show`. Bez pliku pdi działa jak dotąd. Szczegóły:
+[`docs/16-operating-model.md`](docs/16-operating-model.md) §12.
 
 **Trzy poziomy powiadomień (N5, operating model §6).** Powiadomienie wynika z roli w sprawie
 (`team_notify.NOTIFICATION_POLICY`):
