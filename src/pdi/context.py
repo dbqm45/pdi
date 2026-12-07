@@ -34,6 +34,7 @@ TEST_FIELDS = (
     "mocked",
     "failures",
     "report_url",
+    "started_by",
 )
 
 

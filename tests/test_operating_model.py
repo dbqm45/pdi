@@ -123,7 +123,7 @@ def test_om04_only_the_decider_decides_and_the_decision_says_so(registry: Regist
     result = box.decide("evt-1", draft(), outcome="changes_requested")
     decision = registry.get(result["decision"]["id"])
     assert decision["authority"] == "decider"
-    assert decision["contract_version"] == "0.34.0"
+    assert decision["contract_version"] == "0.35.0"
 
 
 def test_om05_a_type_has_its_own_decider_and_deputy(registry: Registry) -> None:

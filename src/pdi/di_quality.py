@@ -1,5 +1,8 @@
 """Wyniki testów z DI Quality (kontrakt 0.28.0, `tests.completed`): pliki `test-results/<execution_id>.yaml`.
 
+Od kontraktu 0.35.0 wynik może nieść `started_by`: osobę zalogowaną w `qa` przez usługę tożsamości suity
+(`qa login`); zapisywane jak reszta ładunku i pokazywane przy wyniku. Z CI pola nie ma.
+
 DI Quality zgłasza każdy przebieg testów jednym zdarzeniem. pdi pokazuje wynik przy bramce zmiany jako dowód —
 na start tylko widoczny, bez blokowania (decyzja właściciela 2026-12-01; blokowanie później, po danych). Wynik nie
 zmienia stanu zmiany, gotowości, bramek ani uruchamiania faz: ten moduł nie dotyka `pdi.changes`.
