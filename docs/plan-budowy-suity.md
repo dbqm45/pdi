@@ -692,8 +692,11 @@ nie pokazuje rozbieżności.
   `dbqm45/ci_for_sdlc#169`, łączenie pytań o to samo `#171`, odłożenie do daty i „to też moje pytanie” `#172`;
   zależności `#170`; `suite.yaml`: `dbqm45/di-contract#70`. Zostaje płatny przebieg ewaluacji R2
   `npm run eval:rephrase`, jak recenzenta.)
-- Tabele z Confluence z nagłówkami; reguła „próg na granicy”. (MCP `check_task` zrobione 2026-12-01:
-  `dbqm45/ci_for_sdlc#159`, w tf tryb `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
+- Pytanie o kontrprzykład przy progu (czy reguła łączy się z innymi rabatami, zwrotem, wartością ujemną), tylko jeśli
+  AC-005 nie da szumu na danych bety. (Tabele z Confluence z nagłówkami zrobione 2026-12-07, wydanie 0.1.83,
+  `dbqm45/ci_for_sdlc#173`; reguła AC-005 „próg bez scenariusza na granicy” tego samego dnia, wydanie 0.1.84, `#174`;
+  `suite.yaml`: `dbqm45/di-contract#71`. MCP `check_task` zrobione 2026-12-01: `dbqm45/ci_for_sdlc#159`, w tf tryb
+  `mode-quorum`, `dbqm45/tf#478`; zostaje płatna ewaluacja skilla za zgodą.)
 - Stan połączeń dla Admin Console jest od 2026-12-01 (`dbqm45/ci_for_sdlc#160`); zostaje więcej organizacji na
   jednej instalacji.
 
