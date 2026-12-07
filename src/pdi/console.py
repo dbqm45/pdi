@@ -64,6 +64,7 @@ from pdi import (
     drafts,
     escalate,
     operating_model,
+    plan_choice,
     pr_state,
     process,
     service_catalog,
@@ -563,6 +564,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         f"<h2>Pliki zmiany</h2>{files}"
         f"{_owners_html(deps, change)}"
         f"{_change_tests_html(deps, change, state)}"
+        f"{_choice_html(deps, change)}"
         f"{_pr_loop_table(state.get('pr_loop'))}"
         "</div>"
         f"<aside class='side'>{progress_html}</aside>"
@@ -1022,6 +1024,7 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             f'<span class="pill open">czeka</span></h2>'
             f"<p><strong>{_escape(item.get('summary'))}</strong></p>"
             f"{_risk_html(item)}{_pin_html(item)}{_owners_html(deps, item.get('change'))}{_item_tests_html(deps, item)}"
+            f"{_choice_html(deps, item.get('change')) if item['kind'] == 'gate' else ''}"
             f"{_ask_html(deps, item, viewer)}{_escalate_html(deps, item, viewer)}"
             f'<form method="post" action="/inbox/{_escape(item["id"])}/decide?t={_escape(token)}">'
             f'<input type="hidden" name="t" value="{_escape(token)}">'
@@ -1700,6 +1703,36 @@ def _item_tests_html(deps: Deps, item: dict[str, Any]) -> str:
         state = {}
     results = deps.test_results.latest_per_commit(str(item["change"]), di_quality.change_items(state))
     return _tests_section(results, item.get("artifact_commit"), shown=TESTS_SHOWN, failures_shown=5)
+
+
+def _choice_html(deps: Deps, change: Any) -> str:
+    """Ostrzeżenie, gdy „Choice” w `plan.md` zmiany wybiera opcję, którą odrzuciła decyzja zmiany w mocy (tf#493:
+    dziennik w repo nie trzyma odrzuconych opcji, rejestr pdi tak). Bez klonu, planu, wiersza „Choice” albo konfliktu
+    nic. Tylko informacja: bramka i decyzje bez zmian. Nazwy opcji i treść decyzji po escapie."""
+    if not change or deps.checkout is None:
+        return ""
+    try:
+        text = _read_artifact(deps, str(change), "plan.md").decode("utf-8", "replace")
+    except Refused:
+        return ""
+    choice = plan_choice.plan_choice(text)
+    if choice is None:
+        return ""
+    found = plan_choice.conflicts(choice, deps.registry.decisions(), str(change))
+    if not found:
+        return ""
+    rows = "".join(
+        f"<li><code>{_escape(c.decision)}</code> „{_escape(_sanitize_text(c.statement, limit=200))}” odrzuciła "
+        f"„{_escape(_sanitize_text(c.rejected, limit=200))}”</li>"
+        for c in found[:10]
+    )
+    return (
+        f'<div class="err"><p>Plan wybiera opcję {_escape(choice.label)} '
+        f"„{_escape(_sanitize_text(choice.name, limit=200))}”, którą odrzuciła decyzja zmiany:</p><ul>{rows}</ul>"
+        "<p><small>Wybór w plan.md (Options considered) przeczy decyzji w mocy: zmień wybór albo zaproponuj "
+        "zastąpienie decyzji z nowym powodem. Porównanie po nazwie opcji — sprawdź, czy to ta sama opcja.</small></p>"
+        "</div>"
+    )
 
 
 def _change_tests_html(deps: Deps, change: str, state: dict[str, Any]) -> str:
