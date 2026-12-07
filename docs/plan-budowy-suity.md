@@ -376,7 +376,7 @@ w socjokracji. Wspólne: jeden decydent, termin, milczenie jako zgoda, tempo zal
 
 | # | Repo | PR | Wynik | Zależy od |
 |---|---|---|---|---|
-| N1 | pdi | operating model (krok 8) dostaje: decydenta i zastępcę per typ decyzji, domyślne terminy per odwracalność, ścieżkę eskalacji | routing i terminy mają źródło | treść od właściciela (pyt. 9) |
+| N1 | pdi | **zrobione 2026-12-07** (`dbqm45/pdi#266`, `dbqm45/di-contract#61`, `dbqm45/di-channels#24`; decyzja OM3): `operating-model.yaml` w rejestrze z decydentem i zastępcą per typ decyzji (zastępca przy nieobecności albo po terminie, nigdy na typie chronionym bez zgody), terminy w dniach roboczych, rola właściciela usługi z katalogu AN4 (`inform` albo `may`); kontrakt 0.34.0: `authority` w decyzji; przypomnienia idą do osób z modelu (pole `to`) | routing i terminy mają źródło | treść od właściciela (pyt. 9) |
 | N2 | di-contract (albo pdi przed wydzieleniem) | pole `reversibility` w decyzji (jest na liście w `TODO.md`, niezrobione); w pytaniu: `closes_at`, `default_option`, lista pytanych; znacznik decyzji tymczasowej | dane dla terminów, opcji domyślnej i blokowania | razem z `consulted` (T4) |
 | N3 | pdi, di-channels | **zrobione 2026-11-22 wg OM1** (zamiast pierwotnego opisu: przy jednym zatwierdzającym bramka nie zamyka się sama i nie ma do kogo eskalować): przypomnienia przed terminem i w dniu terminu, „po terminie”, zmiana „wstrzymana” po 2 × terminie, „do przeglądu” po 4 × terminie; terminy z tabeli OM1 w kodzie, nie z pól kontraktu (N2) | nic nie wisi bez końca | N1, N2 (obejście: terminy OM1 na sztywno) |
 | N4 | tf | faza idzie dalej z opcją rekomendowaną jako tymczasową, gdy decyzja jest łatwa do cofnięcia; zatrzymuje tylko zależną część przy trudnej | wisząca decyzja nie blokuje całości | N2 |
@@ -419,7 +419,7 @@ obszary IT są zapisane niżej jako opcja do rozważenia po zakończeniu tego pl
 | AN4 | **Katalog usług i właścicieli** (wycinek obszaru ⑤) | N5 kieruje pytania do „właściciela modułu”, a takiego źródła nie ma | plik w kontrakcie: usługa → właściciel → zależności → repo; czytają go DI Channels (routing), DI Release (usługi) i DI Decision (zatwierdzający) | przed N5 — **schemat zrobiony 2026-12-06: kontrakt 0.33.0, `service-catalog.schema.json` (`dbqm45/di-contract#56`)**; odczyt w DI Decision zrobiony tego samego dnia (`dbqm45/pdi#261`: plik `service-catalog.yaml` w rejestrze, właściciel przy bramce jako informacja); odczyt w DI Channels zrobiony tego samego dnia razem z N5 (`dbqm45/pdi#263`, `dbqm45/di-channels#23`: pdi czyta katalog i wysyła właścicieli w skrótach, DI Channels ich pokazuje); odczyt w DI Release zrobiony tego samego dnia (`dbqm45/evdt-service-shipscope#151`, wydanie 0.2.81: plik katalogu w śledzonym repo, rodzaj usługi zamiast ręcznej `service_role`, właściciel jako informacja) — **AN4 zamknięte** |
 | AN5 | **Bezpieczeństwo AI w działaniu.** Jest prewencja (hooki tf, sandbox, lista modeli), nie ma reakcji (Z6) | DI Definition i DI Channels czytają tekst od ludzi (Jira, Confluence, Slack od kroku 16): to droga prompt injection | procedura incydentu AI (krótki dokument); treść z zewnątrz oznaczana jako dane w promptach; test z wstrzyknięciem w zestawie ewaluacyjnym recenzenta (C2) | dokument teraz; test przy C2 — **dokument zrobiony 2026-12-06: [`procedura-incydentu-ai.md`](procedura-incydentu-ai.md)**; oznaczanie treści z zewnątrz zrobione tego samego dnia (`dbqm45/di-channels#22`, `dbqm45/ci_for_sdlc#165`: tekst nie zamknie znaczników promptu ani nie doda fałszywego źródła-decyzji); przypadek C2 z fałszywym źródłem-decyzją zrobiony tego samego dnia (`dbqm45/ci_for_sdlc#167`) — **AN5 zamknięte** |
 | AN6 | **Wyłącznik agentów, nie tylko funkcji.** FL1 wyłącza funkcję AI w produkcie; nie ma „zatrzymaj wszystkie przebiegi agentów w organizacji” | jeden przycisk na wypadek złego modelu, wycieku albo kosztu | stan organizacji „agenci wstrzymani” w DI Decision, honorowany przez tf przy starcie i w trakcie fazy | razem z honorowaniem stanu „wstrzymana” w trwającej fazie tf — **część w Keycloak zrobiona 2026-11-23** (`agent disable-all` w `di-identity`); **2026-11-30: stan, przycisk i odczyt w pdi, honorowanie przy starcie i w trwającej fazie tf** ([plan](plan-an6-wylacznik-agentow.md)) |
-| AN7 | **Autonomia procesu, nie tylko decyzji.** Poziomy DA1 dotyczą pojedynczej decyzji; L4–L5 opisu dotyczą całego procesu | pytanie, kiedy cała zmiana może przejść bez bramek B1–B3, nie ma odpowiedzi | pytanie otwarte (nr 12 w §6), nie krok; mapowanie L0–L5 ↔ poziomy 3→0 w dokumencie operating modelu przy N1 | przy N1 — **połączone z DV2 (§3d)**: polityka „jaka zmiana, jakie bramki” zamiast samego pytania |
+| AN7 | **Autonomia procesu, nie tylko decyzji.** Poziomy DA1 dotyczą pojedynczej decyzji; L4–L5 opisu dotyczą całego procesu | pytanie, kiedy cała zmiana może przejść bez bramek B1–B3, nie ma odpowiedzi | pytanie otwarte (nr 12 w §6), nie krok; mapowanie L0–L5 ↔ poziomy 3→0 w dokumencie operating modelu przy N1 | przy N1 — **połączone z DV2 (§3d)**: polityka „jaka zmiana, jakie bramki” zamiast samego pytania; mapowanie L0–L5 ↔ poziomy DA1 zrobione 2026-12-07 ([16-operating-model.md §13](16-operating-model.md)), polityka zostaje w DV2 część 2 |
 
 **Zasada pomiaru (dopisana 2026-11-23):** metryki suity liczymy tylko na poziomie zmiany, procesu i zespołu,
 nigdy osoby. Dotyczy AN3 i wszystkich kroków DV z §3d; pomysły oparte na obserwowaniu pracy ludzi (przełączanie
@@ -527,7 +527,7 @@ Dopisana §3d: kroki DV1–DV8 z portfolio pomysłów „AI w SDLC”; zasada po
 Decyzje 2026-11-23: pierwszy dostawca tożsamości Google (DI2), stos i hosting usług wg rekomendacji (DA4), e-mail osoby tylko dla aplikacji, które go potrzebują (DI3). Kroki 13a i 14 odblokowane; hosting: Hetzner Cloud (DA4a). Krok 13a zrobiony: szablon usługi `dbqm45/di-service-template` (v0.1.0, PR #1; v0.1.1 z rozróżnieniem osoby i agenta, PR #2). AN1 zrobiony: tożsamość agenta w ADR 17 §2.6 (DI4).
 Krok 14 zrobiony w kodzie, niewdrożony: `dbqm45/di-identity` v0.1.0 (PR #1, repo publiczne) — realm `suite` na Keycloak 26.4 ze stanem w `keycloak/suite.json`, klienci aplikacji z rolami, e-mail tylko dla DI3, Google, organizacje, agenci (właściciel, data przeglądu, `private_key_jwt`, token 10 min) i wyłącznik agentów organizacji (AN6, w kodzie); CI testuje na prawdziwym Keycloak. Kontrakt 0.18.0 z agentem jako podmiotem: `dbqm45/di-contract#7`. Do wdrożenia potrzebne od właściciela: maszyna Hetzner, domena, klient OAuth Google; potem DI Release Control jako pierwsza aplikacja (ADR 17 §3).
 
-Stan 2026-11-24: zrobione **N2** (di-contract #8, kontrakt 0.19.0: `reversibility` i `provisional` w decyzji, `closes_at`, `default_option` i `asked` w pytaniach; bez `consulted`, które czeka na T4 wg DR4) i **N4** (tf #420: znaczniki pytań bramki, delivery idzie dalej z opcją domyślną pytania łatwego do cofnięcia jako tymczasową, pytanie trudne zatrzymuje tylko swoje cięcia). pdi przypięte na 0.19.0: pozycja bramki zapisuje nowe pola, termin bierze z `closes_at` albo z OM1 (`one_way` na bramce bez własnego terminu → 5 dni), „czeka na Ciebie” podaje opcję domyślną ([plan](plan-terminy-z-bramek.md)). Bramka dalej nie zatwierdza się sama. Zostają N1 (przy drugim decydencie) i N5. Stan 2026-12-06: N5 zrobione (`dbqm45/pdi#263`, `dbqm45/di-channels#23`); zostaje N1.
+Stan 2026-11-24: zrobione **N2** (di-contract #8, kontrakt 0.19.0: `reversibility` i `provisional` w decyzji, `closes_at`, `default_option` i `asked` w pytaniach; bez `consulted`, które czeka na T4 wg DR4) i **N4** (tf #420: znaczniki pytań bramki, delivery idzie dalej z opcją domyślną pytania łatwego do cofnięcia jako tymczasową, pytanie trudne zatrzymuje tylko swoje cięcia). pdi przypięte na 0.19.0: pozycja bramki zapisuje nowe pola, termin bierze z `closes_at` albo z OM1 (`one_way` na bramce bez własnego terminu → 5 dni), „czeka na Ciebie” podaje opcję domyślną ([plan](plan-terminy-z-bramek.md)). Bramka dalej nie zatwierdza się sama. Zostają N1 (przy drugim decydencie) i N5. Stan 2026-12-06: N5 zrobione (`dbqm45/pdi#263`, `dbqm45/di-channels#23`); zostaje N1. Stan 2026-12-07: N1 zrobione (`dbqm45/pdi#266`, kontrakt 0.34.0); kroki N1–N5 zamknięte.
 
 Stan 2026-11-25: **DI Release Control podłączona do di-identity lokalnie** (pierwsza aplikacja wg ADR 17 §3), bez hostingu. Keycloak 26.4.7 z realmem `suite` z `di-identity` 0.1.3 (`configure`), organizacja `acme`, konto testowe z hasłem tylko w lokalnym Keycloaku; Release Control 0.7.5 z ustawieniami z jej `.env.example` loguje osobę z rolą `di-release-control:editor` jako Editor, bez e-maila (DI3), i odmawia osobie bez roli oraz spoza organizacji. Kod potrzebny tylko do czytelnej odmowy (`?login_error=not-member`) i poprawki testów e2e przy `.env` ustawionym na suitę: gałąź `claude/peaceful-franklin-z36yh1` w `evdt-shipscope-flags`, PR po zgodzie właściciela. Znalezione po drodze: test `di-identity` na prawdziwym Keycloaku uruchamia `configure` bez `REDIRECT_*` i zeruje adresy przekierowań we wspólnym lokalnym Keycloaku (osobny realm testowy — do zrobienia); `suite.yaml` podaje Release Control 0.7.3 (jest 0.7.5) — zaktualizować po wydaniu; [niezweryfikowane] przy logowaniu przez Google `preferred_username` może być adresem e-mail, co obeszłoby DI3 — sprawdzić z prawdziwym klientem Google.
 Tego samego dnia, scalone: Release Control 0.7.6 (`evdt-shipscope-flags#7`), `di-identity#6` (test na Keycloaku we własnym realmie, nie zeruje już lokalnego realmu `suite`), `di-contract#21`–`#23` (`suite.yaml`, bez `__pycache__`). **DI Definition na tożsamości suity** (krok 2 ADR 17 §3): `ci_for_sdlc#154`, wersja 0.1.72 — „Log in with the suite” obok Atlassian, tylko członkowie `CI_SUITE_ORGANIZATION`, rola z tokenu (`admin` → Admin, `editor` → Member, `viewer` → Viewer), Owner dla osoby z `admin`, gdy organizacja go nie ma, bez e-maila (DI3); sprawdzone na żywo na lokalnym Keycloaku. Plan i ograniczenia: `ci_for_sdlc/docs/SUITE-LOGIN-PLAN.md` (jedna organizacja instalacji na suicie; konta suity i Atlassian tej samej osoby osobno do AC1). **DI Release na tożsamości suity, krok 1** (krok 3 ADR 17 §3): `evdt-service-shipscope#138`, wersja 0.2.70 — logowanie przez suitę obok GitHub, osoba suity jako osobny użytkownik (migracja 051, bez e-maila), workspace powiązany z organizacją suity przez admina, członkostwo z tokenu przy każdym logowaniu (`admin` → admin, `editor`/`viewer` → member, bez ostatniego admina); sprawdzone na żywo. Plan i kroki 2–3 (połączenie konta GitHub bez zmiany sesji, wyłączenie logowania GitHub): `evdt-service-shipscope/design-docs/SUITE-LOGIN-PLAN.pl.md`. Następne wg §3: konsola pdi (DI Decision).
@@ -587,7 +587,7 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 | 9 | D-P4: kto zatwierdza bramki B1–B5 i w jakim SLA | **rozstrzygnięte 2026-11-22 (OM1)**: właściciel, bez zastępcy, terminy ze szkicu ([16-operating-model.md](16-operating-model.md)) | — |
 | 10 | Nazwy repo: czy stare się zmieniają; czy nowe dostają prefiks `di-` (lista w §2) | **stare zostają; nowe z prefiksem `di-`** | zakładanie repo |
 | 11 | Kolejność wobec planu programu: fala 1 tamtego planu to Model Gateway i AI Registry; ten plan stawia przed nimi kontrakt, tożsamość, „Now” i kanał | **najpierw to, co łączy istniejące aplikacje** (ten plan), potem bramka modeli; do potwierdzenia, bo zmienia to kolejność fal | §7 |
-| 12 | Autonomia procesu (§3c, AN7): kiedy cała zmiana może przejść bez bramek B1–B3; mapowanie poziomów L0–L5 z opisu AI Native IT na poziomy 3→0 (DA1) | **odpowiedzieć przy N1 jako polityka DV2 (§3d)**; do tego czasu każda zmiana przechodzi przez bramki | N1 |
+| 12 | Autonomia procesu (§3c, AN7): kiedy cała zmiana może przejść bez bramek B1–B3; mapowanie poziomów L0–L5 z opisu AI Native IT na poziomy 3→0 (DA1) | **częściowo 2026-12-07**: mapowanie L0–L5 ↔ DA1 w [16-operating-model.md §13](16-operating-model.md) (L3 = poziom 2 albo 1 dla typu decyzji, L4 = polityka całej zmiany, L5 poza zakresem); kiedy cała zmiana przechodzi bez bramek, rozstrzyga DV2 część 2 po danych; do tego czasu każda zmiana przechodzi przez bramki | DV2 część 2 |
 | 13 | Zakres suity: tylko delivery czy całe IT (§3c) | **rozstrzygnięte 2026-11-23 (DS1): tylko delivery**; opcja całego IT zapisana w §3c do rozważenia po zakończeniu planu | — |
 
 ## 7. Różnice wobec planu programu
@@ -603,9 +603,9 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 - **Stan kopii kontraktu, tożsamości i połączenia DI Release z DI Release Control** nie jest w planie programu
   opisany; §1 tego dokumentu go dopisuje.
 
-## 8. Co zostało (stan 2026-12-06)
+## 8. Co zostało (stan 2026-12-07)
 
-Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30, uzupełniony 2026-12-06). Oznaczenia:
+Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30, uzupełniony 2026-12-07). Oznaczenia:
 **[serwer]** — potrzebna maszyna, domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście:
 od najważniejszego.
 
@@ -616,8 +616,10 @@ organizacji tokenu (pdi `#248`/`#249`, ci_for_sdlc `#161`/`#162`, ShipScope `#14
 `#55`); przypięcia: tf `#489`, ShipScope `#150`, qa-platform `#3`, ci_for_sdlc `#164`, di-identity `#33`. Tego samego
 dnia kontrakt 0.33.0 dodał tylko schemat katalogu usług (AN4, niżej); produkty zostają na 0.32.0, dopóki go nie czytają.
 pdi czyta go od `dbqm45/pdi#261` i jest przypięty do 0.33.0 (`suite.yaml`: `dbqm45/di-contract#58`).
-ShipScope czyta go od `dbqm45/evdt-service-shipscope#151` (0.2.81, `suite.yaml`: `dbqm45/di-contract#60`) z kopii
-schematu katalogu 0.33.0, ale jego przypięcie w `suite.yaml` zostaje 0.32.0, bo liczy się po kopii schematu zdarzeń.
+ShipScope czyta go od `dbqm45/evdt-service-shipscope#151` (0.2.81, `suite.yaml`: `dbqm45/di-contract#60`), a od
+`#152` (0.2.82) wszystkie jego kopie schematów są z 0.33.0. 2026-12-07 kontrakt 0.34.0 dodał opcjonalne `authority` w
+decyzji (N1, `dbqm45/di-contract#61`); pdi jest na nim przypięty, pozostałe produkty zostają na 0.32.0–0.33.0
+(zgodne wstecz, `check_suite.py --live` bez rozbieżności).
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
@@ -639,8 +641,7 @@ schematu katalogu 0.33.0, ale jego przypięcie w `suite.yaml` zostaje 0.32.0, bo
 **DI Decision (pdi)**
 - Konsola jako usługa (DA4): dziś lokalna, jedna osoba; blokuje DI Team poza jednym komputerem, decyzję z
   komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
-- AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; N1 (drugi decydent; rozstrzyga też, czy
-  właściciel usługi z katalogu AN4 może lub musi zatwierdzać); DV2 część 2 (polityka bramek wg ryzyka, po danych);
+- AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; DV2 część 2 (polityka bramek wg ryzyka, po danych);
   DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
   2026-12-06 (procedura, treść z zewnątrz jako dane w promptach, przypadek C2 z fałszywym źródłem-decyzją,
   `dbqm45/ci_for_sdlc#167`). AN4 w pdi zrobione 2026-12-06 (`#261`): katalog usług organizacji w
@@ -650,7 +651,12 @@ schematu katalogu 0.33.0, ale jego przypięcie w `suite.yaml` zostaje 0.32.0, bo
   poziomów (`NOTIFICATION_POLICY`), właściciel i zastępca usługi dostają w dziennym skrócie „In your services”
   bramki swoich usług (czekające i rozstrzygnięte w ciągu doby), „Ask team” proponuje ich zaznaczonych, a
   `pdi-stats` liczy czystość kanału „decydujesz” (pozycje zamknięte bez decyzji zatwierdzającego, ostrzeżenie
-  powyżej 20%; konsola nie ma strony statystyk).
+  powyżej 20%; konsola nie ma strony statystyk). N1 zrobione 2026-12-07 (`#266`, OM3): `operating-model.yaml` w
+  rejestrze (albo `PDI_OPERATING_MODEL`), `pdi-records operating-model check|show`, decydent i zastępca per typ
+  decyzji, nieobecności zapisywane w konsoli (strona „Operating model”), właściciel usługi z katalogu `inform` albo
+  `may` (rozstrzyga pytanie z AN4), `authority` w zapisanej decyzji. Zostaje edycja modelu w konsoli (dziś tylko
+  podgląd i nieobecności; plik edytuje się ręcznie) i edycja w Admin Console (AC3, po konsoli jako usłudze)
+  **[decyzja]**; godziny ciszy zostają w DI Channels (AC4); dzienny skrót idzie dalej do jednego zatwierdzającego.
 - Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
   dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
   (`#255`) z DI Channels, MCP zapisuje problem z rozmowy ze sprawdzonymi cytatami (`#253`).
@@ -685,7 +691,7 @@ schematu katalogu 0.33.0, ale jego przypięcie w `suite.yaml` zostaje 0.32.0, bo
 - Odczyt katalogu usług AN4 zrobiony 2026-12-06 (`dbqm45/evdt-service-shipscope#151`, wydanie 0.2.81): admin
   wskazuje plik katalogu w śledzonym repo (Settings → GitHub), rodzaj usług (frontend/backend) ustala rolę repo dla
   ostrzeżenia „FE on, BE off” zamiast ręcznej `service_role`, właściciel widoczny w Settings i w macierzy jako
-  informacja. W `suite.yaml` DI Release dalej przypięty do 0.32.0 (przypięcie liczy się po kopii schematu zdarzeń).
+  informacja. Od 0.2.82 (`#152`) wszystkie kopie schematów z 0.33.0; w `suite.yaml` przypięty 0.33.0.
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
   zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
 - Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
@@ -714,7 +720,8 @@ schematu katalogu 0.33.0, ale jego przypięcie w `suite.yaml` zostaje 0.32.0, bo
   „Summarize thread” (`#21`); kontrakt 0.31.0 (`problem.reported`); tekst ze Slacka jako dane w prompcie (AN5,
   `#22`, wydanie 0.1.6); N5 i AN4 (`#23`, wydanie 0.1.7): skrót zatwierdzającego pokazuje właścicieli usług,
   osobisty skrót ma sekcję „In your services” (do wiadomości, bez działania); katalog czyta pdi, DI Channels
-  pokazuje to, co pdi wyśle.
+  pokazuje to, co pdi wyśle. N1 (`#24`, wydanie 0.1.8): przypomnienie `gate.waiting` idzie do osób z pola `to`
+  (decydent i zastępca z modelu operacyjnego pdi), bez niego do zatwierdzającego.
 - Głosowanie, odpowiedzi w wątku, Teams; jedna replika (znaczniki „już wysłane” w pamięci); propozycja decyzji
   ocenia jedną wiadomość, nie cały wątek.
 
@@ -725,7 +732,8 @@ centralna i UI dopiero po lokalnym przepływie.
 **DI Contract (di-contract)** — od 2026-12-01: 0.28.0 (`tests.completed`), 0.29.0 (podsumowanie połączeń), 0.31.0
 (`problem.reported` z DI Channels, `#52`), 0.32.0 (`source.kind: agent` z `source.tool`, `#53`),
 0.33.0 (katalog usług i właścicieli AN4, `service-catalog.schema.json`, `#56`: usługa → właściciel i zastępca →
-zależności → repozytoria, nazwa jak `applies_to.components`, bez e-maili). Schemat incydentu (AN2) nie istnieje; konwencje
+zależności → repozytoria, nazwa jak `applies_to.components`, bez e-maili), 0.34.0 (`authority` w decyzji:
+decydent, zastępca, eskalacja albo właściciel usługi; N1, `#61`). Schemat incydentu (AN2) nie istnieje; konwencje
 `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
