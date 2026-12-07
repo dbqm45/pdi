@@ -732,8 +732,9 @@ nie pokazuje rozbieżności.
   ani druga replika nie wysyłają drugi raz wiadomości ponowionej przez pdi. Propozycja decyzji z całego wątku (`#26`,
   wydanie 0.1.10): odpowiedź w wątku model ocenia z wcześniejszymi wiadomościami wątku (do 20), więc krótka zgoda daje
   decyzję, do której doszedł wątek; w długim wątku kontekstem jest pierwsza wiadomość i najnowsze przed odpowiedzią
-  (`#27`, wydanie 0.1.11).
-- Głosowanie, odpowiedzi w wątku, Teams; „Summarize thread” czyta pierwsze 40 wiadomości wątku.
+  (`#27`, wydanie 0.1.11). „Summarize thread” czyta długi wątek stronami i daje modelowi pierwszą wiadomość i
+  najnowsze ze znacznikiem pominiętych (`#29`, wydanie 0.1.13).
+- Głosowanie, odpowiedzi w wątku, Teams.
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
 kontrakt 0.28.0, wpis w `suite.yaml`; od 2026-12-07 przypięty 0.34.0, `#4`); zostaje logowanie przez suitę; usługa
