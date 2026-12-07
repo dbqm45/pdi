@@ -31,7 +31,8 @@ jobs:
         run: docker build --tag pdi:ci .
 
   # The container image of every commit on main whose tests passed: smoke-tested (the receiver answers, the remote
-  # MCP server serves its OAuth resource metadata for the public address) and pushed to GitHub Container Registry as
+  # MCP server serves its OAuth resource metadata for the public address, the console sends a visitor without a
+  # session to /login) and pushed to GitHub Container Registry as
   # ghcr.io/dbqm45/pdi :latest and :sha-<commit>. No version tag: pdi has no release workflow yet. Plain docker
   # commands, no third-party actions; dbqm45/di-deploy runs this image.
   image:
@@ -57,13 +58,19 @@ jobs:
           docker run -d --name mcp --network host -e PDI_SUITE_ISSUER=https://id.smoke.invalid/realms/suite \
             -e PDI_SUITE_ORGANIZATION=smoke -e PDI_MCP_PUBLIC_URL=https://mcp.smoke.invalid -e PDI_MCP_LISTEN=127.0.0.1 \
             pdi:candidate pdi-mcp --http
+          docker run -d --name console --network host -e PDI_SUITE_ISSUER=https://id.smoke.invalid/realms/suite \
+            -e PDI_SUITE_CLIENT_SECRET=smoke -e PDI_SUITE_ORGANIZATION=smoke \
+            -e PDI_CONSOLE_PUBLIC_URL=https://decide.smoke.invalid pdi:candidate pdi-console
           for _ in $(seq 1 30); do
             receiver=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ || true)
             resource=$(curl -s -H 'Host: mcp.smoke.invalid' http://127.0.0.1:8790/.well-known/oauth-protected-resource/mcp || true)
-            if [ "$receiver" = 405 ] && echo "$resource" | grep -q '"resource":"https://mcp.smoke.invalid/mcp"'; then exit 0; fi
+            console=$(curl -s -o /dev/null -D - -H 'Host: decide.smoke.invalid' http://127.0.0.1:8788/board \
+              | tr -d '\r' | grep -i '^location:' || true)
+            if [ "$receiver" = 405 ] && echo "$resource" | grep -q '"resource":"https://mcp.smoke.invalid/mcp"' \
+              && [ "$console" = "location: /login" ]; then exit 0; fi
             sleep 2
           done
-          docker logs receiver; docker logs mcp
+          docker logs receiver; docker logs mcp; docker logs console
           exit 1
       - name: Push
         env:

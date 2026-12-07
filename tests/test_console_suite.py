@@ -212,26 +212,40 @@ def _write_inbox_gate(registry: Registry) -> dict[str, Any]:
 class Console:
     """Konsola w trybie suity na wolnym porcie, z klientem bez podążania za przekierowaniami."""
 
-    def __init__(self, registry: Registry, fake: FakeIssuer, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        registry: Registry,
+        fake: FakeIssuer,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        public_url: str | None = None,
+        store: Path | None = None,
+    ) -> None:
         deps = console.Deps(registry, checkout=None)
         monkeypatch.setattr(deps.inbox, "_check_pr", lambda item: None)
         self.fake = fake
+        self.public_url = public_url
         self.server = console.make_server(
-            deps, token=OLD_TOKEN, port=0, suite=suite_login.SuiteLogin(CONFIG, http=fake)
-        )
+            deps, token=OLD_TOKEN, port=0, suite=suite_login.SuiteLogin(CONFIG, http=fake, store=store),
+            public_url=public_url,
+        )  # fmt: skip
         self.port = self.server.server_port
+        self.site = public_url or f"http://127.0.0.1:{self.port}"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def request(self, method: str, path: str, *, cookie: str = "", form: dict[str, str] | None = None,
-                origin: bool = True) -> tuple[int, dict[str, str], str, list[str]]:  # fmt: skip
+                origin: bool = True, host: str | None = None,
+                origin_value: str | None = None) -> tuple[int, dict[str, str], str, list[str]]:  # fmt: skip
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         headers = {"cookie": cookie} if cookie else {}
+        if host is not None or self.public_url:
+            headers["host"] = host if host is not None else urllib.parse.urlsplit(self.site).netloc
         body = None
         if form is not None:
             body = urllib.parse.urlencode(form)
             headers["content-type"] = "application/x-www-form-urlencoded"
             if origin:
-                headers["origin"] = f"http://127.0.0.1:{self.port}"
+                headers["origin"] = origin_value or self.site
         conn.request(method, path, body=body, headers=headers)
         resp = conn.getresponse()
         data = resp.read().decode("utf-8", "replace")
@@ -440,3 +454,98 @@ def test_a_top_level_admin_alone_gives_no_role(organization: Any) -> None:
 )  # fmt: skip
 def test_odd_claim_shapes_give_no_nested_roles(claim: Any) -> None:
     assert suite_login.client_roles({"organization": claim}, "acme", "di-decision") == ()
+
+
+# --- konsola jako usługa (DA4, docs/plan-da4-konsola-uslugi.md) ---
+
+PUBLIC = "https://decide.example.test"
+ALL = "0.0.0.0"  # noqa: S104 — nasłuch kontenera za proxy
+
+
+def test_service_config_keeps_the_console_local_unless_a_public_address_and_suite_login_are_set() -> None:
+    assert console.service_config({}, suite=False) == console.ServiceConfig()
+    env = {"PDI_CONSOLE_PUBLIC_URL": f"{PUBLIC}/", "PDI_CONSOLE_LISTEN": ALL, "PDI_CONSOLE_PORT": "8789"}
+    assert console.service_config(env, suite=True) == console.ServiceConfig(ALL, 8789, PUBLIC)
+    with pytest.raises(ValueError, match="PDI_CONSOLE_PUBLIC_URL"):
+        console.service_config({"PDI_CONSOLE_LISTEN": ALL}, suite=True)
+    with pytest.raises(ValueError, match="logowania przez suitę"):
+        console.service_config({"PDI_CONSOLE_PUBLIC_URL": PUBLIC}, suite=False)
+    for bad in ("http://decide.example.test", f"{PUBLIC}/console", f"{PUBLIC}?x=1", "https://u:p@decide.example.test"):
+        with pytest.raises(ValueError, match="https"):
+            console.service_config({"PDI_CONSOLE_PUBLIC_URL": bad}, suite=True)
+
+
+def test_a_public_address_needs_suite_login(registry: Registry) -> None:
+    with pytest.raises(ValueError, match="suitę"):
+        console.make_server(console.Deps(registry, checkout=None), token=OLD_TOKEN, port=0, public_url=PUBLIC)
+
+
+@pytest.fixture
+def public_console(registry: Registry, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    app = Console(registry, FakeIssuer(), monkeypatch, public_url=PUBLIC, store=tmp_path / "s" / "sessions.json")
+    yield app
+    app.close()
+
+
+def test_behind_the_proxy_the_public_address_is_the_only_one(public_console: Console, registry: Registry) -> None:
+    status, headers, _, cookies = public_console.request("GET", "/login")
+    assert status == 302
+    query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(headers["location"]).query))
+    assert query["redirect_uri"] == f"{PUBLIC}/callback"
+    assert all("Secure" in c for c in cookies)
+
+    back, _, session = public_console.sign_in()
+    assert back == 302 and session
+    # Inny Host (np. DNS rebinding na adres kontenera) — 421, zanim cokolwiek się wydarzy.
+    status, _, _, _ = public_console.request("GET", "/board", cookie=session, host=f"127.0.0.1:{public_console.port}")
+    assert status == 421
+
+    item = _write_inbox_gate(registry)
+    form = {"t": "", "loaded_at": item["received_at"], "statement": "Zatwierdzam.", "why": "Wymagania są pełne.",
+            "outcome": "approved"}  # fmt: skip
+    local = f"http://127.0.0.1:{public_console.port}"
+    status, _, _, _ = public_console.request(
+        "POST", "/inbox/evt-1/decide", cookie=session, form=form, origin_value=local
+    )
+    assert status == 403
+    status, _, _, _ = public_console.request("POST", "/inbox/evt-1/decide", cookie=session, form=form)
+    assert status == 200
+    assert len(Inbox(registry).items(status="decided")) == 1
+
+
+def test_sessions_survive_a_restart_and_the_file_keeps_only_hashes(tmp_path: Path) -> None:
+    store = tmp_path / "state" / "sessions.json"
+    fake = FakeIssuer()
+    first = suite_login.SuiteLogin(CONFIG, http=fake, store=store)
+    redirect = f"{PUBLIC}/callback"
+    location, state = first.begin(redirect)
+    query = dict(urllib.parse.parse_qsl(fake.approve(location)))
+    session_id, session = first.complete(redirect, code=query["code"], state=query["state"], cookie_state=state)
+
+    assert stat_mode(store) == 0o600
+    assert session_id not in store.read_text(encoding="utf-8")
+    again = suite_login.SuiteLogin(CONFIG, http=fake, store=store)
+    assert again.session(session_id) == session
+
+    again.end(session_id)
+    assert suite_login.SuiteLogin(CONFIG, http=fake, store=store).session(session_id) is None
+
+
+def test_expired_and_broken_session_entries_are_skipped(tmp_path: Path) -> None:
+    store = tmp_path / "sessions.json"
+    good = hashlib.sha256(b"good").hexdigest()
+    old = hashlib.sha256(b"old").hexdigest()
+    entry = {"sub": "s", "name": "Ola", "access": "decide", "admin": False}
+    store.write_text(json.dumps({"sessions": {
+        good: {**entry, "expires_at": 2_000.0}, old: {**entry, "expires_at": 500.0},
+        "short": {**entry, "expires_at": 2_000.0}, hashlib.sha256(b"bad").hexdigest(): {"sub": "s"},
+    }}), encoding="utf-8")  # fmt: skip
+    login = suite_login.SuiteLogin(CONFIG, store=store, now=lambda: 1_000.0)
+    assert login.session("good") == suite_login.Session("s", "Ola", "decide", 2_000.0)
+    assert login.session("old") is None
+    store.write_text("{nie json", encoding="utf-8")
+    assert suite_login.SuiteLogin(CONFIG, store=store).session("good") is None
+
+
+def stat_mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777

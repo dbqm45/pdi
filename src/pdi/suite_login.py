@@ -5,7 +5,9 @@ tutaj: tylko RS256, klucz z JWKS wystawcy (nigdy wskazany przez sam token), `iss
 te same zasady co w DI Release Control, DI Definition i DI Release. Token nie niesie e-maila (DI3).
 
 Dostęp: członek organizacji `PDI_SUITE_ORGANIZATION` z rolą klienta — `editor` albo `admin` decyduje przyciskami,
-`viewer` tylko czyta. Sesje w pamięci procesu: restart konsoli wymaga ponownego logowania.
+`viewer` tylko czyta. Sesje w pamięci procesu: restart konsoli wymaga ponownego logowania. Konsola jako usługa (DA4,
+docs/plan-da4-konsola-uslugi.md) podaje plik sesji (`store`): sesje przeżywają restart kontenera, a w pliku są tylko
+skróty SHA-256 identyfikatorów z ciasteczek, nigdy same identyfikatory.
 """
 
 from __future__ import annotations
@@ -14,14 +16,17 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from cryptography.exceptions import InvalidSignature
@@ -305,16 +310,74 @@ class Session:
 
 
 class SuiteLogin:
-    """Logowanie konsoli: klient wystawcy, logowania w toku (`state` → sprawdziany) i sesje — w pamięci procesu."""
+    """Logowanie konsoli: klient wystawcy, logowania w toku (`state` → sprawdziany) i sesje — w pamięci procesu.
 
-    def __init__(self, config: SuiteConfig, *, http: Http | None = None, now: Callable[[], float] = time.time) -> None:
+    Ze `store` sesje są też w pliku (0600, zapis przez plik tymczasowy i `replace`), kluczem jest skrót SHA-256
+    identyfikatora z ciasteczka. Logowania w toku (10 minut) zostają tylko w pamięci."""
+
+    def __init__(
+        self,
+        config: SuiteConfig,
+        *,
+        http: Http | None = None,
+        now: Callable[[], float] = time.time,
+        store: Path | None = None,
+    ) -> None:
         self.config = config
         self.http = http
         self.now = now
+        self.store = store
         self._client: SuiteClient | None = None
         self._pending: dict[str, tuple[Checks, float]] = {}
-        self._sessions: dict[str, Session] = {}
+        self._sessions: dict[str, Session] = self._load()
         self._lock = threading.Lock()
+
+    def _load(self) -> dict[str, Session]:
+        """Sesje z pliku; zepsuty wpis jest pomijany (osoba loguje się ponownie), nigdy nie zatrzymuje startu."""
+        if self.store is None:
+            return {}
+        try:
+            raw = json.loads(self.store.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return {}
+        out: dict[str, Session] = {}
+        now = self.now()
+        for key, value in (raw.get("sessions") or {}).items() if isinstance(raw, dict) else ():
+            try:
+                session = Session(
+                    sub=str(value["sub"]),
+                    name=str(value["name"]),
+                    access=value["access"] if value["access"] in ("decide", "read") else "read",
+                    expires_at=float(value["expires_at"]),
+                    admin=value.get("admin") is True,
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+            if isinstance(key, str) and len(key) == 64 and session.expires_at > now:
+                out[key] = session
+        return out
+
+    def _save(self) -> None:
+        """Zapis sesji (wołane pod `_lock`); porażka zapisu nie psuje logowania — sesja działa do restartu."""
+        if self.store is None:
+            return
+        now = self.now()
+        live = {k: asdict(v) for k, v in self._sessions.items() if v.expires_at > now}
+        try:
+            self.store.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd, tmp = tempfile.mkstemp(dir=self.store.parent, prefix=".sessions-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump({"sessions": live}, f)
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, self.store)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+        except OSError:
+            return
 
     def client(self, redirect_uri: str) -> SuiteClient:
         if self._client is None or self._client.redirect_uri != redirect_uri:
@@ -353,7 +416,9 @@ class SuiteLogin:
             admin="admin" in person.roles,
         )
         with self._lock:
+            self._sessions = {k: v for k, v in self._sessions.items() if v.expires_at > self.now()}
             self._sessions[hashlib.sha256(session_id.encode()).hexdigest()] = session
+            self._save()
         return session_id, session
 
     def session(self, session_id: str | None) -> Session | None:
@@ -364,10 +429,12 @@ class SuiteLogin:
             found = self._sessions.get(key)
             if found is not None and found.expires_at < self.now():
                 del self._sessions[key]
+                self._save()
                 return None
         return found
 
     def end(self, session_id: str | None) -> None:
         if session_id:
             with self._lock:
-                self._sessions.pop(hashlib.sha256(session_id.encode()).hexdigest(), None)
+                if self._sessions.pop(hashlib.sha256(session_id.encode()).hexdigest(), None) is not None:
+                    self._save()

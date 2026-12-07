@@ -643,7 +643,10 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`).
 ### 8.2 Według aplikacji
 
 **DI Decision (pdi)**
-- Konsola jako usługa (DA4): dziś lokalna, jedna osoba; blokuje DI Team poza jednym komputerem, decyzję z
+- Konsola jako usługa (DA4; [plan](plan-da4-konsola-uslugi.md), decyzja DA4b z 2026-12-07: najpierw w Pythonie jako
+  trzeci kontener obok odbiornika i MCP, bez przepisywania na TS). Krok 1 zrobiony 2026-12-07: tryb usługi za proxy
+  (publiczny adres, tylko z logowaniem przez suitę, sesje na wolumenie, usługa `console` w compose); zostają pliki
+  zmiany z GitHuba zamiast klonu, API do odczytu dla tf i DI Definition oraz wpis w di-deploy. Do tego czasu konsola jest lokalna, dla jednej osoby; blokuje DI Team poza jednym komputerem, decyzję z
   komunikatora i wyszukiwanie po znaczeniu; kopie decyzji w tf i DI Definition czytają polecenie lokalne zamiast API.
   Do tego czasu skrzynka dla sesji lokalnej: `pdi-records inbox` (2026-12-07, `dbqm45/pdi#269`) daje bramki czekające
   na człowieka i decyzje od znacznika; tf czyta je przy starcie sesji i zapisuje decyzje bramek w
