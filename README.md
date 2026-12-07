@@ -59,7 +59,8 @@ przyjmuje tylko `tests.completed`. Wynik nie tworzy pozycji w skrzynce: trafia d
 (ten sam `execution_id` albo `id` zdarzenia drugi raz to duplikat; historia zostaje) i wiąże się ze zmianą po
 `change` albo po `items` (zadania wydanych linii). Konsola pokazuje przy bramce zmiany (Skrzynka) i na stronie śladu
 zmiany najnowszy wynik dla każdego commita: wynik, liczby, commit (zgodny albo nie z `artifact_commit` bramki),
-środowisko, zakres, zależności z atrapą (wynik nic o nich nie mówi), czas zakończenia, raport i odcisk
+środowisko, zakres, zależności z atrapą (wynik nic o nich nie mówi), czas zakończenia, kto uruchomił (`started_by`,
+kontrakt 0.35.0: osoba zalogowana w `qa login`; z CI pola nie ma), raport i odcisk
 (`fingerprint`); `change_context` w MCP podaje to samo jako dane. Na start tylko do wglądu — wynik nie zmienia stanu
 bramki, gotowości ani uruchamiania faz (decyzja właściciela 2026-12-01; blokowanie później, po danych).
 

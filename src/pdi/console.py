@@ -1607,6 +1607,9 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
     finished = r.get("finished_at") or r.get("occurred_at")
     if finished:
         parts.append(f"zakończone {_escape(finished)}")
+    who = _tests_started_by(r.get("started_by"))
+    if who:
+        parts.append(who)
     css = "decided" if outcome == "passed" else "open"
     out = [f'<p><span class="pill {css}">testy: {_escape(label)}</span> {" · ".join(parts)}</p>']
     if artifact_commit:
@@ -1642,6 +1645,17 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
     tail_parts.append(f"przebieg {_escape(r.get('execution_id'))}")
     out.append(f"<p><small>{' · '.join(tail_parts)}</small></p>")
     return f'<div class="tests">{"".join(out)}</div>'
+
+
+_STARTED_BY_KIND = {"automation": " (automat)", "agent": " (agent)"}
+
+
+def _tests_started_by(actor: Any) -> str:
+    """„uruchomił: <osoba>” z `started_by` (kontrakt 0.35.0; DI Quality po `qa login`), po escapie; bez pola nic."""
+    if not isinstance(actor, dict) or not actor.get("name"):
+        return ""
+    name = _escape(_sanitize_text(actor["name"], limit=100))
+    return f"uruchomił: {name}{_STARTED_BY_KIND.get(str(actor.get('kind')), '')}"
 
 
 def _tests_section(results: list[dict[str, Any]], artifact_commit: Any, *, shown: int, failures_shown: int) -> str:

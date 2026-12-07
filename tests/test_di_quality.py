@@ -168,6 +168,28 @@ def test_the_gate_card_shows_the_result_as_evidence(inbox: Inbox, registry: Regi
     assert '<a href="https://qa.example.com/executions/exec-1" target="_blank" rel="noopener noreferrer">' in card
     assert f"odcisk <code>sha256:{'3' * 64}</code>" in card
     assert "nie zmieniają stanu bramki" in card
+    assert "uruchomił" not in card  # bez started_by (CI)
+
+
+def test_the_card_names_who_started_the_run(inbox: Inbox, registry: Registry) -> None:
+    inbox.receive(gate_event(change="CHG-12", artifact_commit=ARTIFACT_COMMIT))
+    person = {"name": "Ola <b>Nowak</b>", "id": "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b", "kind": "human"}
+    event = quality_event(started_by=person)
+    event["contract_version"] = "0.35.0"
+    assert contract_errors("event", event) == []
+    inbox.receive(event)
+
+    card = _card(registry)
+
+    assert "zakończone 2026-12-01T09:30:00Z · uruchomił: Ola &lt;b&gt;Nowak&lt;/b&gt;</p>" in card
+    [latest] = context.reconstruct(registry, "CHG-12")["tests"]["latest"]
+    assert latest["started_by"] == person
+
+
+def test_an_automated_start_says_so() -> None:
+    assert console._tests_started_by({"name": "nightly", "kind": "automation"}) == "uruchomił: nightly (automat)"
+    assert console._tests_started_by({"kind": "human"}) == ""
+    assert console._tests_started_by("Ola") == ""
 
 
 def test_the_card_says_plainly_when_the_result_is_for_another_commit(inbox: Inbox, registry: Registry) -> None:
