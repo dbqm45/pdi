@@ -662,7 +662,7 @@ Zostało:
 3. `ANTHROPIC_API_KEY` dla propozycji i podsumowań DI Channels; aplikacja Atlassian dla DI Release i DI Definition
    (`CI_BOOTSTRAP_EMAIL`, poczta) **[serwer]**.
 4. DI Release nie ma czego pokazać w macierzy: suita wdraża obrazy przez `di-deploy` i nie zostawia wpisów GitHub
-   Deployments. Do rozstrzygnięcia, czy `di-deploy` ma je zapisywać po aktualizacji **[decyzja]**.
+   Deployments. Rozstrzygnięte 2026-12-08: zapisze je workflow wdrożenia z 8.1b.
 5. Klient Google jest w trybie Testing: logować się mogą tylko konta z listy Test users. Przed dopuszczeniem kolejnych
    osób trzeba je dopisać albo opublikować aplikację **[decyzja]**.
 6. Kwartalny `restore-check.sh` w kalendarzu (pierwszy 2027-03) **[serwer]**.
@@ -695,6 +695,34 @@ serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logo
 miejscu będzie publiczna strona suity (tryb Persuade z `PRODUCT.md`): czym jest suita, co jest dostępne, cennik,
 demo wideo i wejście do logowania. Zaprojektuje ją właściciel w tym samym design systemie. Do tego czasu zostaje
 przekierowanie. Strona startowa zalogowanego (krok 2) i publiczna strona to dwie różne rzeczy.
+
+### 8.1b Środowiska dev, test i prod (decyzja właściciela 2026-12-08)
+
+Do 2026-12-08 suita ma jedno środowisko: produkcję z 8.1, aktualizowaną ręcznie (`git pull` i `docker compose` na
+serwerze). Właściciel chce trzech środowisk. Osobnego QA na razie nie ma: przy jednej ścieżce wydań i jednej osobie
+jego rolę pełni test. QA dojdzie tak samo jak test, gdy ktoś spoza zespołu będzie sprawdzał wydania przed produkcją.
+
+| Środowisko | Gdzie | Adresy | Dane i aplikacje zewnętrzne |
+|---|---|---|---|
+| dev | laptop, `docker compose` (próba lokalna z README `di-deploy`) | `localhost` | dane przykładowe, bez Slacka |
+| test | druga, mała maszyna Hetzner Cloud (np. CX22), ten sam `di-deploy` | `*.test.deliveryintelligence.dev` | własny realm i konta testowe, własna GitHub App, aplikacja Slack i klient Google; bez Storage Box |
+| prod | serwer z 8.1 | `*.deliveryintelligence.dev` | bez zmian |
+
+Test stoi na osobnej maszynie, a nie jako drugi zestaw kontenerów na serwerze produkcji, żeby nie dzielić z nią
+pamięci i portów Caddy i żeby zmianę compose albo Caddyfile próbować tam, gdzie jej błąd nie zatrzyma produkcji.
+
+Wdrożenie przez GitHub:
+1. **GitHub Environments** `test` i `prod` w `dbqm45/di-deploy`, każde z własnymi sekretami (adres serwera, klucz SSH
+   tylko do wdrożeń, `known_hosts`). `prod` ma regułę *Required reviewers*: wdrożenie czeka na zatwierdzenie właściciela.
+2. **Workflow `deploy.yml`**: merge do `main` wdraża na test (`git pull`, `docker compose pull && up -d`,
+   `scripts/smoke.sh`), a po zatwierdzeniu te same wersje obrazów idą na prod, znów ze `smoke.sh`. Różnią się tylko
+   pliki `.env` i `env/` na serwerach; nie ma budowania osobno dla środowiska.
+3. Każde wdrożenie zapisuje wpis **GitHub Deployments** ze środowiskiem `test` albo `prod`, więc DI Release pokazuje w
+   swojej macierzy wdrożenia samej suity (zamyka punkt 4 z 8.1).
+
+Kolejność, każdy krok po sygnale właściciela: (a) `deploy.yml` z Environments i Deployments dla prod, na razie z
+ręcznym uruchomieniem; (b) opis środowiska test w `HETZNER.md` (maszyna, rekordy DNS `*.test`, osobne aplikacje
+zewnętrzne) **[serwer]**; (c) wdrożenie na test po merge'u i prod po zatwierdzeniu.
 
 ### 8.2 Według aplikacji
 
