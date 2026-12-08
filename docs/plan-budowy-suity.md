@@ -667,6 +667,35 @@ Zostało:
    osób trzeba je dopisać albo opublikować aplikację **[decyzja]**.
 6. Kwartalny `restore-check.sh` w kalendarzu (pierwszy 2027-03) **[serwer]**.
 
+### 8.1a Wspólny wygląd suity (następny krok od 2026-12-08)
+
+**Reguła: cała suita ma jeden wygląd** według „DI Suite Design System” (zasady, tokeny, komponenty powłoki, znaki
+aplikacji; ekrany w kanwie „DI Suite — wspólny design v3”, kontekst w `di-contract/PRODUCT.md`). Projekt jest gotowy
+od 2026-12-05, ale 2026-12-08 nie używa go jeszcze żadna aplikacja. Każda aplikacja musi na niego przejść. Nowy
+ekran powstaje od razu w nim, a zmiana starego ekranu nie dokłada starego wyglądu. Wygląd przenoszą tokeny (zmienne
+CSS) i opisane wzorce, nie wspólna biblioteka komponentów: aplikacje mają różne stosy. Komponenty React design systemu
+są wzorcem, a aplikacje na React mogą ich użyć wprost.
+
+Kolejność, każdy krok osobnym PR-em:
+1. **Tokeny** w `dbqm45/di-contract` `design/`: `tokens.json` z design systemu i generowany z niego `tokens.css`; CI
+   sprawdza zgodność i kontrast WCAG AA (`dbqm45/di-contract#83`). Aplikacje przypinają kopię jak kontrakt.
+2. **Admin Console (di-identity)**: powłoka (menu 248 px z przełącznikiem przestrzeni i sekcją Connected, pasek górny
+   z wyszukiwaniem i powiadomieniami, przełącznik aplikacji ze znakami) i jej strony. W tym kroku także **strona
+   startowa suity** dla każdego członka organizacji: logowanie, potem „Your apps” jak w przełączniku aplikacji.
+3. **DI Decision (pdi, Python)**: konsola decyzji, gdzie człowiek decyduje najczęściej.
+4. **DI Release (ShipScope, statyczny frontend)**: zamyka też tryb jasny (8.2).
+5. **DI Definition** i **DI Release Control** (React: komponenty design systemu wprost).
+6. **SprintDeck** (poza suitą, ten sam wygląd).
+
+W każdej aplikacji: tokeny, ta sama powłoka, stany jako `StatusPill` (ikona i słowo), jeden czarny przycisk na ekran,
+fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i kontrast WCAG 2.2 AA.
+
+**Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
+serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym
+miejscu będzie publiczna strona suity (tryb Persuade z `PRODUCT.md`): czym jest suita, co jest dostępne, cennik,
+demo wideo i wejście do logowania. Zaprojektuje ją właściciel w tym samym design systemie. Do tego czasu zostaje
+przekierowanie. Strona startowa zalogowanego (krok 2) i publiczna strona to dwie różne rzeczy.
+
 ### 8.2 Według aplikacji
 
 **DI Decision (pdi)**
@@ -773,7 +802,7 @@ Zostało:
   (wymaga planu GitHub albo publicznego repo) **[serwer]**. Test układu w przeglądarce w CI zrobiony 2026-12-07
   (`dbqm45/evdt-service-shipscope#155`: Chromium sprawdza wyrównanie macierzy, wspólne przewijanie flag i karty bez
   poziomego paska). Trybu jasnego nie robimy osobno: ShipScope i pozostałe aplikacje przejdą na wspólny wygląd
-  DI Suite.
+  DI Suite (8.1a, krok 4).
 
 **DI Release Control (evdt-shipscope-flags)**
 - Hosting — rozwiązany przez di-deploy po wyborze dostawcy; pierwszy konsument i walidacja FR-012 w usługach
