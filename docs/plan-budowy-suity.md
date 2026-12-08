@@ -637,19 +637,35 @@ DI Identity (`dbqm45/di-identity#41`, 0.1.30), `suite.yaml` od `dbqm45/di-contra
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
-1. Maszyna z Dockerem (6–8 GB RAM) i wybór dostawcy: Hetzner (DA4a) albo AWS **[decyzja] [serwer]**.
-2. Osiem rekordów DNS: `id.`, `shipscope.`, `pdi.`, `mcp.`, `decide.` (konsola DI Decision), `channels.`,
-   `definition.`, `control.` **[serwer]**.
-3. Klient OAuth Google (DI2); GitHub App i Atlassian (DI Release, DI Definition); aplikacja Slack i klucz
-   `ANTHROPIC_API_KEY` dla propozycji i podsumowań DI Channels **[serwer]**.
-4. Na maszynie wg `di-deploy/README.md` (próba lokalna z 2026-12-01 sprawdza całą suitę naraz, część 7,
-   `dbqm45/di-deploy#9`/`#10`); potem sprawdzić to, czego próba nie mogła: Let's Encrypt, logowanie
-   prawdziwym kontem Google, ShipScope → pdi przez publiczny adres (`safeFetch` odrzuca adresy prywatne).
-5. Po starcie: stały administrator Keycloak zamiast tymczasowego (tunel SSH), kopie poza maszyną (`BACKUP_REMOTE`,
-   np. Storage Box albo S3) **[decyzja]**, kwartalny `restore-check.sh` w kalendarzu, monitoring: `scripts/monitor.sh`
-   w cronie z webhookiem Slacka (`ALERT_WEBHOOK_URL`) i zewnętrzny „dead man's switch” (`MONITOR_PING_URL`, np.
-   healthchecks.io) — skrypt jest w di-deploy od 2026-11-30 (`dbqm45/di-deploy#2`), konta i adresy **[serwer]**.
-6. Connector MCP w Claude.ai: adres zwrotny Claude.ai w kliencie `di-decision-mcp` **[serwer]**.
+**Suita działa na serwerze od 2026-12-08.** Dostawca: Hetzner Cloud, Helsinki (DA4a), maszyna x86 z 8 GB RAM.
+Adresy: `*.deliveryintelligence.dev`, nazwami produktów zamiast nazw repozytoriów (`identity.`, `release.`,
+`release-control.`, `decision.`, `decision-events.`, `decision-mcp.`, `channels.`, `definition.`). Uruchomiono ją wg
+`di-deploy/HETZNER.md` (`dbqm45/di-deploy#15`), z obrazami wydania 2026.11 z `suite.yaml`.
+
+Sprawdzenie: `smoke.sh` przechodzi we wszystkich 20 punktach. Działają: certyfikaty Let's Encrypt, logowanie
+prawdziwym kontem Google, organizacja `di` z administratorem w Admin Console, DI Release z GitHub App i śledzonymi
+repozytoriami, DI Channels połączony ze Slackiem. Po starcie zrobione: stały administrator Keycloak przez `kcadm`
+(bez tunelu), codzienna kopia na Hetzner Storage Box z udaną próbą odtworzenia, `monitor.sh` co 5 minut z alarmami
+na prywatny kanał Slacka i healthchecks.io.
+
+Pierwsze uruchomienie wykazało i poprawiło:
+- `org add-member` nie znajdował organizacji po aliasie, bo wyszukiwanie Keycloak dopasowuje nazwę, a nie alias:
+  `dbqm45/di-identity#42` (0.1.31, w `suite.yaml` od `dbqm45/di-contract#82`).
+- `HETZNER.md` obiecywał start DI Release i DI Channels bez kluczy; brakowało w nim też swapu, czekania na Keycloak i
+  ponownego logowania: `dbqm45/di-deploy#16`.
+- `backup.sh` nie czytał `BACKUP_REMOTE` z `.env`; opis GitHub App, aplikacji Slack, Storage Box i stałego
+  administratora: `dbqm45/di-deploy#17`.
+
+Zostało:
+1. Connector MCP w Claude.ai: adres zwrotny Claude.ai w kliencie `di-decision-mcp` **[serwer]**.
+2. DI Decision ↔ tf: sekret nadawcy z `env/pdi.env` w ustawieniach fabryki, `PDI_URL` w tf **[serwer]**.
+3. `ANTHROPIC_API_KEY` dla propozycji i podsumowań DI Channels; aplikacja Atlassian dla DI Release i DI Definition
+   (`CI_BOOTSTRAP_EMAIL`, poczta) **[serwer]**.
+4. DI Release nie ma czego pokazać w macierzy: suita wdraża obrazy przez `di-deploy` i nie zostawia wpisów GitHub
+   Deployments. Do rozstrzygnięcia, czy `di-deploy` ma je zapisywać po aktualizacji **[decyzja]**.
+5. Klient Google jest w trybie Testing: logować się mogą tylko konta z listy Test users. Przed dopuszczeniem kolejnych
+   osób trzeba je dopisać albo opublikować aplikację **[decyzja]**.
+6. Kwartalny `restore-check.sh` w kalendarzu (pierwszy 2027-03) **[serwer]**.
 
 ### 8.2 Według aplikacji
 
@@ -663,7 +679,7 @@ DI Identity (`dbqm45/di-identity#41`, 0.1.30), `suite.yaml` od `dbqm45/di-contra
   24.41.0) i DI Definition (`CI_PDI_URL`, własne konto usługowe, `dbqm45/ci_for_sdlc#175`, 0.1.85; rola z
   `dbqm45/di-identity#36`). Krok 4 tego samego dnia: usługa `pdi-console` w di-deploy pod `DECIDE_DOMAIN`, za Caddy,
   sekret klienta z `suite-secrets.sh` (`dbqm45/di-deploy#12`). Token dla osoby w tf bez skryptu zrobiony 2026-12-08
-  (`tf login`, S4, niżej). Zostaje uruchomienie na serwerze (8.1). Bez `PDI_URL` tf dalej czyta lokalnie `pdi-records inbox`
+  (`tf login`, S4, niżej). Suita działa na serwerze od 2026-12-08 (8.1); zostaje połączenie z tf tam (8.1, punkt 2). Bez `PDI_URL` tf dalej czyta lokalnie `pdi-records inbox`
   (`dbqm45/pdi#269`, `dbqm45/tf#491`).
 - AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; DV2 część 2 (polityka bramek wg ryzyka, po danych);
   DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
@@ -751,7 +767,7 @@ DI Identity (`dbqm45/di-identity#41`, 0.1.30), `suite.yaml` od `dbqm45/di-contra
   potwierdzenie admina w Settings zamiast od razu trafiać na PROD.
 - Brak incydentów (CFR, MTTR) i połączenia z DI Release Control; „konektor platformy flag” w ROADMAP dotyczy
   zewnętrznych platform (np. LaunchDarkly) **[decyzja]**.
-- Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastępowane przez jego skrypty i monitoring z 8.1.
+- Kopia poza Renderem i zewnętrzny monitor — przy di-deploy zastąpione jego skryptami i monitoringiem (8.1, działa od 2026-12-08).
 - `JIRA_WEBHOOK_REQUIRE_EXP=1` na produkcji po kilku tygodniach bez tokenu bez `exp`.
 - Rola tylko do odczytu dla osób z suity (dziś `viewer` → member) **[decyzja]**; reguła ochrony `main`
   (wymaga planu GitHub albo publicznego repo) **[serwer]**. Test układu w przeglądarce w CI zrobiony 2026-12-07
