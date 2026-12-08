@@ -653,8 +653,8 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wyd
   tylko na `/decisions/changes` (`#286`). Na API przeszły tf (`PDI_URL`, token z `TF_PDI_TOKEN_CMD`, `dbqm45/tf#495`,
   24.41.0) i DI Definition (`CI_PDI_URL`, własne konto usługowe, `dbqm45/ci_for_sdlc#175`, 0.1.85; rola z
   `dbqm45/di-identity#36`). Krok 4 tego samego dnia: usługa `pdi-console` w di-deploy pod `DECIDE_DOMAIN`, za Caddy,
-  sekret klienta z `suite-secrets.sh` (`dbqm45/di-deploy#12`). Zostaje uruchomienie na serwerze (8.1) i token dla
-  osoby w tf bez skryptu (`tf login`, S4). Bez `PDI_URL` tf dalej czyta lokalnie `pdi-records inbox`
+  sekret klienta z `suite-secrets.sh` (`dbqm45/di-deploy#12`). Token dla osoby w tf bez skryptu zrobiony 2026-12-08
+  (`tf login`, S4, niżej). Zostaje uruchomienie na serwerze (8.1). Bez `PDI_URL` tf dalej czyta lokalnie `pdi-records inbox`
   (`dbqm45/pdi#269`, `dbqm45/tf#491`).
 - AN2 incydenty (CFR, MTTR; czeka na G8 **[decyzja]**), AN3 baseline wartości; DV2 część 2 (polityka bramek wg ryzyka, po danych);
   DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
@@ -682,14 +682,17 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wyd
 **DI Agent Factory (tf)**
 - Zrobione 2026-12-01–06: kolejka i wysyłka zdarzeń przebiegu do suity z poziomami (S1–S3, `dbqm45/tf#481`/`#482`),
   `tf work` w osobnych slotach z portami (`#486`) i czuwanie nad PR (`tf work --prs`, `#487`), decyzje agenta z
-  `source.tool` (`#489`). Od 24.41.0 (`#495`) skrzynka i kopia decyzji suity z API pdi. Zostają S4–S7 (`tf login`,
-  ustawienia firmy i wersja fabryki z suity, dashboard w suicie); S4 jest odblokowane, bo API pdi już jest, reszta
-  czeka na API suity (`docs/todo.md`).
+  `source.tool` (`#489`). Od 24.41.0 (`#495`) skrzynka i kopia decyzji suity z API pdi. S4 zrobione 2026-12-08: `tf login` /
+  `whoami` / `token` / `logout` (kod urządzenia z PKCE, sesja offline: 24 h bezczynności, najwyżej 14 dni), mode-pdi
+  bierze token z tej sesji, gdy nie ma `TF_PDI_TOKEN_CMD` (`dbqm45/tf#496`, `#497`, 24.42.0); klient
+  `di-agent-factory-cli` w realmie (`dbqm45/di-identity#37`, 0.1.28), API pdi przyjmuje jego tokeny osób (`#288`);
+  `suite.yaml`: `dbqm45/di-contract#77`. Zostają S5–S7 (ustawienia firmy i wersja fabryki z suity, dashboard w
+  suicie); czekają na API suity (`docs/todo.md`).
 - Bramki B4/B5 z fabryki (dziś B1–B3 i design-review) **[decyzja]**.
 - Pętla przeglądu PR w GitHub Actions — sprawdzić, czy płatność konta jeszcze blokuje **[serwer]**.
 - Przegląd luk integracji z pdi L1–L10 zrobiony 2026-12-07 (`dbqm45/tf#490`): zamknięte L1, L2, L4, L7, L9; L3 + L10
   zrobione lokalnie (skrzynka wyżej, `#491`); L5, L6, L8 zostają przy R5–R6 ci_for_sdlc (R2–R4 zrobione
-  2026-12-07), S7 i S4.
+  2026-12-07) i S7.
 - Spójność spec/plan/zadania w mode-pdi zrobiona 2026-12-07 (`dbqm45/tf#493`, 24.40.0; `suite.yaml`:
   `dbqm45/di-contract#73`): sekcja `## Decisions` w `plan.md` (decyzja → cięcia → wymaganie → jak albo „n/a — powód”),
   pola `reversibility`, `verify` i `supersedes` we wpisach `decisions.md`, wysyłane do pdi jako `reversibility`,
