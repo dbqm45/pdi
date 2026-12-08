@@ -83,7 +83,7 @@ trzy warunki niżej.
 | di-ai-registry | DI AI Registry | później | razem z bramką modeli | właściciel |
 | di-assistant | DI Assistant | później | po kanałach i bramce `operational-ai` | właściciel |
 | di-team | DI Team | tylko jeśli osobny produkt | po pierwszym zespole (G6/P1) | właściciel |
-| di-admin | DI Admin Console | tylko jeśli konsola zarządza kilkoma usługami | po AC3–AC4 (§2b) | właściciel |
+| di-admin | DI Admin Console | nie teraz (DS3, 2026-12-08): konsola zostaje w di-identity | gdy konsola dostanie własne dane albo własny rytm wydań (DS3) | właściciel |
 
 Nazwy nowych repo różnią się od roboczych z planu programu (`ai-gateway`, `ai-registry`, `assistant`, `channels`,
 `team`): prefiks `di-` i nazwa produktu z D-P8. Do potwierdzenia przy zakładaniu.
@@ -126,16 +126,21 @@ wskazać nowego wystawcę), konsola DI Decision przy przejściu na usługę, ci_
 
 ### 2b. Admin Console (dopisane 2026-11-22)
 
-Stan: nie istnieje. Ustawienia administratora są dziś rozproszone: organizacje, role i panel operatora
+Stan 2026-11-22: nie istnieje. Ustawienia administratora są dziś rozproszone: organizacje, role i panel operatora
 w DI Definition, ustawienia i audyt w DI Release, reguły i powiadomienia w DI Release Control; DI Decision nie ma
 żadnych ustawień w interfejsie.
+
+Stan 2026-12-08: AC1–AC4 zrobione w `dbqm45/di-identity` (strony organizacji, osób i ról, Applications,
+Connections, Operating model i Channels; szczegóły w §8.2). Konsola zmienia ustawienia trzech usług, ale nie trzyma
+ich kopii, więc zostaje w di-identity bez osobnego repo `di-admin` (decyzja DS3 w [`decyzje.md`](decyzje.md), z
+warunkami powrotu: własne dane konsoli, własny rytm wydań albo przewaga kodu innych usług w di-identity).
 
 **Co to jest.** Jedno miejsce, w którym administrator klienta konfiguruje suitę. Nazwa produktu: DI Admin Console
 [nazwa robocza, do potwierdzenia jak pozostałe]. Usługa wspólna, widoczna tylko dla administratorów.
 
 **Gdzie mieszka.** Na start jako interfejs usługi tożsamości w repo `di-identity`: pierwsze rzeczy, którymi się
 administruje (organizacja, ludzie, uprawnienia do produktów), to dane tej usługi. Osobne repo `di-admin` dopiero
-wtedy, gdy konsola zacznie zarządzać ustawieniami kilku usług naraz.
+wtedy, gdy konsola zacznie zarządzać ustawieniami kilku usług naraz (po AC3–AC4 rozstrzygnięte: nie teraz, DS3).
 
 **Zakres, w kolejności budowy:**
 
