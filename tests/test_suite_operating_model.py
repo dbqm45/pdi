@@ -205,3 +205,34 @@ def test_without_the_secret_there_is_no_route(registry: Registry) -> None:
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_model_schema_agrees_with_the_pinned_contract() -> None:
+    """Schemat w pdi i `$defs.model` kontraktu 0.36.0 przyjmują i odrzucają te same modele."""
+    import json
+    from pathlib import Path
+
+    from jsonschema import Draft202012Validator
+
+    from pdi import operating_model
+
+    root = Path(__file__).resolve().parents[1] / "contract"
+    contract = Draft202012Validator(json.loads((root / "operating-model.schema.json").read_text(encoding="utf-8")))
+    ours = Draft202012Validator(operating_model.SCHEMA)
+    example = json.loads((root / "examples" / "operating-model.json").read_text(encoding="utf-8"))
+    person = {"name": "Ola", "id": "p-ola"}
+    cases = [
+        example,
+        {"decider": person},
+        {"decider": person, "deputy": None},
+        {"deputy": person},
+        {"decider": {**person, "email": "o@x"}},
+        {"decider": person, "business_days": 21},
+        {"decider": person, "service_owner": "never"},
+        {"decider": person, "types": {"Gate B3": {}}},
+        {"decider": person, "types": {"gate.b3": {"owner": person}}},
+        {"decider": person, "updated_at": "yesterday"},
+        {"decider": person, "extra": 1},
+    ]
+    for case in cases:
+        assert contract.is_valid(case) == ours.is_valid(case), case
