@@ -603,7 +603,7 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 - **Stan kopii kontraktu, tożsamości i połączenia DI Release z DI Release Control** nie jest w planie programu
   opisany; §1 tego dokumentu go dopisuje.
 
-## 8. Co zostało (stan 2026-12-07)
+## 8. Co zostało (stan 2026-12-08)
 
 Zebrane z TODO, ROADMAP i planów każdego repo (odczyt 2026-11-30, uzupełniony 2026-12-07). Oznaczenia:
 **[serwer]** — potrzebna maszyna, domena, konto albo pieniądze; **[decyzja]** — decyzja właściciela. Kolejność w każdej liście:
@@ -624,7 +624,9 @@ decyzji (N1, `dbqm45/di-contract#61`). Tego samego dnia wszystkie produkty z prz
 nie pokazuje rozbieżności. Tego samego dnia kontrakt 0.35.0 dodał opcjonalne `started_by` w `tests.completed`
 (`dbqm45/di-contract#74`); przypięte są pdi (`#280`) i qa-platform (`#5`), reszta zostaje na 0.34.0, dopóki tego
 zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wydania z DA4 (tf 24.41.0, DI Definition
-0.1.85, DI Identity 0.1.27) są w `suite.yaml` od `dbqm45/di-contract#76`.
+0.1.85, DI Identity 0.1.27) są w `suite.yaml` od `dbqm45/di-contract#76`. 2026-12-08 kontrakt 0.36.0 dodał schemat
+modelu operacyjnego (AC3, `dbqm45/di-contract#78`); przypięte są pdi (`#290`) i DI Identity (`dbqm45/di-identity#39`,
+0.1.29), reszta zostaje na 0.34.0/0.35.0, dopóki go nie czyta.
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
@@ -670,8 +672,11 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wyd
   rejestrze (albo `PDI_OPERATING_MODEL`), `pdi-records operating-model check|show`, decydent i zastępca per typ
   decyzji, nieobecności zapisywane w konsoli (strona „Operating model”), właściciel usługi z katalogu `inform` albo
   `may` (rozstrzyga pytanie z AN4), `authority` w zapisanej decyzji. Edycja modelu w konsoli przez admina
-  zrobiona 2026-12-07 (reguła domyślna i reguły typów, historia zmian); zostaje edycja w Admin Console (AC3, po
-  konsoli jako usłudze); godziny ciszy zostają w DI Channels (AC4); dzienny skrót idzie dalej do jednego zatwierdzającego.
+  zrobiona 2026-12-07 (reguła domyślna i reguły typów, historia zmian). AC3 zrobione 2026-12-08
+  ([plan](https://github.com/dbqm45/di-identity/blob/main/docs/plan-admin-console-ac3.md)): z `PDI_SUITE_ADMIN_SECRET`
+  odbiornik daje konsoli suity podpisane `GET`/`PUT /api/suite/operating-model` (`#290`), Admin Console ma stronę
+  „Operating model” edytowaną tylko z `di-decision:admin` (`dbqm45/di-identity#39`), sekret pary z `init.sh`
+  (`dbqm45/di-deploy#13`); godziny ciszy zostają w DI Channels (AC4); dzienny skrót idzie dalej do jednego zatwierdzającego.
 - Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
   dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
   (`#255`) z DI Channels, MCP zapisuje problem z rozmowy ze sprawdzonymi cytatami (`#253`).
@@ -750,7 +755,8 @@ zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wyd
   (`#23`), strona Connections z narzędziami i stanem, który zgłaszają DI Release, DI Definition, DI Decision i
   DI Channels (`#21`, `#22`, `#24`; sekrety w di-deploy `#5`/`#6`), role nadawane per organizacja (`#25`–`#30`).
   Od 0.1.27 (`#36`) role tylko dla kont usługowych (`serviceOnlyRoles`, nie do nadania osobie ani agentowi):
-  `di-decision:decisions-reader` dla DI Definition.
+  `di-decision:decisions-reader` dla DI Definition. Od 0.1.29 strona Operating model (AC3, `#39`): model DI Decision
+  przez API pdi, bez kopii w konsoli.
 - Zostaje krok 2 Connections („połącz raz”, decyzja: później, gdy będzie wiadomo, ile organizacji i jak często
   wygasają zgody); zaproszenia e-mailem (brak SMTP) **[serwer]**.
 - Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
