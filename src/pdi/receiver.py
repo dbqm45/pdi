@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pdi import agents_pause, form, suite_connections
+from pdi import agents_pause, form, suite_connections, suite_operating_model
 from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import BadSignature, Inbox, InvalidEvent, verify_signature
@@ -69,6 +69,7 @@ def make_server(
     form_token: str | None = None,
     console: suite_connections.ConsoleLink | None = None,
     dispatch: DispatchConfig | None = None,
+    admin: suite_operating_model.AdminLink | None = None,
 ) -> HTTPServer:
     """Serwer HTTP odbiornika; `secrets`: nadawca → sekret podpisu; `form_token` włącza formularz zgłoszeń;
     `port=0` wybiera wolny port (testy)."""
@@ -77,6 +78,11 @@ def make_server(
         return bool(form_token) and hmac.compare_digest(given.encode(), str(form_token).encode())
 
     class Handler(BaseHTTPRequestHandler):
+        def do_PUT(self) -> None:  # noqa: N802
+            if urlsplit(self.path).path == suite_operating_model.MODEL_PATH:
+                return self._operating_model("PUT")
+            return self._answer(405, {"error": "PUT tylko na " + suite_operating_model.MODEL_PATH + "."})
+
         def do_POST(self) -> None:  # noqa: N802 — nazwa wymagana przez http.server
             if self.path == "/problems":
                 return self._form_post()
@@ -131,6 +137,8 @@ def make_server(
                 return self._agents_status(url.query)
             if url.path == suite_connections.SUMMARY_PATH:
                 return self._connections(url.query)
+            if url.path == suite_operating_model.MODEL_PATH:
+                return self._operating_model("GET")
             sender = url.path.removeprefix(PREFIX) if url.path.startswith(PREFIX) else ""
             if sender in SENDERS:
                 return self._ping(sender)
@@ -184,6 +192,48 @@ def make_server(
                 dispatch or DispatchConfig(repo=None), inbox.changes.all(status=None)
             )
             self._answer(200, suite_connections.summary(organization, console.organization, connection, clock()))
+
+        def _operating_model(self, method: str) -> None:
+            """Model operacyjny dla konsoli suity (AC3): podpis nad `<ts>.<METODA>.<ścieżka z zapytaniem>.<treść>`."""
+            if admin is None:
+                return self._answer(404, {"error": "Nie ma takiej strony."})
+            body = b""
+            if method == "PUT":
+                length = self.headers.get("content-length", "")
+                if not length.isdigit():
+                    return self._answer(411, {"error": "Brak Content-Length."})
+                if int(length) > MAX_BODY:
+                    return self._answer(413, {"error": f"Treść większa niż {MAX_BODY} bajtów."})
+                body = self.rfile.read(int(length))
+            try:
+                verify_signature(
+                    admin.secret,
+                    self.headers.get("x-di-timestamp"),
+                    f"{method}.{self.path}.".encode() + body,
+                    self.headers.get("x-di-signature"),
+                    now=clock(),
+                )
+            except BadSignature as e:
+                return self._answer(401, {"error": str(e)})
+            organization = suite_connections.organization_of(urlsplit(self.path).query)
+            if organization is None:
+                return self._answer(400, {"error": "organization: jeden alias organizacji suity."})
+            if organization != admin.organization:
+                return self._answer(404, {"error": "Ta instalacja DI Decision obsługuje inną organizację."})
+            if method == "GET":
+                return self._answer(200, suite_operating_model.console_state(inbox.registry, organization))
+            try:
+                update = json.loads(body)
+            except (ValueError, UnicodeDecodeError):
+                return self._answer(400, {"error": "Treść nie jest poprawnym JSON."})
+            try:
+                state = suite_operating_model.console_update(inbox.registry, organization, update)
+            except suite_operating_model.BadUpdate as e:
+                refusal: dict[str, Any] = {"error": str(e)}
+                if e.problems:
+                    refusal["problems"] = e.problems
+                return self._answer(e.status, refusal)
+            self._answer(200, state)
 
         def _ping(self, sender: str) -> None:
             """Podpisany ping nadawcy: sprawdza sekret, niczego nie zapisuje."""
@@ -295,10 +345,18 @@ def main() -> None:
     )
     try:
         console = suite_connections.ConsoleLink.from_env()
+        admin = suite_operating_model.AdminLink.from_env()
     except ValueError as e:
         raise SystemExit(str(e)) from e
     server = make_server(
-        inbox, secrets, host=host, port=port, form_token=form_token, console=console, dispatch=DispatchConfig.from_env()
+        inbox,
+        secrets,
+        host=host,
+        port=port,
+        form_token=form_token,
+        console=console,
+        dispatch=DispatchConfig.from_env(),
+        admin=admin,
     )
     shipscope = ShipScopeConfig.from_env()
     if shipscope.url:
@@ -307,6 +365,7 @@ def main() -> None:
         *(PREFIX + s for s in secrets),
         *(["/problems/new"] if form_token else []),
         *([suite_connections.SUMMARY_PATH] if console else []),
+        *([suite_operating_model.MODEL_PATH] if admin else []),
     ])  # fmt: skip
     sys.stderr.write(f"pdi-receiver: nasłuchuje na http://{host}:{port} ({paths})\n")
     server.serve_forever()

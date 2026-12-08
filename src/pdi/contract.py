@@ -23,6 +23,7 @@ SCHEMA_NAMES = (
     "reconstruction",
     "design_links",
     "connections_summary",
+    "operating_model",
     "service_catalog",
 )
 # Schematy plików zestawu wzorcowego kształtu historyjki (dla testów tf i ci_for_sdlc, nie dla wymiany danych).

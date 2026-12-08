@@ -240,8 +240,18 @@ decydujących, którzy logowali się do konsoli, i już wpisanych w model. Zapis
   zostaje w historii).
 
 Zły plik i plik spod `PDI_OPERATING_MODEL` (zarządzany gdzie indziej) konsola tylko pokazuje; poprawia się je
-ręcznie. Edycja w Admin Console suity to etap AC3 (plan budowy suity §2b): Admin Console zmieni ustawienie przez
-API DI Decision, bez własnej kopii, gdy pdi będzie działać jako usługa.
+ręcznie.
+
+**Z konsoli suity (AC3,** [plan](https://github.com/dbqm45/di-identity/blob/main/docs/plan-admin-console-ac3.md)**).**
+Admin Console czyta i zmienia model przez odbiornik pdi, bez własnej kopii (kontrakt 0.36.0,
+`operating-model.schema.json`): `GET` i `PUT /api/suite/operating-model?organization=<alias>`, tylko z
+`PDI_SUITE_ADMIN_SECRET` (co najmniej 32 znaki, inny niż `PDI_SUITE_CONNECTIONS_SECRET`) i `PDI_SUITE_ORGANIZATION`;
+bez nich tras nie ma (404) i zostaje strona w konsoli pdi. Podpis `X-DI-Signature: v1=HMAC-SHA256(sekret,
+"<timestamp>.<METODA>.<ścieżka z zapytaniem>.<treść>")`, okno 5 minut (`src/pdi/suite_operating_model.py`). pdi ufa
+podpisowi i autorowi z podpisanej treści; rolę `di-decision:admin` autora sprawdza konsola. Zapis to ten sam
+`operating_model.save()` co w konsoli pdi (409 przy nieaktualnym `base`, 422 ze złym modelem, 403 dla pliku spod
+`PDI_OPERATING_MODEL` albo złego pliku), a wpis w historii ma autora z konsoli i dopisek „via Admin Console”.
+Odpowiedź nie niesie treści pliku przed i po.
 
 ## 13. Poziomy L0–L5 a poziomy autonomii (AN7)
 

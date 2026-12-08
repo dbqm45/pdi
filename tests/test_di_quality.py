@@ -175,7 +175,7 @@ def test_the_card_names_who_started_the_run(inbox: Inbox, registry: Registry) ->
     inbox.receive(gate_event(change="CHG-12", artifact_commit=ARTIFACT_COMMIT))
     person = {"name": "Ola <b>Nowak</b>", "id": "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b", "kind": "human"}
     event = quality_event(started_by=person)
-    event["contract_version"] = "0.35.0"
+    event["contract_version"] = "0.36.0"
     assert contract_errors("event", event) == []
     inbox.receive(event)
 
