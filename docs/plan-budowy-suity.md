@@ -626,7 +626,9 @@ nie pokazuje rozbieżności. Tego samego dnia kontrakt 0.35.0 dodał opcjonalne 
 zdarzenia nie wysyła ani nie czyta (`suite.yaml`: `dbqm45/di-contract#75`). Wydania z DA4 (tf 24.41.0, DI Definition
 0.1.85, DI Identity 0.1.27) są w `suite.yaml` od `dbqm45/di-contract#76`. 2026-12-08 kontrakt 0.36.0 dodał schemat
 modelu operacyjnego (AC3, `dbqm45/di-contract#78`); przypięte są pdi (`#290`) i DI Identity (`dbqm45/di-identity#39`,
-0.1.29), reszta zostaje na 0.34.0/0.35.0, dopóki go nie czyta.
+0.1.29), reszta zostaje na 0.34.0/0.35.0, dopóki go nie czyta. Tego samego dnia kontrakt 0.37.0 dodał schemat
+ustawień DI Channels (AC4, `dbqm45/di-contract#80`); przypięte są DI Channels (`dbqm45/di-channels#30`, 0.1.14) i
+DI Identity (`dbqm45/di-identity#41`, 0.1.30), `suite.yaml` od `dbqm45/di-contract#81`.
 
 ### 8.1 Uruchomienie na serwerze (tylko właściciel)
 
@@ -677,6 +679,13 @@ modelu operacyjnego (AC3, `dbqm45/di-contract#78`); przypięte są pdi (`#290`) 
   odbiornik daje konsoli suity podpisane `GET`/`PUT /api/suite/operating-model` (`#290`), Admin Console ma stronę
   „Operating model” edytowaną tylko z `di-decision:admin` (`dbqm45/di-identity#39`), sekret pary z `init.sh`
   (`dbqm45/di-deploy#13`); godziny ciszy zostają w DI Channels (AC4); dzienny skrót idzie dalej do jednego zatwierdzającego.
+  AC4 zrobione 2026-12-08 ([plan](https://github.com/dbqm45/di-identity/blob/main/docs/plan-admin-console-ac4.md)):
+  DI Channels trzyma ustawienia powiadomień (godziny ciszy, zatwierdzający zapasowy, obserwowane kanały, propozycje
+  problemów i decyzji) w pliku na wolumenie i z `SUITE_ADMIN_SECRET` daje konsoli podpisane `GET`/`PUT
+  /api/suite/channels-settings` (`dbqm45/di-channels#30`); Admin Console ma stronę „Channels” ze stanem instalacji
+  Slacka, edytowaną z `di-admin:admin` i `di-channels:admin` (`dbqm45/di-identity#41`); sekret pary z `init.sh`
+  (`dbqm45/di-deploy#14`). Zmienna środowiskowa wygrywa z plikiem (pole w konsoli tylko do odczytu); token Slacka
+  zostaje w środowisku DI Channels; Teams poza AC4.
 - Karta zatwierdzenia jako MCP App zrobiona 2026-12-01 (`dbqm45/pdi#250`); zostaje pomiar czasu zapisu (W2) w
   dogfoodingu. Zrobione 2026-12-06: odbiornik przyjmuje `problem.reported` (nowy PRB, `#254`) i `decision.recorded`
   (`#255`) z DI Channels, MCP zapisuje problem z rozmowy ze sprawdzonymi cytatami (`#253`).
@@ -756,7 +765,8 @@ modelu operacyjnego (AC3, `dbqm45/di-contract#78`); przypięte są pdi (`#290`) 
   DI Channels (`#21`, `#22`, `#24`; sekrety w di-deploy `#5`/`#6`), role nadawane per organizacja (`#25`–`#30`).
   Od 0.1.27 (`#36`) role tylko dla kont usługowych (`serviceOnlyRoles`, nie do nadania osobie ani agentowi):
   `di-decision:decisions-reader` dla DI Definition. Od 0.1.29 strona Operating model (AC3, `#39`): model DI Decision
-  przez API pdi, bez kopii w konsoli.
+  przez API pdi, bez kopii w konsoli. Od 0.1.30 strona Channels (AC4, `#41`): stan instalacji Slacka i ustawienia
+  DI Channels przez jego API.
 - Zostaje krok 2 Connections („połącz raz”, decyzja: później, gdy będzie wiadomo, ile organizacji i jak często
   wygasają zgody); zaproszenia e-mailem (brak SMTP) **[serwer]**.
 - Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
@@ -775,7 +785,8 @@ modelu operacyjnego (AC3, `dbqm45/di-contract#78`); przypięte są pdi (`#290`) 
   wydanie 0.1.10): odpowiedź w wątku model ocenia z wcześniejszymi wiadomościami wątku (do 20), więc krótka zgoda daje
   decyzję, do której doszedł wątek; w długim wątku kontekstem jest pierwsza wiadomość i najnowsze przed odpowiedzią
   (`#27`, wydanie 0.1.11). „Summarize thread” czyta długi wątek stronami i daje modelowi pierwszą wiadomość i
-  najnowsze ze znacznikiem pominiętych (`#29`, wydanie 0.1.13).
+  najnowsze ze znacznikiem pominiętych (`#29`, wydanie 0.1.13). Ustawienia powiadomień na wolumenie i API dla
+  konsoli suity (AC4, `#30`, wydanie 0.1.14).
 - Głosowanie, odpowiedzi w wątku, Teams.
 
 **DI Quality (qa-platform)** — połączona 2026-12-01: `qa` wysyła `tests.completed` do pdi (`dbqm45/qa-platform#2`,
@@ -790,7 +801,8 @@ bramce (`#280`). CI nie loguje się. Sesja trwa tyle, co sesja SSO realmu (bez `
 (`problem.reported` z DI Channels, `#52`), 0.32.0 (`source.kind: agent` z `source.tool`, `#53`),
 0.33.0 (katalog usług i właścicieli AN4, `service-catalog.schema.json`, `#56`: usługa → właściciel i zastępca →
 zależności → repozytoria, nazwa jak `applies_to.components`, bez e-maili), 0.34.0 (`authority` w decyzji:
-decydent, zastępca, eskalacja albo właściciel usługi; N1, `#61`), 0.35.0 (`started_by` w `tests.completed`, `#74`). Schemat incydentu (AN2) nie istnieje; konwencje
+decydent, zastępca, eskalacja albo właściciel usługi; N1, `#61`), 0.35.0 (`started_by` w `tests.completed`, `#74`), 0.36.0 (model operacyjny, AC3, `#78`), 0.37.0 (ustawienia
+DI Channels, AC4, `#80`). Schemat incydentu (AN2) nie istnieje; konwencje
 `acceptance_criteria` (DG1–DG2) i `jira.release_line` (DG4) wciąż „nieprzyjęte” **[decyzja]**.
 
 **sprintdeck (poza suitą)** — wdrożenie (Supabase Frankfurt, Vercel, domena, Turnstile, polityka prywatności i
