@@ -667,7 +667,7 @@ Zostało:
    osób trzeba je dopisać albo opublikować aplikację **[decyzja]**.
 6. Kwartalny `restore-check.sh` w kalendarzu (pierwszy 2027-03) **[serwer]**.
 
-### 8.1a Wspólny wygląd suity (następny krok od 2026-12-08)
+### 8.1a Wspólny wygląd suity (od 2026-12-08; kroki 1–2 zrobione 2026-12-09, następny krok 3)
 
 **Reguła: cała suita ma jeden wygląd** według „DI Suite Design System” (zasady, tokeny, komponenty powłoki, znaki
 aplikacji; ekrany w kanwie „DI Suite — wspólny design v3”, kontekst w `di-contract/PRODUCT.md`). Projekt jest gotowy
@@ -689,6 +689,30 @@ Kolejność, każdy krok osobnym PR-em:
 
 W każdej aplikacji: tokeny, ta sama powłoka, stany jako `StatusPill` (ikona i słowo), jeden czarny przycisk na ekran,
 fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i kontrast WCAG 2.2 AA.
+
+**Stan 2026-12-09: kroki 1 i 2 zrobione i wdrożone** na produkcję (`dbqm45/di-deploy#21`–`#26`).
+- Krok 1: tokeny w `dbqm45/di-contract#83`.
+- Krok 2: Admin Console według planu `docs/plan-admin-console-wyglad.md` w di-identity (`dbqm45/di-identity#43`):
+  - powłoka, tokeny przypięte z `design/` (`tools/design-pin.json`), Inter z własnego serwera, jeden arkusz, CSP bez
+    `'unsafe-inline'` (`#44`, 0.1.32);
+  - pytanie na osobnej stronie przed każdym działaniem niszczącym (`#45`, 0.1.33);
+  - strona startowa suity dla każdego członka organizacji: „Your apps” i „More in the suite”; strony konsoli dalej
+    tylko z `di-admin:admin`, członek dostaje 403 z linkiem do strony startowej (`#46`, 0.1.34);
+  - sekcja Connected w menu: narzędzia z logo (simple-icons, CC0) i stanem z ostatniego odczytu, trzymanym 5 minut
+    (`#47`, 0.1.35);
+  - sprawdzenie w Chromium w CI (zadanie `browser`): reguły WCAG 2.2 A i AA z axe-core, brak przewijania w poziomie
+    na komputerze i telefonie, brak błędu w konsoli (także odmowy CSP), zrzuty jako artefakt; poprawki, które
+    wykazało: kontrast, nazwy pól, tabele na telefonie (`#48`, 0.1.36);
+  - menu boczne zwijane na telefonie, bez skryptu (`#49`, 0.1.37).
+- Różnice wobec opisu kroku 2:
+  - pasek górny nie ma wyszukiwania ani powiadomień, bo nie mają jeszcze źródła danych, a bez skryptu nie działa
+    skrót klawiszowy (decyzja 5 planu w di-identity);
+  - znaki aplikacji to dalej kafelki z inicjałami, bo SVG znaków nie ma jeszcze w `di-contract` `design/marks/`
+    (decyzja 4: osobny PR);
+  - sekcję Connected widzi tylko administrator organizacji.
+- Wzorzec dla kolejnych kroków: test w przeglądarce z `browser-test/` w di-identity. Zadanie CI działa w obrazie
+  Playwright, bo `playwright install --with-deps` na runnerze GitHub potrafi przekroczyć 10 minut.
+- Następny jest krok 3: DI Decision.
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym
@@ -844,7 +868,8 @@ zewnętrzne) **[serwer]**; (c) wdrożenie na test po merge'u i prod po zatwierdz
   Od 0.1.27 (`#36`) role tylko dla kont usługowych (`serviceOnlyRoles`, nie do nadania osobie ani agentowi):
   `di-decision:decisions-reader` dla DI Definition. Od 0.1.29 strona Operating model (AC3, `#39`): model DI Decision
   przez API pdi, bez kopii w konsoli. Od 0.1.30 strona Channels (AC4, `#41`): stan instalacji Slacka i ustawienia
-  DI Channels przez jego API.
+  DI Channels przez jego API. Od 0.1.32 do 0.1.37 wygląd suity, strona startowa suity, sekcja Connected i
+  sprawdzenie w Chromium w CI (8.1a, krok 2, `#44`–`#49`).
 - Zostaje krok 2 Connections („połącz raz”, decyzja: później, gdy będzie wiadomo, ile organizacji i jak często
   wygasają zgody); zaproszenia e-mailem (brak SMTP) **[serwer]**.
 - Strona logowania bez formularza hasła (`#18`); przekierowanie po domenie do dostawcy organizacji działa — wcześniejsze
