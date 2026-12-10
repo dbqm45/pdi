@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from pdi import console, context, di_quality
+from pdi import console, console_assets, context, di_quality
 from pdi.contract import errors as contract_errors
 from pdi.inbox import Inbox, InvalidEvent
 from pdi.registry import Registry
@@ -159,7 +159,7 @@ def test_the_gate_card_shows_the_result_as_evidence(inbox: Inbox, registry: Regi
 
     card = _card(registry)
 
-    assert '<span class="pill open">testy: nie przeszły</span>' in card
+    assert console_assets.pill("problem", "testy: nie przeszły") in card
     assert "22/24 przeszło · 1 nie przeszło · 1 pominięte" in card
     assert "commit <code>4f2c9e1a7b3d</code>" in card
     assert "środowisko qa" in card and "zakres full" in card and "zakończone 2026-12-01T09:30:00Z" in card
@@ -198,7 +198,7 @@ def test_the_card_says_plainly_when_the_result_is_for_another_commit(inbox: Inbo
 
     card = _card(registry)
 
-    assert '<span class="pill decided">testy: przeszły</span>' in card
+    assert console_assets.pill("ok", "testy: przeszły") in card
     assert "Brak wyniku testów dla commita artefaktu bramki (bbbbbbbbbbbb)" in card
     assert "Inny commit niż artefakt bramki (bbbbbbbbbbbb)" in card
     assert "Atrapy" not in card
@@ -232,7 +232,7 @@ def test_the_change_page_lists_latest_per_commit_with_history(inbox: Inbox, regi
     page = console._trace_body(console.Deps(registry, checkout=None), "CHG-12", "tok")
 
     section = page.split("<h2>Testy (DI Quality)</h2>")[1]
-    assert section.count('<div class="tests">') == 1
+    assert section.count('<div class="dd-tests">') == 1
     assert "testy: przeszły" in section and "przebieg x2" in section
     assert "przebiegów w historii: 2" in section
     assert "ten sam commit co artefakt bramki" in section

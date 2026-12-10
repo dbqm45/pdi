@@ -1,0 +1,90 @@
+/* DI Decision console: its own layer over the suite's look (docs/plan-redesign-suity.md, 6.2). Served as one
+   stylesheet after the pinned tokens.css and components.css (design/): the shell, the pills, the tags, the cards, the
+   tables and the tabs are the shared dis-* classes and are not repeated here. This file holds @font-face (the address
+   of the font is this console's; the served name carries a hash), the dd-* classes of its pages and the plain markup
+   of its texts and forms. Values come from the tokens. No script. */
+
+@font-face { font-family: Inter; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/assets/inter-latin.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Inter; font-style: normal; font-weight: 100 900; font-display: swap; src: url(/assets/inter-latin-ext.woff2) format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* ---------- Texts: the console's plain markup in the suite's shapes ---------- */
+.dd-content h1 { margin: 4px 0 var(--space-4); font-size: var(--text-page-title-size); font-weight: var(--text-page-title-weight); line-height: var(--text-page-title-leading); letter-spacing: var(--text-page-title-tracking); overflow-wrap: anywhere; }
+.dd-content h2 { margin: var(--space-8) 0 var(--space-3); font-size: var(--text-card-title-size); font-weight: var(--text-card-title-weight); line-height: var(--text-card-title-leading); }
+.dd-content h3 { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-lead-size); font-weight: 600; line-height: var(--text-lead-leading); }
+.dd-content p { margin: 0 0 var(--space-3); max-width: 80ch; overflow-wrap: anywhere; }
+.dd-content ul { margin: 0 0 var(--space-3); padding-left: 20px; }
+.dd-content li { overflow-wrap: anywhere; }
+.dd-content small { font-size: var(--text-label-size); color: var(--muted); }
+.dd-content code { font-family: var(--font-mono); font-size: var(--text-code-size); overflow-wrap: anywhere; }
+.dd-content pre { margin: 0 0 var(--space-4); padding: var(--space-3) var(--space-4); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--frame); color: var(--ink); font-family: var(--font-mono); font-size: var(--text-code-size); }
+/* A plain link in the text of a page stays ink and underlined (the shared sheet lets a link take the colour around it). */
+.dd-content :where(a:not([class])) { color: var(--ink); }
+.dd-content td small, .dd-content td[colspan] { color: var(--muted); }
+.dd-err { color: var(--problem); font-weight: 600; }
+.dd-warn { color: var(--waiting); font-weight: 600; }
+.dd-err p, .dd-err li { color: var(--ink); font-weight: 400; }
+.dd-err > p:first-child { color: var(--problem); font-weight: 600; }
+
+/* ---------- Forms: a plain control looks like dis-input, a plain button like dis-btn ---------- */
+.dd-content button { font: inherit; font-size: var(--text-body-size); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); height: var(--control-h); min-height: var(--control-h-min); padding: 0 var(--space-4); box-sizing: border-box; border-radius: var(--radius-md); border: 1px solid var(--neutral-line); background: var(--card); color: var(--ink); cursor: pointer; white-space: nowrap; vertical-align: middle; }
+.dd-content button:hover { background: var(--hover); }
+.dd-content button.dis-btn--primary { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.dd-content button.dis-btn--primary:hover { background: var(--ink-2); }
+.dd-content button.dis-btn--danger { color: var(--problem); border-color: var(--problem-line); }
+.dd-content button.dis-btn--danger:hover { background: var(--problem-bg); }
+.dd-content td button, .dd-inline button, .dd-content h2 button { height: var(--control-h-min); padding: 0 var(--space-3); font-size: var(--text-label-size); }
+.dd-content input[type="text"], .dd-content input[type="date"], .dd-content input[type="number"], .dd-content input:not([type]), .dd-content select, .dd-content textarea {
+  font: inherit; height: var(--control-h); box-sizing: border-box; max-width: 100%; padding: 0 var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--card); color: var(--ink); vertical-align: middle; }
+.dd-content textarea { height: auto; min-height: 96px; padding: var(--space-2) var(--space-3); }
+.dd-content input::placeholder, .dd-content textarea::placeholder { color: var(--muted); }
+.dd-content input:focus-visible, .dd-content select:focus-visible, .dd-content textarea:focus-visible { border-color: var(--violet); }
+.dd-content label { font-size: var(--text-label-size); font-weight: var(--text-label-weight); color: var(--ink-2); }
+.dd-content form { margin: 0 0 var(--space-3); }
+/* A field: the label above one control that takes the width of the card (dis-field with the control inside the label). */
+.dd-content label.dis-field > input, .dd-content label.dis-field > textarea, .dd-content label.dis-field > select, .dd-content .dis-field > textarea { width: 100%; max-width: 720px; }
+.dd-content .dis-fieldset label { font-size: var(--text-body-size); font-weight: 400; color: var(--ink); line-height: 2; }
+.dd-wide { width: 100%; }
+form.dd-inline { display: inline; margin: 0; }
+.dd-ask { margin: 0 0 var(--space-2); }
+.dd-content summary { cursor: pointer; font-weight: 500; }
+.dd-content details[open] > summary { margin: 0 0 var(--space-2); }
+/* The decision buttons of a card stand in a row from the left; the gate page (D4) will name the main one. */
+.dd-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-3) 0 0; }
+
+/* ---------- Items: one card for one thing to decide ---------- */
+.dd-item { margin: 0 0 var(--space-4); box-shadow: var(--shadow-card); }
+.dd-content .dd-item > h2 { margin: 0 0 var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dd-tests { margin: var(--space-2) 0; padding: 0 0 0 var(--space-3); border-left: 3px solid var(--line); }
+.dd-owners { margin: 0 0 var(--space-3); }
+
+/* ---------- Boards: lanes are frames, their cards are white ---------- */
+.dd-lanes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); align-items: start; margin: 0 0 var(--space-4); }
+.dd-lanes--now { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dd-lanes > .dd-lane { margin: 0; min-width: 0; }
+.dd-content .dd-lane h3 { margin: 0; }
+.dd-content ul.dd-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.dd-cards > li > small { display: block; padding: var(--space-2) var(--space-3); }
+.dd-card { padding: var(--space-3); }
+.dd-phase { margin-left: var(--space-2); font-size: var(--text-meta-size); color: var(--muted); }
+.dd-wait { margin: var(--space-1) 0 0; font-size: var(--text-label-size); font-weight: 600; color: var(--waiting); }
+.dd-who { margin: var(--space-1) 0 0; font-size: var(--text-label-size); }
+.dd-fresh { font-size: var(--text-meta-size); color: var(--muted); }
+.dd-progress { margin: var(--space-1) 0 0; }
+@media (max-width: 1023px) { .dd-lanes, .dd-lanes--now { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Change trace: the steps beside the progress panel ---------- */
+.dd-split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; }
+.dd-split > div { min-width: 0; }
+.dd-side { position: sticky; top: var(--space-4); background: var(--frame); }
+.dd-content .dd-side h2 { margin: 0 0 var(--space-3); }
+@media (max-width: 1023px) { .dd-split { grid-template-columns: minmax(0, 1fr); } .dd-side { position: static; } }
+
+/* ---------- Shell ---------- */
+.dd-shell-form { margin: 0; }
+/* A viewer reads: the decision forms are not shown (the server refuses them anyway, 403). */
+.dd-read-only form[action*="/decide"], .dd-read-only form[action*="/triage"], .dd-read-only form[action*="/stale"] { display: none; }
+/* A page outside the shell: an error before sign-in or without the address token. */
+.dd-solo h1 { margin: 0 0 var(--space-3); font-size: var(--text-card-title-size); }
+.dd-solo p:last-child { margin: 0; }

@@ -159,12 +159,14 @@ def test_board_lists_each_change_in_its_lane(registry: Registry) -> None:
         status, body, headers = _get(f"{url}/board?t={TOKEN}")
         assert status == 200
         page = body.decode("utf-8")
-        lane1 = page.split('class="lane l1"')[1].split('class="lane')[0]
-        lane2 = page.split('class="lane l2"')[1].split('class="lane')[0]
-        lane3 = page.split('class="lane l3"')[1]
+        lane1 = page.split('data-lane="1"')[1].split("data-lane=")[0]
+        lane2 = page.split('data-lane="2"')[1].split("data-lane=")[0]
+        lane3 = page.split('data-lane="3"')[1]
         assert "CHG-1" in lane1 and "CHG-2" in lane2 and "CHG-3" in lane3
         assert "content-security-policy" in headers
-        assert "script-src 'self' 'nonce-" in headers["content-security-policy"]
+        csp = headers["content-security-policy"]
+        assert "default-src 'none'" in csp and "style-src 'self';" in csp and "font-src 'self'" in csp
+        assert "unsafe-inline" not in csp and "script-src" not in csp and "nonce" not in csp and "data:" not in csp
     finally:
         server.shutdown()
 
@@ -188,9 +190,9 @@ def test_board_card_separates_phase_from_progress(registry: Registry, waiting: l
     server, url = _serve(deps)
     try:
         _, body, _ = _get(f"{url}/board?t={TOKEN}")
-        card = body.decode("utf-8").split('<span class="chg">CHG-4</span>')[1].split("</li>")[0]
-        assert '<span class="phase">design</span>' in card
-        assert f'<div class="progress"><small>{expected} · 0.42 USD</small></div>' in card
+        card = body.decode("utf-8").split('<span class="dis-tag">CHG-4</span>')[1].split("</li>")[0]
+        assert '<span class="dd-phase">design</span>' in card
+        assert f'<div class="dd-progress"><small>{expected} · 0.42 USD</small></div>' in card
     finally:
         server.shutdown()
 
@@ -533,18 +535,19 @@ def test_menu_links_keep_the_token(registry: Registry) -> None:
     try:
         status, body, _ = _get(f"{url}/board?t={TOKEN}")
         assert status == 200
-        nav = body.decode().split("<nav>", 1)[1].split("</nav>", 1)[0]
+        nav = body.decode().split('<aside class="dis-sidebar">', 1)[1].split("</aside>", 1)[0]
         links = re.findall(r'href="([^"]+)"', nav)
         assert [link.split("?")[0] for link in links] == [
+            "/inbox",
+            "/problems",
+            "/decisions",
+            "/board",
+            "/autonomy",
             "/now",
             "/discuss",
-            "/board",
-            "/inbox",
-            "/decisions",
-            "/autonomy",
-            "/operating-model",
-            "/flow",
             "/drafts",
+            "/flow",
+            "/operating-model",
         ]
         for link in links:
             assert f"t={TOKEN}" in link
@@ -553,7 +556,7 @@ def test_menu_links_keep_the_token(registry: Registry) -> None:
         server.shutdown()
 
 
-def test_inbox_lists_problems_waiting_for_triage(registry: Registry) -> None:
+def test_problem_reports_page_lists_problems_waiting_for_triage(registry: Registry) -> None:
     from pdi.problems import ProblemStore
 
     ProblemStore(registry).record(_problem_draft())
@@ -563,11 +566,14 @@ def test_inbox_lists_problems_waiting_for_triage(registry: Registry) -> None:
     deps = console.Deps(registry, checkout=None)
     server, url = _serve(deps)
     try:
-        _, body, _ = _get(f"{url}/inbox?t={TOKEN}")
+        _, body, _ = _get(f"{url}/problems?t={TOKEN}")
         page = body.decode()
         assert "PRB-1" in page and "Nie widać, na którym środowisku jest strona" in page
         assert "/problems/PRB-1/triage" in page and "accept (załóż CHG)" in page
         assert "/problems/PRB-2/triage" not in page  # już po triażu
+        inbox_page = _get(f"{url}/inbox?t={TOKEN}")[1].decode()
+        assert "/problems/PRB-1/triage" not in inbox_page  # zgłoszenia mają własną stronę (D1)
+        assert '<span class="dis-snav__label">Problem reports</span><span class="dis-count">1</span>' in inbox_page
     finally:
         server.shutdown()
 
@@ -635,7 +641,7 @@ def test_triage_by_button_parks_and_marks_duplicates(registry: Registry) -> None
     store.record(_problem_draft(title="Trzecie"))
     server, url = _serve(console.Deps(registry, checkout=None))
     try:
-        _, page, _ = _get(f"{url}/inbox?t={TOKEN}")
+        _, page, _ = _get(f"{url}/problems?t={TOKEN}")
         text = page.decode("utf-8")
         assert 'value="parked"' in text and 'name="return_when"' in text
         assert 'value="duplicate"' in text and 'name="duplicate_of"' in text
@@ -747,7 +753,7 @@ def test_board_card_and_trace_show_the_pr_loop(registry: Registry) -> None:
     server, url = _serve(deps)
     try:
         _, body, _ = _get(f"{url}/board?t={TOKEN}")
-        card = body.decode("utf-8").split('<span class="chg">CHG-4</span>')[1].split("</li>")[0]
+        card = body.decode("utf-8").split('<span class="dis-tag">CHG-4</span>')[1].split("</li>")[0]
         assert "PR #44: green (runda 2/2)" in card
         _, body, _ = _get(f"{url}/trace/CHG-4?t={TOKEN}")
         page = body.decode("utf-8")
@@ -843,7 +849,7 @@ def _serve_at(deps: console.Deps) -> tuple[console.ThreadedHTTPServer, str]:
 
 
 def _column(page: str, n: int) -> str:
-    return page.split(f'class="lane n{n}"')[1].split('class="lane')[0]
+    return page.split(f'data-column="{n}"')[1].split("data-column=")[0]
 
 
 def test_now_puts_each_run_in_its_column(registry: Registry) -> None:
@@ -864,7 +870,7 @@ def test_now_puts_each_run_in_its_column(registry: Registry) -> None:
     assert "CHG-30" in awaiting and "zdecyduj w skrzynce" in awaiting
     assert "PR #88" in review and "approved" in review
     assert "failed" in done and "zmiana karty: 27 h temu" in done
-    assert page.count('class="card"') == 5  # r-old (21 dni) jest poza tablicą
+    assert page.count('class="dis-card dd-card"') == 5  # r-old (21 dni) jest poza tablicą
 
 
 def test_now_filters_by_who_started_the_run(registry: Registry) -> None:
@@ -878,7 +884,7 @@ def test_now_filters_by_who_started_the_run(registry: Registry) -> None:
         server.shutdown()
     assert "Started by: Kuba" in page and "Started by: Ola" not in page
     assert "CHG-30" not in page  # pozycje skrzynki nie mają osoby, więc filtr je chowa
-    assert "class=on>Kuba</a>" in page
+    assert f'<a class="dis-tab is-active" href="/now?t={TOKEN}&amp;who=Kuba">Kuba</a>' in page
 
 
 def test_now_requires_token_and_works_without_runs(registry: Registry) -> None:

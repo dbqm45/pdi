@@ -575,8 +575,14 @@ Konsola pdi w przeglądarce (Z3-lokalnie, DZ14) żyje na `http://127.0.0.1:8788/
 jednym `sdlc open` razem z tokenem sesji w URL. Trzy pasy („Zaprojektuj i zbuduj”, „Oceń i wydaj”, „Wdróż, obserwuj,
 ulepszaj”), ślad zmiany z panelem „Pliki” i bocznym postępem na żywo z `run.progress` (DZ18), skrzynka z przyciskami
 decyzji. Decyzje o pozycjach skrzynki i triaż są tylko w konsoli (agent ich nie podejmuje przez MCP).
+Wygląd jest wspólny dla suity: tokeny, klasy `dis-*`, czcionka Inter i znak aplikacji to przypięta kopia `design/` z
+[dbqm45/di-contract](https://github.com/dbqm45/di-contract) w `src/pdi/console_assets/design/`
+(`tools/design-pin.json`, aktualizacja: `python3 tools/sync_design.py sync`; nie edytować kopii tutaj), własny układ
+konsoli w `src/pdi/console_assets/console.css` (klasy `dd-*`, wartości tylko z tokenów). Menu: Gate inbox, Problem
+reports (`/problems`: triaż i zgłoszenia porzucone), Decision log, Change trace, Autonomy oraz grupa Team.
 Bezpieczeństwo: nasłuch na `127.0.0.1` z hardcode, token w URL i w POST (bez tokenu odpowiada 404), CSP bez
-`unsafe-inline`, same-origin, bez wrzucania treści, która wygląda na sekret. Rozmowa, wywiad, powiadomienia i usługa
+`unsafe-inline` i bez skryptu (arkusz, czcionka i znak tylko spod `/assets/` konsoli), same-origin, bez wrzucania
+treści, która wygląda na sekret. Rozmowa, wywiad, powiadomienia i usługa
 na produkcji zostają w Z3 (po DA4).
 
 Kolejne `sdlc up` startuje tylko to, co nie działa.

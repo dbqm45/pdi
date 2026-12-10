@@ -73,7 +73,7 @@ def test_nc04_console_rejects_without_code_with_kind_and_how(registry: Registry)
     ProblemStore(registry).record(problem())
     server, url = _serve(console.Deps(registry, checkout=None))
     try:
-        page = _get(f"{url}/inbox?t={TOKEN}")[1].decode()
+        page = _get(f"{url}/problems?t={TOKEN}")[1].decode()
         assert 'name="no_code_kind"' in page and 'name="no_code_how"' in page and 'value="no_code"' in page
         form = {
             "t": TOKEN,

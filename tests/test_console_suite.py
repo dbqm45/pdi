@@ -22,7 +22,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from pdi import console, suite_login
+from pdi import console, console_assets, suite_login
 from pdi.inbox import Inbox
 from pdi.registry import Registry
 
@@ -289,6 +289,53 @@ def test_pages_need_a_session_and_the_old_token_alone_opens_nothing(suite_consol
     assert "HttpOnly" in login and "SameSite=Lax" in login and "Path=/callback" in login
 
 
+def test_the_shell_shows_the_organization_the_person_and_the_role(suite_console: Console) -> None:
+    """D3: organizacja z konfiguracji u góry, osoba z sesji i rola na dole, wylogowanie formularzem bez skryptu."""
+    suite_console.fake.claims = _person(["editor"])
+    _, _, session = suite_console.sign_in()
+    status, headers, page, _ = suite_console.request("GET", "/inbox", cookie=session)
+
+    assert status == 200
+    assert '<span class="dis-ws__name">acme</span><span class="dis-ws__org">Organization</span>' in page
+    assert (
+        '<span class="dis-sidebar__user-name">Ola Test</span><span class="dis-sidebar__user-role">Editor</span>' in page
+    )
+    assert '<span class="dis-avatar dis-avatar--me" aria-hidden="true">OT</span>' in page
+    assert '<form class="dd-shell-form" method="post" action="/logout">' in page and ">Sign out</button>" in page
+    assert '<a class="dis-snav is-active" aria-current="page" href="/inbox">' in page  # menu bez tokenu w adresie
+    assert "dd-read-only" not in page and console.READ_ONLY_NOTE not in page
+    assert "<style" not in page and "style=" not in page and "<script" not in page
+    assert "unsafe-inline" not in headers["content-security-policy"]
+
+
+def test_an_admin_is_named_admin(suite_console: Console) -> None:
+    suite_console.fake.claims = _person(["admin"])
+    _, _, session = suite_console.sign_in()
+
+    page = suite_console.request("GET", "/board", cookie=session)[2]
+
+    assert '<span class="dis-sidebar__user-role">Admin</span>' in page
+
+
+def test_the_stylesheet_the_font_and_the_mark_need_no_session(suite_console: Console) -> None:
+    """D2: strona błędu logowania też musi dostać arkusz, więc `/assets/` nie odsyła do `/login`."""
+    for address in (console_assets.STYLESHEET, console_assets.MARK, *(f"/assets/{n}" for n in console_assets.ASSETS)):
+        status, headers, _, _ = suite_console.request("GET", address)
+        assert status == 200 and headers["cache-control"] == "public, max-age=31536000, immutable", address
+    status, headers, page, _ = suite_console.request("GET", "/assets/nothing.css")
+    assert status == 404 and "location" not in headers
+    assert '<main class="dis-solo">' in page and "dis-sidebar" not in page
+
+
+def test_a_refused_sign_in_is_a_card_without_the_menu(suite_console: Console) -> None:
+    suite_console.fake.claims = _person(["viewer"], organization=["globex"])
+    back, body, session = suite_console.sign_in()
+
+    assert back == 403 and not session
+    assert '<main class="dis-solo">' in body and "dis-sidebar" not in body
+    assert f'<link rel="stylesheet" href="{console_assets.STYLESHEET}">' in body
+
+
 def test_a_viewer_reads_without_any_token_in_the_page_but_cannot_decide(
     suite_console: Console, registry: Registry
 ) -> None:
@@ -301,7 +348,10 @@ def test_a_viewer_reads_without_any_token_in_the_page_but_cannot_decide(
     assert status == 200
     assert OLD_TOKEN not in page
     assert "Ola Test" in page  # kto jest zalogowany
-    assert 'class="read-only"' in page  # przyciski decyzji schowane, z wyjaśnieniem
+    # przyciski decyzji schowane klasą na <body> (arkusz spod /assets/, bez stylu w stronie), z wyjaśnieniem
+    assert '<body class="dis-app dd-read-only">' in page and console.READ_ONLY_NOTE in page
+    assert '<span class="dis-sidebar__user-role">Viewer</span>' in page
+    assert "<style" not in page and "style=" not in page
     form = {"t": "", "loaded_at": item["received_at"], "statement": "Tak.", "why": "Bo tak.", "outcome": "approved"}
     status, _, _, _ = suite_console.request("POST", "/inbox/evt-1/decide", cookie=cookie_line, form=form)
     assert status == 403
