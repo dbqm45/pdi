@@ -667,7 +667,7 @@ Zostało:
    osób trzeba je dopisać albo opublikować aplikację **[decyzja]**.
 6. Kwartalny `restore-check.sh` w kalendarzu (pierwszy 2027-03) **[serwer]**.
 
-### 8.1a Wspólny wygląd suity (od 2026-12-08; kroki 1–2 zrobione 2026-12-09; od 2026-12-10 plan całej suity)
+### 8.1a Wspólny wygląd suity (od 2026-12-08; kroki 1–2 zrobione 2026-12-09; od 2026-12-10 plan całej suity, jego kroki 1–2 zrobione)
 
 **Reguła: cała suita ma jeden wygląd** według „DI Suite Design System” (zasady, tokeny, komponenty powłoki, znaki
 aplikacji; ekrany w kanwie „DI Suite — wspólny design v3”, kontekst w `di-contract/PRODUCT.md`). Projekt jest gotowy
@@ -729,8 +729,14 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
   4.001, czcionka zmienna, dwa pliki `woff2` i licencja) oraz `design/icons/` (9 ikon wspólnych klas, wstawianych w
   treść HTML). CI sprawdza kształt ikon i SHA-256 plików czcionki. Ten commit jest pierwszą wartością przypięcia
   wyglądu w aplikacjach.
-- Następne: Admin Console przypina `components.css`, znaki, ikony i czcionkę (krok 2), potem DI Decision
-  (kolejność: część 7 planu redesignu).
+- `dbqm45/di-identity#50` (scalony 2026-12-10, wydanie 0.1.38): krok 2 planu redesignu. Admin Console przypina
+  `components.css`, znaki, ikony i czcionkę; powłoka, pigułki, kafle i okna są ze wspólnego arkusza, a kafle
+  aplikacji pokazują znaki zamiast inicjałów. To pierwsza aplikacja na wspólnym arkuszu.
+- `dbqm45/di-contract#86` (scalony 2026-12-10, commit `f4b0306`): poprawka arkusza, którą wykrył test w przeglądarce
+  Admin Console (przycisk Menu był widoczny także na szerokim ekranie). Aplikacje przypinają ten commit albo
+  późniejszy, nie `339679d`.
+- Wdrożenie 0.1.38 czeka na `dbqm45/di-deploy#27` i workflow Deploy; zapis w `suite.yaml` to `dbqm45/di-contract#87`.
+- Następne: DI Decision (krok 3; kolejność: część 7 planu redesignu).
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym
