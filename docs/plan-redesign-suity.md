@@ -1,7 +1,8 @@
 # Redesign całej suity — plan
 
-Stan: 2026-12-10. **Decyzje W1–W12 i decyzje aplikacji czekają na właściciela** (rekomendacje niżej). Do ich
-przyjęcia nie zaczyna się żadna praca w aplikacjach.
+Stan: 2026-12-10. **Właściciel przyjął 2026-12-10 decyzje W1–W12 i decyzje aplikacji (D1–D4, R1–R2, C1–C2, DF1,
+SD1) według rekomendacji.** Obowiązuje więc to, co każda decyzja podaje jako rekomendację; „inne wyjście” zostaje
+jako zapis odrzuconej możliwości. Praca w aplikacjach idzie w kolejności z części 7, każdy krok osobnym PR-em.
 
 Źródło zakresu: `docs/plan-budowy-suity.md` §8.1a. Właściciel zdecydował 2026-12-10:
 
@@ -13,7 +14,7 @@ przyjęcia nie zaczyna się żadna praca w aplikacjach.
 
 Co już jest: tokeny w `di-contract` `design/` (`dbqm45/di-contract#83`), Admin Console w wyglądzie suity
 (`dbqm45/di-identity#43`–`#49`, plan `docs/plan-admin-console-wyglad.md` w di-identity) i, od tego kroku,
-`components.css` ze znakami (`dbqm45/di-contract#84`). Zamknięty szkic `dbqm45/pdi#298`
+`components.css` ze znakami (`dbqm45/di-contract#84`, scalony 2026-12-10). Zamknięty szkic `dbqm45/pdi#298`
 (`docs/plan-konsola-wyglad.md`) był materiałem do części o DI Decision; ten plan go zastępuje.
 
 ## 1. Stan aplikacji (2026-12-10, sprawdzony w kodzie)
@@ -128,7 +129,7 @@ Po `dbqm45/di-contract#84`:
 Wszędzie ten sam format co w di-identity: plik **`design-pin.json`** z `{ "repo": "dbqm45/di-contract",
 "commit": "<40 znaków>" }`, obok przypięcia kontraktu albo narzędzi repo. Skrypt kopiuje `tokens.css`,
 `components.css` i potrzebne `marks/*.svg` do katalogu aplikacji i ma tryb `check` dla CI. Pierwsza wartość
-`commit` to commit scalenia `dbqm45/di-contract#84` na `main`.
+`commit` to commit scalenia `dbqm45/di-contract#84` na `main`: `dfcd2951eedf67817384c97193b3d0212e4bb59f`.
 
 | Aplikacja | Plik przypięcia | Skrypt | Kopia w repo |
 | --- | --- | --- | --- |
@@ -140,9 +141,7 @@ Wszędzie ten sam format co w di-identity: plik **`design-pin.json`** z `{ "repo
 | SprintDeck | `scripts/design-pin.json` | `scripts/sync-design.mjs` | `src/design/` |
 | DI Quality | `tools/design-pin.json` | `tools/sync_design.py` | `packages/qa_reporting/design/` |
 
-## 5. Decyzje wspólne do przyjęcia
-
-Każda ma rekomendację. „Tak” na rekomendację wystarczy.
+## 5. Decyzje wspólne (przyjęte 2026-12-10 według rekomendacji)
 
 - **W1. Kolejność.** Rekomendacja: (1) di-identity przypina `components.css` i znaki, (2) DI Decision,
   (3) DI Release, (4) DI Release Control, (5) DI Definition, (6) SprintDeck, (7) logowanie suity w Keycloak,

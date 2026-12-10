@@ -719,14 +719,14 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
   Playwright, bo `playwright install --with-deps` na runnerze GitHub potrafi przekroczyć 10 minut.
 
 **Stan 2026-12-10: plan całej suity i wspólny arkusz.**
-- `docs/plan-redesign-suity.md`: plan redesignu wszystkich aplikacji. Decyzje wspólne W1–W12 i decyzje aplikacji
-  czekają na właściciela; do ich przyjęcia żadna aplikacja nie zmienia kodu.
-- `dbqm45/di-contract#84`: `design/components.css` (klasy `dis-*` budowane z `design/components/*.css`),
+- `docs/plan-redesign-suity.md`: plan redesignu wszystkich aplikacji. Właściciel przyjął 2026-12-10 decyzje wspólne
+  W1–W12 i decyzje aplikacji według rekomendacji.
+- `dbqm45/di-contract#84` (scalony 2026-12-10, commit `dfcd295`): `design/components.css` (klasy `dis-*` budowane z `design/components/*.css`),
   `design/components.html` (wzór znaczników) i `design/marks/*.svg` (15 znaków). CI odmawia selektora spoza `dis-*`,
   wartości spoza tokenów, koloru wpisanego wprost i tekstu poniżej WCAG AA. Bez wersji kontraktu: `design/` jest
   poza `contract/`.
-- Następne, po przyjęciu decyzji: Admin Console przypina `components.css` i znaki, potem DI Decision (kolejność:
-  część 7 planu redesignu).
+- Następne: czcionka i ikony w `di-contract` `design/` (W3, W4), potem Admin Console przypina `components.css`
+  i znaki, potem DI Decision (kolejność: część 7 planu redesignu).
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym
