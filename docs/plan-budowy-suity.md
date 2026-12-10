@@ -721,12 +721,16 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
 **Stan 2026-12-10: plan całej suity i wspólny arkusz.**
 - `docs/plan-redesign-suity.md`: plan redesignu wszystkich aplikacji. Właściciel przyjął 2026-12-10 decyzje wspólne
   W1–W12 i decyzje aplikacji według rekomendacji.
-- `dbqm45/di-contract#84` (scalony 2026-12-10, commit `dfcd295`): `design/components.css` (klasy `dis-*` budowane z `design/components/*.css`),
-  `design/components.html` (wzór znaczników) i `design/marks/*.svg` (15 znaków). CI odmawia selektora spoza `dis-*`,
+- `dbqm45/di-contract#84` (scalony 2026-12-10): `design/components.css` (klasy `dis-*` budowane z
+  `design/components/*.css`), `design/components.html` (wzór znaczników) i `design/marks/*.svg` (15 znaków). CI odmawia selektora spoza `dis-*`,
   wartości spoza tokenów, koloru wpisanego wprost i tekstu poniżej WCAG AA. Bez wersji kontraktu: `design/` jest
   poza `contract/`.
-- Następne: czcionka i ikony w `di-contract` `design/` (W3, W4), potem Admin Console przypina `components.css`
-  i znaki, potem DI Decision (kolejność: część 7 planu redesignu).
+- `dbqm45/di-contract#85` (scalony 2026-12-10, commit `339679d`): krok 1 planu redesignu. `design/fonts/` (Inter
+  4.001, czcionka zmienna, dwa pliki `woff2` i licencja) oraz `design/icons/` (9 ikon wspólnych klas, wstawianych w
+  treść HTML). CI sprawdza kształt ikon i SHA-256 plików czcionki. Ten commit jest pierwszą wartością przypięcia
+  wyglądu w aplikacjach.
+- Następne: Admin Console przypina `components.css`, znaki, ikony i czcionkę (krok 2), potem DI Decision
+  (kolejność: część 7 planu redesignu).
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym
