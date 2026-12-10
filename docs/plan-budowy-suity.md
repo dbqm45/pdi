@@ -667,16 +667,21 @@ Zostało:
    osób trzeba je dopisać albo opublikować aplikację **[decyzja]**.
 6. Kwartalny `restore-check.sh` w kalendarzu (pierwszy 2027-03) **[serwer]**.
 
-### 8.1a Wspólny wygląd suity (od 2026-12-08; kroki 1–2 zrobione 2026-12-09, następny krok 3)
+### 8.1a Wspólny wygląd suity (od 2026-12-08; kroki 1–2 zrobione 2026-12-09; od 2026-12-10 plan całej suity)
 
 **Reguła: cała suita ma jeden wygląd** według „DI Suite Design System” (zasady, tokeny, komponenty powłoki, znaki
 aplikacji; ekrany w kanwie „DI Suite — wspólny design v3”, kontekst w `di-contract/PRODUCT.md`). Projekt jest gotowy
 od 2026-12-05, ale 2026-12-08 nie używa go jeszcze żadna aplikacja. Każda aplikacja musi na niego przejść. Nowy
 ekran powstaje od razu w nim, a zmiana starego ekranu nie dokłada starego wyglądu. Wygląd przenoszą tokeny (zmienne
-CSS) i opisane wzorce, nie wspólna biblioteka komponentów: aplikacje mają różne stosy. Komponenty React design systemu
-są wzorcem, a aplikacje na React mogą ich użyć wprost.
+CSS) i, od 2026-12-10, wspólny arkusz `components.css` z klasami `dis-*` w `di-contract` `design/`; HTML każda
+aplikacja pisze sama, bo aplikacje mają różne stosy.
 
-Kolejność, każdy krok osobnym PR-em:
+**Decyzja właściciela 2026-12-10: redesign obejmuje całą suitę według kanwy, a prowadzi go jeden plan:
+[`docs/plan-redesign-suity.md`](plan-redesign-suity.md).** Plan ma mapę plansz kanwy na aplikacje i ekrany, wspólne
+reguły, nazwy przypięć wyglądu, kroki każdej aplikacji i kolejność PR-ów. Zastępuje listę kroków 3–6 poniżej, która
+zostaje jako zapis pierwotnej kolejności. Interfejs każdej aplikacji jest po angielsku.
+
+Pierwotna kolejność (kroki 1–2 zrobione; dalsze według planu redesignu):
 1. **Tokeny** w `dbqm45/di-contract` `design/`: `tokens.json` z design systemu i generowany z niego `tokens.css`; CI
    sprawdza zgodność i kontrast WCAG AA (`dbqm45/di-contract#83`). Aplikacje przypinają kopię jak kontrakt.
 2. **Admin Console (di-identity)**: powłoka (menu 248 px z przełącznikiem przestrzeni i sekcją Connected, pasek górny
@@ -707,12 +712,21 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
 - Różnice wobec opisu kroku 2:
   - pasek górny nie ma wyszukiwania ani powiadomień, bo nie mają jeszcze źródła danych, a bez skryptu nie działa
     skrót klawiszowy (decyzja 5 planu w di-identity);
-  - znaki aplikacji to dalej kafelki z inicjałami, bo SVG znaków nie ma jeszcze w `di-contract` `design/marks/`
-    (decyzja 4: osobny PR);
+  - znaki aplikacji to dalej kafelki z inicjałami; SVG znaków dochodzą w `di-contract` `design/marks/`
+    (`dbqm45/di-contract#84`), a Admin Console przypina je w pierwszym kroku planu redesignu;
   - sekcję Connected widzi tylko administrator organizacji.
 - Wzorzec dla kolejnych kroków: test w przeglądarce z `browser-test/` w di-identity. Zadanie CI działa w obrazie
   Playwright, bo `playwright install --with-deps` na runnerze GitHub potrafi przekroczyć 10 minut.
-- Następny jest krok 3: DI Decision.
+
+**Stan 2026-12-10: plan całej suity i wspólny arkusz.**
+- `docs/plan-redesign-suity.md`: plan redesignu wszystkich aplikacji. Właściciel przyjął 2026-12-10 decyzje wspólne
+  W1–W12 i decyzje aplikacji według rekomendacji.
+- `dbqm45/di-contract#84` (scalony 2026-12-10, commit `dfcd295`): `design/components.css` (klasy `dis-*` budowane z `design/components/*.css`),
+  `design/components.html` (wzór znaczników) i `design/marks/*.svg` (15 znaków). CI odmawia selektora spoza `dis-*`,
+  wartości spoza tokenów, koloru wpisanego wprost i tekstu poniżej WCAG AA. Bez wersji kontraktu: `design/` jest
+  poza `contract/`.
+- Następne: czcionka i ikony w `di-contract` `design/` (W3, W4), potem Admin Console przypina `components.css`
+  i znaki, potem DI Decision (kolejność: część 7 planu redesignu).
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym
