@@ -109,7 +109,7 @@ Obowiązują w każdej aplikacji i w każdym PR-ze tego planu.
 
 ## 4. Wspólne klocki w `di-contract` `design/`
 
-Po `dbqm45/di-contract#84`:
+Po `dbqm45/di-contract#84` i `#85` (krok 1, scalony 2026-12-10):
 
 - `tokens.css` (bez zmian) i **`components.css`**: powłoka (`dis-shell`, `dis-sidebar`, `dis-ws`, `dis-snav`,
   `dis-main`, `dis-page`, `dis-topbar`, `dis-crumbs`, `dis-content`, `dis-solo`, menu zwijane na telefonie bez
@@ -120,16 +120,23 @@ Po `dbqm45/di-contract#84`:
 - **`components.html`**: wzór znaczników do każdej klasy, bez skryptu i bez `style=`.
 - **`marks/`**: 15 znaków SVG (`suite`, `suite-dark` i po jednym na aplikację, nazwa pliku to identyfikator
   klienta: `di-decision`, `di-release` …).
+- **`icons/`**: 9 ikon wspólnych klas (`ok`, `progress`, `waiting`, `problem`, `neutral`, `menu`, `chevron`, `grid`,
+  `spark`). Aplikacja wstawia je w treść HTML, więc biorą kolor tekstu; ikony własnego menu zostają w aplikacji.
+- **`fonts/`**: Inter 4.001 jako czcionka zmienna (grubości 100–900): `inter-latin.woff2`, `inter-latin-ext.woff2`
+  i `OFL.txt`, te same pliki co w di-identity 0.1.37. `@font-face` pisze aplikacja; reguły do skopiowania są w
+  `design/README.md`.
 - `tools/build_components.py` buduje arkusz z `design/components/*.css` i odmawia: selektora spoza `dis-*`,
   wartości spoza tokenów, koloru wpisanego wprost, `url()`/`@import`/`@font-face`, tekstu poniżej WCAG AA na jego
-  tle oraz znaku, który jest czymś więcej niż kształtami w kolorach rodziny. CI uruchamia go z `--check` i 57 testów.
+  tle, znaku, który jest czymś więcej niż kształtami w kolorach rodziny, ikony z własnym kolorem, stylem albo
+  skryptem oraz pliku czcionki o innym SHA-256 niż zapisany. CI uruchamia go z `--check` i 77 testów.
 
 ### Przypięcie w aplikacji
 
 Wszędzie ten sam format co w di-identity: plik **`design-pin.json`** z `{ "repo": "dbqm45/di-contract",
 "commit": "<40 znaków>" }`, obok przypięcia kontraktu albo narzędzi repo. Skrypt kopiuje `tokens.css`,
-`components.css` i potrzebne `marks/*.svg` do katalogu aplikacji i ma tryb `check` dla CI. Pierwsza wartość
-`commit` to commit scalenia `dbqm45/di-contract#84` na `main`: `dfcd2951eedf67817384c97193b3d0212e4bb59f`.
+`components.css`, `fonts/` oraz potrzebne `marks/*.svg` i `icons/*.svg` do katalogu aplikacji i ma tryb `check` dla
+CI. Pierwsza wartość `commit` to commit scalenia `dbqm45/di-contract#85` na `main`, pierwszy z czcionką i ikonami:
+`339679d80996e9527154db84bfcaa42508d6d96a`.
 
 | Aplikacja | Plik przypięcia | Skrypt | Kopia w repo |
 | --- | --- | --- | --- |
@@ -157,11 +164,12 @@ Wszędzie ten sam format co w di-identity: plik **`design-pin.json`** z `{ "repo
   własne CSP), a di-identity trzyma własne pliki Inter. Rekomendacja: dołożyć `design/fonts/` do `di-contract`
   (Inter `woff2`, zakresy latin i latin-ext, `OFL.txt`; te same pliki co w di-identity) i przypinać je z resztą;
   `@font-face` zostaje w arkuszu aplikacji, bo adres pliku jest jej sprawą. Inne wyjście: każda aplikacja kopiuje
-  pliki sama.
+  pliki sama. Zrobione w `dbqm45/di-contract#85`.
 - **W4. Ikony.** `dis-pill` wymaga ikony, a kształty pięciu stanów są dziś tylko w `components.html` i w
   di-identity. Rekomendacja: `design/icons/*.svg` w `di-contract` (pięć stanów, menu, strzałka, siatka;
   `stroke="currentColor"`), sprawdzane jak znaki, dołożone razem z czcionką w jednym PR-ze przed krokiem DI
-  Decision. Ikony pozycji menu zostają w aplikacjach.
+  Decision. Ikony pozycji menu zostają w aplikacjach. Zrobione w `dbqm45/di-contract#85`, z dziewiątą ikoną
+  `spark`, bo pokazuje ją wspólna klasa `dis-ai__label`.
 - **W5. Przełącznik aplikacji poza Admin Console.** Lista aplikacji z rolami i adresami jest tylko w di-identity.
   Rekomendacja: w pozostałych aplikacjach ikona siatki jest linkiem do strony startowej suity („Your apps”) z
   jednej zmiennej konfiguracji (`…_SUITE_HOME_URL`); bez niej przycisku nie ma, więc aplikacja działa też sama.
@@ -199,10 +207,11 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 ### 6.1 DI Admin Console (di-identity)
 
 - **Stos:** TypeScript, Fastify, HTML z serwera bez skryptu; arkusz `src/admin/assets/console.css`.
-- **Co się zmienia:** `sync-design.ts` kopiuje też `components.css` i znaki; `console.css` traci powtórzone reguły
-  `dis-*` i zostawia `ac-*` oraz `@font-face`; `ac-shell`, `ac-main`, `ac-card`, `ac-content`, `ac-menu*`,
-  `ac-conn*` przechodzą na `dis-shell`, `dis-main`, `dis-page`, `dis-content`, `dis-menu*`, `dis-snav--tool`;
-  kafelki z inicjałami aplikacji zastępują znaki (`<img>` z `/admin/assets/marks/`).
+- **Co się zmienia:** `sync-design.ts` kopiuje też `components.css`, znaki, ikony i czcionkę; własne pliki Inter w
+  `src/admin/assets/fonts/` i kształty pięciu stanów w `pages.ts` zastępują przypięte kopie; `console.css` traci
+  powtórzone reguły `dis-*` i zostawia `ac-*` oraz `@font-face`; `ac-shell`, `ac-main`, `ac-card`, `ac-content`,
+  `ac-menu*`, `ac-conn*` przechodzą na `dis-shell`, `dis-main`, `dis-page`, `dis-content`, `dis-menu*`,
+  `dis-snav--tool`; kafelki z inicjałami aplikacji zastępują znaki (`<img>` z `/admin/assets/marks/`).
 - **Kroki:** jeden PR (A1). Motyw logowania Keycloak to osobny krok (W12).
 - **Ryzyka:** wspólny arkusz różni się drobiazgami od `console.css` (pozycja menu 16 px zamiast 15 px, tło karty
   osoby z tokenu `frame`); wychwyci to `browser-test/` i zrzuty.
@@ -324,8 +333,8 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | Nr | Repo | PR | Zależy od |
 | --- | --- | --- | --- |
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
-| 1 | di-contract | czcionka i ikony w `design/` (W3, W4) | decyzje W3, W4 |
-| 2 | di-identity | A1: pin `components.css` i znaków | 0, 1 |
+| 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
+| 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki | 0, 1 |
 | 3 | pdi | P1–P5 | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
