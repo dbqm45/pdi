@@ -14,14 +14,16 @@ jako zapis odrzuconej możliwości. Praca w aplikacjach idzie w kolejności z cz
 
 Co już jest: tokeny w `di-contract` `design/` (`dbqm45/di-contract#83`), Admin Console w wyglądzie suity
 (`dbqm45/di-identity#43`–`#49`, plan `docs/plan-admin-console-wyglad.md` w di-identity) i, od tego kroku,
-`components.css` ze znakami (`dbqm45/di-contract#84`, scalony 2026-12-10). Zamknięty szkic `dbqm45/pdi#298`
+`components.css` ze znakami (`dbqm45/di-contract#84`, scalony 2026-12-10). **Kroki 1 i 2 z części 7 są zrobione
+2026-12-10:** czcionka i ikony w `design/` (`dbqm45/di-contract#85`), a Admin Console jest pierwszą aplikacją na
+wspólnym arkuszu (`dbqm45/di-identity#50`, wydanie 0.1.38). Zamknięty szkic `dbqm45/pdi#298`
 (`docs/plan-konsola-wyglad.md`) był materiałem do części o DI Decision; ten plan go zastępuje.
 
 ## 1. Stan aplikacji (2026-12-10, sprawdzony w kodzie)
 
 | Aplikacja | Repo i commit | Interfejs | Język UI | Kolory dziś | CSP stylów | Test w przeglądarce |
 | --- | --- | --- | --- | --- | --- | --- |
-| DI Admin Console | `di-identity` `61d3128` (0.1.37) | HTML z serwera (Fastify), bez skryptu | angielski | tokeny suity, pin `dec2709` | `'self'` | Playwright + axe-core, WCAG 2.2 A/AA |
+| DI Admin Console | `di-identity` `2e253e5` (0.1.38) | HTML z serwera (Fastify), bez skryptu | angielski | tokeny i wspólne klasy suity, pin `f4b0306` | `'self'` | Playwright + axe-core, WCAG 2.2 A/AA |
 | DI Decision | `pdi` `c7fc182` (0.10.0) | HTML z serwera (`http.server`, f-stringi w `src/pdi/console.py`, 2907 linii), bez skryptu | mieszany: polski i angielski | wpisane w `_STYLE` (akcent `#2846B5`), tylko jasny | `'self' 'unsafe-inline'` | brak |
 | DI Release (ShipScope) | `evdt-service-shipscope` `a76b624` (0.2.84) | statyczny frontend w zwykłym JavaScripcie (`docs/`), ustawienia w `server/ui/` | angielski (`lang="pl"`, daty `pl-PL`) | zmienne CSS, domyślnie ciemny, jasny niedokończony | `'self' 'unsafe-inline'` + Google Fonts | Playwright, tylko układ |
 | DI Release Control (Flags) | `evdt-shipscope-flags` `78c0742` (0.7.8) | React 19, Vite 8, Tailwind 4 | angielski | motyw Tailwind, domyślnie ciemny | `'self'` (nginx) | brak |
@@ -109,7 +111,7 @@ Obowiązują w każdej aplikacji i w każdym PR-ze tego planu.
 
 ## 4. Wspólne klocki w `di-contract` `design/`
 
-Po `dbqm45/di-contract#84` i `#85` (krok 1, scalony 2026-12-10):
+Po `dbqm45/di-contract#84`, `#85` (krok 1, scalony 2026-12-10) i poprawce `#86`:
 
 - `tokens.css` (bez zmian) i **`components.css`**: powłoka (`dis-shell`, `dis-sidebar`, `dis-ws`, `dis-snav`,
   `dis-main`, `dis-page`, `dis-topbar`, `dis-crumbs`, `dis-content`, `dis-solo`, menu zwijane na telefonie bez
@@ -128,15 +130,18 @@ Po `dbqm45/di-contract#84` i `#85` (krok 1, scalony 2026-12-10):
 - `tools/build_components.py` buduje arkusz z `design/components/*.css` i odmawia: selektora spoza `dis-*`,
   wartości spoza tokenów, koloru wpisanego wprost, `url()`/`@import`/`@font-face`, tekstu poniżej WCAG AA na jego
   tle, znaku, który jest czymś więcej niż kształtami w kolorach rodziny, ikony z własnym kolorem, stylem albo
-  skryptem oraz pliku czcionki o innym SHA-256 niż zapisany. CI uruchamia go z `--check` i 77 testów.
+  skryptem oraz pliku czcionki o innym SHA-256 niż zapisany. CI uruchamia go z `--check` i 78 testów.
 
 ### Przypięcie w aplikacji
 
 Wszędzie ten sam format co w di-identity: plik **`design-pin.json`** z `{ "repo": "dbqm45/di-contract",
 "commit": "<40 znaków>" }`, obok przypięcia kontraktu albo narzędzi repo. Skrypt kopiuje `tokens.css`,
 `components.css`, `fonts/` oraz potrzebne `marks/*.svg` i `icons/*.svg` do katalogu aplikacji i ma tryb `check` dla
-CI. Pierwsza wartość `commit` to commit scalenia `dbqm45/di-contract#85` na `main`, pierwszy z czcionką i ikonami:
-`339679d80996e9527154db84bfcaa42508d6d96a`.
+CI. Pierwszy commit z czcionką i ikonami to scalenie `dbqm45/di-contract#85`
+(`339679d80996e9527154db84bfcaa42508d6d96a`), ale **aplikacja przypina co najmniej
+`f4b0306271207cc16d9c4ae06064b1612f26c04c`** (scalenie `dbqm45/di-contract#86`). Wcześniejszy arkusz pokazywał
+przycisk Menu także na szerokim ekranie: reguła, która go ukrywa, przegrywała z późniejszą `.dis-iconbtn`. Wykrył to
+test w przeglądarce Admin Console w kroku 2. Tę wartość ma di-identity od 0.1.38.
 
 | Aplikacja | Plik przypięcia | Skrypt | Kopia w repo |
 | --- | --- | --- | --- |
@@ -215,6 +220,12 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 - **Kroki:** jeden PR (A1). Motyw logowania Keycloak to osobny krok (W12).
 - **Ryzyka:** wspólny arkusz różni się drobiazgami od `console.css` (pozycja menu 16 px zamiast 15 px, tło karty
   osoby z tokenu `frame`); wychwyci to `browser-test/` i zrzuty.
+- **Zrobione 2026-12-10:** `dbqm45/di-identity#50`, wydanie 0.1.38, pin `f4b0306`. `console.css` ma 94 linie zamiast
+  219. Różnice wobec opisu wyżej: znaki są pod `/admin/assets/mark-<identyfikator klienta>.svg`; `design:check`
+  zgłasza też plik w kopii, którego pin nie wymienia; ikony mają 20 px; strona poza powłoką ma 560 px szerokości
+  (było 520). Sprawdzenie: 148 testów i 27 w Chromium (WCAG 2.2 A i AA, brak przewijania w poziomie, zwijane menu).
+- **Zostaje w konsoli:** formularze i tabele na jej własnych regułach (zwykłe `button`, pola, `table`, `.role`,
+  `.muted`, `section.app`). Przejście na `dis-field` i `dis-table` zmienia każdą stronę i nie należało do A1.
 
 ### 6.2 DI Decision (pdi) z tablicą DI Team
 
@@ -334,7 +345,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | --- | --- | --- | --- |
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
-| 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki | 0, 1 |
+| 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
 | 3 | pdi | P1–P5 | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
@@ -343,7 +354,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 8 | di-identity, di-deploy | motyw logowania Keycloak (własny plan) | W12 **[serwer]** |
 | 9 | qa-platform | raport | — |
 
-Kroki 4–7 nie zależą od siebie i mogą iść równolegle, gdy krok 2 potwierdzi wspólny arkusz. Każda zmiana w
+Kroki 4–7 nie zależą od siebie i mogą iść równolegle: krok 2 potwierdził wspólny arkusz 2026-12-10. Każda zmiana w
 `components.css` po kroku 2 idzie najpierw do `di-contract`, a aplikacje podnoszą pin.
 
 ## 8. Później (poza tym planem)
@@ -377,7 +388,8 @@ Kroki 4–7 nie zależą od siebie i mogą iść równolegle, gdy krok 2 potwier
 
 ## 10. Przy okazji (osobne, drobne poprawki)
 
-- `suite.yaml` w `di-contract` podaje di-identity 0.1.31, a wdrożone jest 0.1.37.
+- `suite.yaml` w `di-contract` podawał di-identity 0.1.31 przy wdrożonym 0.1.37. Zapis 0.1.38 jest w
+  `dbqm45/di-contract#87`, a tag do wdrożenia w `dbqm45/di-deploy#27`.
 - `docs/index.html` w ShipScope ma `lang="pl"` przy angielskim interfejsie (wejdzie w S2).
 - Opis modułu `src/pdi/console.py` mówi o statycznym pliku JS z `nonce`, którego konsola nie ma (wejdzie w P1).
 - W DI Definition produkcyjne CSP blokuje import czcionki z Google, więc aplikacja pokazuje dziś czcionkę zastępczą
