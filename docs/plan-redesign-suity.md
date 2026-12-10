@@ -285,7 +285,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 - **Menu.** Kanwa: Readiness, Findings, Questions, Sources, Criteria and tests. Dziś: Project health, Backlog,
   Decisions, Drift, Impact analysis; dla administratora Settings i Audit log.
 - **Decyzje:**
-  - **F1. Menu.** Kanwa opisuje menu z perspektywy jednej historyjki, aplikacja z perspektywy projektu.
+  - **DF1. Menu.** Kanwa opisuje menu z perspektywy jednej historyjki, aplikacja z perspektywy projektu.
     Rekomendacja: w redesignie zostaje dzisiejsza struktura i nazwy; zmiana struktury menu to decyzja produktowa
     poza tym planem. Ekran historyjki dostaje układ z kanwy.
 - **Kroki:** (Q1) pin, tokeny zamiast „graphite”, Inter z własnego serwera zamiast zablokowanego importu z
@@ -301,7 +301,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 - **Ekran z kanwy:** pokój estymacji. Menu z kanwy (Rooms, Estimation, Risk deck, History, Settings) w większości
   nie ma dziś stron.
 - **Decyzje:**
-  - **K1. Menu i strona główna.** Rekomendacja: powłoka tylko z miejscami, które istnieją (pokój, Simulator), bez
+  - **SD1. Menu i strona główna.** Rekomendacja: powłoka tylko z miejscami, które istnieją (pokój, Simulator), bez
     martwych pozycji; publiczna strona główna zostaje w dzisiejszym układzie, ale na tokenach. Akcent pomarańczowy
     znika z interfejsu i zostaje w znaku.
 - **Kroki:** (K1) pin, motyw Tailwind z tokenów, Inter, tylko jasny; (K2) pokój według kanwy, `Badge` z ikoną,
@@ -330,8 +330,8 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 3 | pdi | P1–P5 | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
-| 6 | ci_for_sdlc | Q1–Q3 | W8, F1 |
-| 7 | sprintdeck | K1–K2 | W2, K1 |
+| 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |
+| 7 | sprintdeck | K1–K2 | W2, SD1 |
 | 8 | di-identity, di-deploy | motyw logowania Keycloak (własny plan) | W12 **[serwer]** |
 | 9 | qa-platform | raport | — |
 
