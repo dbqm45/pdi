@@ -155,7 +155,7 @@ def test_the_name_of_an_asset_carries_a_hash_of_its_content() -> None:
         stem, ext = name.rsplit(".", 1)
         assert stem.rsplit("-", 1)[1] == hashlib.sha256(found.body).hexdigest()[:12], name
         assert ext in ("css", "woff2", "svg")
-    assert len(console_assets.ASSETS) == 4  # arkusz, dwa pliki czcionki, znak
+    assert len(console_assets.ASSETS) == 5  # arkusz, dwa pliki czcionki, znak, logo GitHuba (Connected)
 
 
 @pytest.mark.parametrize(

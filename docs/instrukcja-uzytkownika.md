@@ -735,6 +735,13 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | Change trace jednej zmiany (`/trace/CHG-n`, z karty) | droga zmiany jako kroki ze stanem (Trace: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena skutku), decyzje o zmianie (Decisions on this change), cięcia i PR-y, pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop); gdy zmiana czeka na decyzję, czarny przycisk prowadzi na stronę bramki |
 | Strona bramki (`/gate/<id>`, z karty w skrzynce, z tablicy Now i z powiadomienia) | jedna sprawa do decyzji: wybór, uzasadnienie, kto decyduje, termin, dowody; dla roli viewer bez formularza |
 
+W konsoli działającej w suicie pasek górny ma po prawej ikonę siatki (**DI Suite applications**): prowadzi do strony
+startowej suity z Twoimi aplikacjami. Osoba z rolą admin widzi też w menu, pod grupą Team, sekcję **Connected**
+z GitHubem i jego stanem: **Connected**, **Attention** (GitHub odrzucił token albo ostatnie uruchomienie fazy się nie
+udało; powód jest w podpowiedzi wiersza) albo **Connect** (konsola nie ma repozytorium lub tokenu). **Manage ›**
+i sam wiersz otwierają stronę Connections w Admin Console. Oba linki są tylko wtedy, gdy administrator serwera
+ustawił adres suity (`PDI_SUITE_HOME_URL`); w konsoli lokalnej ich nie ma.
+
 ### Kolejka a jakość
 
 Na stronie **Flow** tabela „Queue and quality” pokazuje ostatnie 8 tygodni:

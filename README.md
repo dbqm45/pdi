@@ -635,6 +635,13 @@ docker compose up -d --build
   (`PDI_SUITE_ISSUER`, `PDI_SUITE_CLIENT_SECRET`, `PDI_SUITE_ORGANIZATION`); token w adresie działa tylko lokalnie.
   `PDI_CONSOLE_LISTEN` (w compose `0.0.0.0`) tylko z publicznym adresem. Sesje w `PDI_CONSOLE_SESSIONS_FILE`
   (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty identyfikatorów), więc restart nie wylogowuje.
+  Opcjonalne `PDI_SUITE_HOME_URL` (adres strony startowej suity w Admin Console, np.
+  `https://identity.example.com/admin`; https, bez zapytania i danych logowania) dodaje w pasku górnym przełącznik
+  aplikacji (link z ikoną siatki), a w sekcji **Connected** link „Manage ›” do
+  `<adres>/o/<organizacja>/connections`. Sekcję Connected widzi tylko admin: jeden wiersz, GitHub, ze stanem
+  liczonym tak samo jak dla Admin Console (`pdi.suite_connections`: konfiguracja uruchamiania faz i ostatnie
+  uruchomienia), bez tokenu, nazwy repozytorium i treści błędu. W trybie lokalnym nie ma ani przełącznika, ani
+  sekcji.
 - **Pliki zmiany bez klonu (DA4 krok 2):** konsola czyta `docs/project/changes/<CHG>/` i diff cięcia z gałęzi faz w
   `PDI_DISPATCH_REPO` przez API GitHuba (`pdi.change_files`), tokenem `PDI_GITHUB_READ_TOKEN` (tylko odczyt treści;
   pusty = `PDI_GITHUB_TOKEN`). Biała lista nazw, 256 KiB i odrzucanie symlinków jak przy klonie. Bez repo i tokenu

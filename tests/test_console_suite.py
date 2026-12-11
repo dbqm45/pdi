@@ -12,6 +12,7 @@ import dataclasses
 import hashlib
 import http.client
 import json
+import re
 import threading
 import time
 import urllib.parse
@@ -22,7 +23,8 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from pdi import console, console_assets, suite_login
+from pdi import console, console_assets, suite_connections, suite_login
+from pdi.dispatch import DispatchConfig
 from pdi.inbox import Inbox
 from pdi.registry import Registry
 
@@ -220,14 +222,16 @@ class Console:
         *,
         public_url: str | None = None,
         store: Path | None = None,
+        suite_home: str | None = None,
+        dispatch: DispatchConfig | None = None,
     ) -> None:
-        deps = console.Deps(registry, checkout=None)
+        deps = console.Deps(registry, checkout=None, dispatch=dispatch)
         monkeypatch.setattr(deps.inbox, "_check_pr", lambda item: None)
         self.fake = fake
         self.public_url = public_url
         self.server = console.make_server(
             deps, token=OLD_TOKEN, port=0, suite=suite_login.SuiteLogin(CONFIG, http=fake, store=store),
-            public_url=public_url,
+            public_url=public_url, suite_home=suite_home,
         )  # fmt: skip
         self.port = self.server.server_port
         self.site = public_url or f"http://127.0.0.1:{self.port}"
@@ -425,6 +429,213 @@ def test_main_needs_no_console_token_with_the_suite(monkeypatch: pytest.MonkeyPa
         console.main()
     assert built["suite"] is not None
     assert built["suite"].config.organization == "acme"
+
+
+# --- P5 redesignu: przełącznik aplikacji (W5) i sekcja Connected (W7) ---
+
+HOME = "https://identity.example.test/admin"
+GITHUB = DispatchConfig(repo="acme/product", token="ghp-test")  # noqa: S106 — token testowy
+SWITCHER = f'<a class="dis-iconbtn" href="{HOME}" aria-label="DI Suite applications" title="DI Suite applications">'
+
+
+@pytest.mark.parametrize(
+    ("value", "home"),
+    [
+        ("", None),
+        ("  ", None),
+        ("https://identity.example.test/admin", "https://identity.example.test/admin"),
+        ("https://identity.example.test/admin/", "https://identity.example.test/admin"),
+        ("https://example.test", "https://example.test"),
+        ("http://localhost:8080/admin", "http://localhost:8080/admin"),
+    ],
+)
+def test_the_suite_address_is_a_plain_https_address(value: str, home: str | None) -> None:
+    assert console.suite_home_url({"PDI_SUITE_HOME_URL": value}) == home
+    assert console.suite_home_url({}) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://identity.example.test/admin",
+        "javascript:alert(1)",
+        "//identity.example.test/admin",
+        "https://user:pw@identity.example.test/admin",
+        "https://identity.example.test/admin?next=x",
+        "https://identity.example.test/admin#apps",
+        'https://identity.example.test/"><b>',
+        "https://identity.example.test/a b",
+        "identity.example.test/admin",
+    ],
+)
+def test_a_suite_address_that_could_lead_elsewhere_stops_the_start(value: str) -> None:
+    with pytest.raises(ValueError, match="PDI_SUITE_HOME_URL"):
+        console.suite_home_url({"PDI_SUITE_HOME_URL": value})
+
+
+def _page_of(app: Console, roles: list[str], path: str = "/inbox") -> str:
+    app.fake.claims = _person(roles)
+    _, _, session = app.sign_in()
+    status, _, page, _ = app.request("GET", path, cookie=session)
+    assert status == 200
+    return page
+
+
+def test_with_the_suite_address_the_top_bar_leads_to_the_applications_and_an_admin_manages_connections(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Console(registry, FakeIssuer(), monkeypatch, suite_home=HOME, dispatch=GITHUB)
+    try:
+        admin = _page_of(app, ["admin"])
+        editor = _page_of(app, ["editor"])
+        viewer = _page_of(app, ["viewer"])
+    finally:
+        app.close()
+    # przełącznik aplikacji: link z ikoną siatki, dla każdej roli
+    for page in (admin, editor, viewer):
+        assert page.count(SWITCHER) == 1 and '<div class="dis-topbar__right">' in page
+    # Connected: tylko admin; wiersz GitHuba i „Manage ›” prowadzą do Connections organizacji w Admin Console
+    assert '<nav class="dis-sidebar__group" aria-label="Connected">' in admin
+    assert f'<a class="dis-sidebar__more" href="{HOME}/o/acme/connections">Manage ›</a>' in admin
+    assert f'<a class="dis-snav dis-snav--tool" href="{HOME}/o/acme/connections#tool-github">' in admin
+    assert f'<img class="dis-snav__logo" src="{console_assets.LOGOS["github"]}" alt="" width="18" height="18">' in admin
+    row = admin.split('aria-label="Connected">')[1].split("</nav>")[0]
+    assert '<span class="dis-snav__label">GitHub</span><span class="dis-pill dis-pill--ok">' in row
+    assert row.endswith("Connected</span></a>")
+    for page in (editor, viewer):
+        assert 'aria-label="Connected"' not in page and "Manage ›" not in page and "logo-github" not in page
+    # token GitHuba ani nazwa repozytorium nie trafiają do strony
+    assert "ghp-test" not in admin and "acme/product" not in admin
+    assert "<style" not in admin and "style=" not in admin and "<script" not in admin
+
+
+def test_without_the_suite_address_there_is_no_switcher_and_connected_is_plain_text(suite_console: Console) -> None:
+    admin = _page_of(suite_console, ["admin"])
+    assert "dis-topbar__right" not in admin and "DI Suite applications" not in admin and "Manage ›" not in admin
+    row = admin.split('aria-label="Connected">')[1].split("</nav>")[0]
+    # konsola nie ma repozytorium ani tokenu: przygaszony wiersz, zwykły tekst zamiast linku
+    assert '<div class="dis-snav dis-snav--tool dd-snav-text is-off">' in row and "<a " not in row
+    assert '<span class="dis-snav__state">Not connected</span>' in row
+    assert 'aria-label="Connected"' not in _page_of(suite_console, ["editor"])
+
+
+@pytest.mark.parametrize(
+    ("last_run", "word", "note"),
+    [
+        (("failed", "GitHub odpowiedział 401 na workflow_dispatch."), "Attention", suite_connections.EXPIRED_TEXT),
+        (("failed", "Nie udało się nawiązać połączenia z GitHubem."), "Attention", suite_connections.ERROR_TEXT),
+        (("sent", None), "Connected", ""),
+    ],
+)
+def test_connected_shows_what_the_last_phase_run_said_about_github(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch, last_run: tuple[str, str | None], word: str, note: str
+) -> None:
+    status, error = last_run
+    run: dict[str, Any] = {"status": status, "at": "2026-11-30T09:00:00Z", "repo": "acme/product", "phase": "plan"}
+    if error:
+        run["error"] = error
+    (registry.root / "changes").mkdir(parents=True, exist_ok=True)
+    state = {"change": "CHG-1", "status": "open", "approved": {}, "waiting": [], "history": [], "dispatch": run}
+    (registry.root / "changes" / "CHG-1.yaml").write_text(json.dumps(state), encoding="utf-8")
+    app = Console(registry, FakeIssuer(), monkeypatch, suite_home=HOME, dispatch=GITHUB)
+    try:
+        admin = _page_of(app, ["admin"])
+    finally:
+        app.close()
+    row = admin.split('aria-label="Connected">')[1].split("</nav>")[0]
+    kind = "ok" if word == "Connected" else "problem"
+    assert f'<span class="dis-pill dis-pill--{kind}">' in row and f"{word}</span></a>" in row
+    # powód to stałe zdanie modułu, nigdy treść błędu z GitHuba
+    assert (f'title="{note}"' in row) is bool(note) and "401" not in row and "odpowiedział" not in admin
+
+
+def test_a_configured_console_that_is_not_connected_says_connect(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = Console(registry, FakeIssuer(), monkeypatch, suite_home=HOME)
+    try:
+        admin = _page_of(app, ["admin"])
+    finally:
+        app.close()
+    row = admin.split('aria-label="Connected">')[1].split("</nav>")[0]
+    assert f'<a class="dis-snav dis-snav--tool is-off" href="{HOME}/o/acme/connections#tool-github">' in row
+    assert '<span class="dis-snav__state">Connect</span>' in row
+
+
+def test_the_suite_pages_use_only_classes_the_stylesheet_has(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sheet = console_assets.ASSETS[console_assets.STYLESHEET[len(console_assets.PREFIX) :]].body.decode("utf-8")
+    known = set(re.findall(r"\.(-?[A-Za-z_][\w-]*)", sheet))
+    used: set[str] = set()
+    for dispatch in (GITHUB, None):
+        for home in (HOME, None):
+            app = Console(registry, FakeIssuer(), monkeypatch, suite_home=home, dispatch=dispatch)
+            try:
+                for value in re.findall(r'class="([^"]*)"', _page_of(app, ["admin"])):
+                    used.update(value.split())
+            finally:
+                app.close()
+    assert used - known == set()
+    assert {"dis-topbar__right", "dis-iconbtn", "dis-sidebar__head", "dis-sidebar__more", "dis-snav--tool"} <= used
+
+
+def test_the_local_console_has_no_switcher_and_no_connected_section(registry: Registry) -> None:
+    """W trybie lokalnym nie ma suity ani tokenu GitHuba: adres suity jest pomijany, nawet gdy ktoś go poda."""
+    server = console.make_server(
+        console.Deps(registry, checkout=None, dispatch=GITHUB), token=OLD_TOKEN, port=0, suite_home=HOME
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        conn.request("GET", f"/inbox?t={OLD_TOKEN}")
+        page = conn.getresponse().read().decode("utf-8")
+        conn.close()
+    finally:
+        server.shutdown()
+    assert '<span class="dis-ws__name">Local</span>' in page
+    assert "dis-topbar__right" not in page and 'aria-label="Connected"' not in page and HOME not in page
+
+
+def _main_with(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **env: str) -> dict[str, Any]:
+    monkeypatch.setenv("PDI_REGISTRY_PATH", str(tmp_path))
+    for name in ("PDI_CONSOLE_TOKEN", "PDI_SUITE_ISSUER", "PDI_SUITE_CLIENT_SECRET", "PDI_SUITE_ORGANIZATION",
+                 "PDI_SUITE_HOME_URL", "PDI_DISPATCH_REPO", "PDI_GITHUB_TOKEN", "PDI_DISPATCH"):  # fmt: skip
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    built: dict[str, Any] = {}
+
+    def fake_make_server(deps: Any, **kwargs: Any) -> Any:
+        built.update(kwargs, deps=deps)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(console, "make_server", fake_make_server)
+    with pytest.raises(SystemExit) as stopped:
+        console.main()
+    built["exit"] = stopped.value.code
+    return built
+
+
+SUITE_ENV = {"PDI_SUITE_ISSUER": ISSUER, "PDI_SUITE_CLIENT_SECRET": "s", "PDI_SUITE_ORGANIZATION": "acme"}
+
+
+def test_main_reads_the_suite_address_and_the_github_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    env = {"PDI_SUITE_HOME_URL": f"{HOME}/", "PDI_DISPATCH_REPO": "acme/product", "PDI_GITHUB_TOKEN": "ghp-test"}
+    built = _main_with(monkeypatch, tmp_path, **SUITE_ENV, **env)
+    assert built["exit"] == 0 and built["suite_home"] == HOME
+    assert (built["deps"].dispatch.repo, built["deps"].dispatch.token) == ("acme/product", "ghp-test")
+    assert _main_with(monkeypatch, tmp_path, **SUITE_ENV)["suite_home"] is None
+
+
+def test_main_refuses_a_bad_suite_address_and_ignores_it_locally(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bad = "http://identity.example.test/admin"
+    refused = _main_with(monkeypatch, tmp_path, **SUITE_ENV, PDI_SUITE_HOME_URL=bad)
+    assert "PDI_SUITE_HOME_URL" in str(refused["exit"]) and "suite_home" not in refused
+    local = _main_with(monkeypatch, tmp_path, PDI_CONSOLE_TOKEN=OLD_TOKEN, PDI_SUITE_HOME_URL=bad)
+    assert local["exit"] == 0 and local["suite_home"] is None
 
 
 # --- role per organizacja (di-identity docs/plan-role-per-organizacja.md, krok 2) ---

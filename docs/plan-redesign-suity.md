@@ -325,6 +325,26 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
     decydenta i viewera, decyzja podjęta kartą i przyciskiem spoza formularza przy obowiązującym CSP.
 - **Zostaje po P4.** Przełącznik aplikacji i Connected: P5. Lista skrzynki i strony Problem reports nie mają
   czarnego przycisku (kilka równorzędnych decyzji na karcie); główny przycisk jest na stronie bramki.
+- **P5 (2026-12-11, `dbqm45/pdi#306`).** Przełącznik aplikacji (W5) i Connected (W7), tylko w trybie suity.
+  - Nowa, opcjonalna zmienna `PDI_SUITE_HOME_URL`: adres strony startowej suity w Admin Console (np.
+    `https://identity.example.com/admin`). Tylko https (http na localhost), bez danych logowania, zapytania
+    i fragmentu; zły adres zatrzymuje start. Bez zmiennej konsola działa sama.
+  - Pasek górny: ikona siatki (`dis-iconbtn`, „DI Suite applications”) jako link do tego adresu, dla każdej roli.
+    Pełna siatka aplikacji z licznikami wymaga API „moje aplikacje” w di-identity (W5) i zostaje na później.
+  - Menu: sekcja **Connected** pod grupą Team, tylko dla admina: GitHub z logo i stanem liczonym tą samą funkcją,
+    z której odbiornik odpowiada Admin Console (`suite_connections.github_connection`): **Connected**,
+    **Attention** (`expired`, `error`; stałe zdanie modułu w podpowiedzi) albo **Connect**. Wiersz i „Manage ›”
+    prowadzą do `<adres>/o/<organizacja>/connections` (kotwica `#tool-github`): jedna zmienna na oba linki, więc
+    pdi zakłada ścieżkę Connections w Admin Console (test ją pilnuje). Bez adresu wiersz jest tekstem („Not
+    connected” zamiast „Connect”). Token, nazwa repozytorium i treść błędu nie trafiają do strony.
+  - Logo GitHuba to własny plik konsoli (`src/pdi/console_assets/logos/`, simple-icons, CC0, ten sam co
+    w di-identity), podawany spod `/assets/`. Gdy logotypów będzie potrzebować druga aplikacja, przenieść je do
+    `design/` w di-contract.
+  - W trybie lokalnym nie ma ani przełącznika, ani sekcji, nawet z ustawioną zmienną: nie ma tam suity ani tokenu.
+  - Wdrożenie: `PDI_SUITE_HOME_URL` w `deploy/compose.env.example`; di-deploy dostaje ją w szablonie
+    `env.example/pdi.env` i w `scripts/init.sh` (z `ID_DOMAIN`), razem z nowym `PDI_TAG`.
+- **Po P5 krok 3 (DI Decision) jest zamknięty.** Zostaje poza planem: pełny przełącznik aplikacji i przestrzeni
+  (po zmianach w di-identity, W5 i W6).
 
 ### 6.3 DI Release (ShipScope)
 
@@ -416,7 +436,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
 | 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
-| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304`, P4: `dbqm45/pdi#305` | 2 (sprawdzony arkusz), D1–D4 |
+| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304`, P4: `dbqm45/pdi#305`, P5: `dbqm45/pdi#306` | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
 | 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |

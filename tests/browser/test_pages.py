@@ -23,6 +23,7 @@ from playwright.sync_api import Browser, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
 from pdi import console
+from pdi.dispatch import DispatchConfig
 from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
 from pdi.problems import ProblemStore
@@ -33,6 +34,7 @@ from tests.test_console import TOKEN, _problem_draft, _seed_runs, _write_change,
 from tests.test_console_suite import Console, FakeIssuer, _person
 
 SHOTS = Path(__file__).parent / "screenshots"
+SUITE_HOME = "https://identity.example.test/admin"
 VIEWPORTS = {"desktop": {"width": 1360, "height": 900}, "phone": {"width": 390, "height": 844}}
 WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
@@ -122,7 +124,9 @@ def suite(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Suite]:
     registry = Registry(tmp_path_factory.mktemp("suite") / "registry")
     _sample(registry)
     patch = pytest.MonkeyPatch()
-    app = Console(registry, FakeIssuer(), patch)
+    # Z adresem suity i ustawieniami GitHuba: pasek górny ma przełącznik aplikacji, a admin sekcję Connected (P5).
+    github = DispatchConfig(repo="acme/shop", token="test")  # noqa: S106 — token testowy
+    app = Console(registry, FakeIssuer(), patch, suite_home=SUITE_HOME, dispatch=github)
     try:
         yield Suite(Site(app.site, cookies=people(app)), app)
     finally:
@@ -345,6 +349,40 @@ def test_a_viewer_sees_no_decision_form_and_a_decider_does(browser: Browser, sui
         assert decider.page.locator(form).is_visible()
     finally:
         decider.page.context.close()
+
+
+@pytest.mark.parametrize("size", VIEWPORTS)
+def test_the_switcher_and_the_connected_section_show_for_the_right_people(
+    browser: Browser, suite: Suite, size: str
+) -> None:
+    """P5: ikona siatki prowadzi do strony startowej suity dla każdej roli; Connected z „Manage ›” widzi tylko admin.
+    Na telefonie sekcja jest w menu pod przyciskiem, a przełącznik mieści się w pasku."""
+    connections = f"{SUITE_HOME}/o/acme/connections"
+    admin = _open(browser, suite.site.url("/inbox"), size, suite.site.cookies["adm"])
+    try:
+        page = admin.page
+        switcher = page.get_by_role("link", name="DI Suite applications")
+        assert switcher.is_visible() and switcher.get_attribute("href") == SUITE_HOME
+        box = switcher.bounding_box()
+        assert box is not None and box["width"] >= 24 and box["height"] >= 24  # cel dotyku, WCAG 2.5.8
+        if size == "phone":
+            page.locator("label.dis-menu-button").click()
+        section = page.get_by_role("navigation", name="Connected")
+        assert section.get_by_role("link", name="Manage ›").get_attribute("href") == connections
+        row = section.get_by_role("link", name="GitHub")
+        assert row.is_visible() and row.get_attribute("href") == f"{connections}#tool-github"
+        assert row.locator("img.dis-snav__logo").evaluate("i => i.complete && i.naturalWidth > 0")
+        assert row.locator(".dis-pill--ok").inner_text() == "Connected"
+        _shot(page, f"suite-connected-{size}")
+        assert _sideways(page) == "" and _violations(page) == [] and admin.errors == []
+    finally:
+        admin.page.context.close()
+    editor = _open(browser, suite.site.url("/inbox"), size, suite.site.cookies["ola"])
+    try:
+        assert editor.page.get_by_role("link", name="DI Suite applications").is_visible()
+        assert editor.page.get_by_role("navigation", name="Connected").count() == 0
+    finally:
+        editor.page.context.close()
 
 
 def test_the_gate_page_has_one_main_button_and_a_viewer_has_none(browser: Browser, suite: Suite) -> None:
