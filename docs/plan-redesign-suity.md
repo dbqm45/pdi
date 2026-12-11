@@ -288,7 +288,8 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
   jest tu stosowane: konsola nie formatuje dat). Instrukcja użytkownika, README i podpowiedzi MCP nazywają
   elementy interfejsu nowymi nazwami. Przy okazji poprawka P2: przeglądarka testów żyła całą sesję pytest i przy
   zainstalowanej grupie `browser` pełne `uv run pytest` psuło testy asynchroniczne (CI tego nie widziało, bo ma
-  osobne zadania); teraz żyje jeden moduł (`br05`).
+  osobne zadania); teraz żyje jeden moduł (`br05`). Zrzut strony ma jedną ponowną próbę: Chromium bez okna raz
+  w CI odmówił zrzutu („Unable to capture screenshot”), choć strona przeszła wszystkie sprawdzenia.
 - **Zostaje po P3.** Na listach żaden przycisk nie jest czarny: główny przycisk dostanie strona bramki (D4, P4),
   bo karta na liście ma kilka równorzędnych decyzji. Link „decide in the inbox” z tablicy Now prowadzi pod
   `/inbox/<id>`, którego konsola nie ma (było tak przed P1; P4 skieruje go na stronę bramki). Przełącznik aplikacji
