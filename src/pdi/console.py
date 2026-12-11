@@ -398,6 +398,8 @@ READ_ONLY_NOTE = "Masz rolę viewer w DI Decision: decyzje podejmuje editor albo
 # Każda tabela strony to Table suity w pudełku, które na wąskim ekranie przewija się samo (także z klawiatury).
 _TABLE_OPEN = '<div class="dis-scroll" tabindex="0"><table class="dis-table">'
 _TABLE_CLOSE = "</table></div>"
+# Blok <pre> przewija się w bok, gdy linia jest dłuższa niż ekran, więc klawiatura musi móc na nim stanąć.
+_PRE_OPEN = '<pre tabindex="0">'
 
 
 def _render_page(title: str, body: str, chrome: Chrome | None = None) -> str:
@@ -405,7 +407,7 @@ def _render_page(title: str, body: str, chrome: Chrome | None = None) -> str:
 
     Z `chrome` strona stoi w powłoce (menu, organizacja, osoba); bez niego — sama karta, dla odpowiedzi, które idą
     do kogoś bez poprawnego tokenu albo sesji (menu nie ma wtedy dokąd prowadzić)."""
-    body = body.replace("<table>", _TABLE_OPEN).replace("</table>", _TABLE_CLOSE)
+    body = body.replace("<table>", _TABLE_OPEN).replace("</table>", _TABLE_CLOSE).replace("<pre>", _PRE_OPEN)
     head = (
         '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'

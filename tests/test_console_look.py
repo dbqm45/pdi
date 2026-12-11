@@ -87,6 +87,13 @@ def test_a_table_is_the_shared_table_in_a_box_that_scrolls(site: str) -> None:
     assert page.count("</table></div>") == page.count("</table>")
 
 
+def test_a_preformatted_block_can_be_reached_from_the_keyboard() -> None:
+    """Długa linia przewija blok w bok; bez `tabindex` klawiatura by go nie przewinęła (WCAG 2.1.1)."""
+    page = console._render_page("Draft", "<pre>statement: &lt;pre&gt;</pre>")
+
+    assert '<pre tabindex="0">statement: &lt;pre&gt;</pre>' in page and "<pre>" not in page
+
+
 def test_the_pages_use_only_classes_the_stylesheet_has(site: str) -> None:
     known = set(re.findall(r"\.(-?[A-Za-z_][\w-]*)", _sheet().decode("utf-8")))
     used: set[str] = set()
