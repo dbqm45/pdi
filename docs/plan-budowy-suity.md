@@ -551,6 +551,8 @@ Stan 2026-12-01: **role per organizacja, pakiety i Connections; próba generalna
 - **Pakiety (DS2)**: Admin Console włącza i wyłącza aplikacje organizacji (`admin_applications_off`, migracja 004).
 - **Connections krok 1b**: konsola pyta każdą aplikację o stan połączeń podpisanym `GET /api/suite/connections`
   (kontrakt 0.29.0; DI Release, DI Decision, DI Definition, DI Channels).
+  Połączenia z GitHubem (jedna aplikacja GitHub dla suity czy aplikacja na produkt; DI Decision bez tokenów
+  osobistych): [plan](plan-github-app-suity.md), 2026-12-11, do decyzji właściciela.
 - **Próba generalna, części 4–6** (`di-deploy/README.md`): aktualizacja działającej suity, Keycloak 26.4 → 26.7, migracja
   ról na nowych obrazach; `smoke.sh` 15/15, token agenta z rolą tylko w organizacji, MCP pdi przyjmuje go.
 - `suite.yaml` z bieżącymi wersjami (di-contract #45).
