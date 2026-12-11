@@ -320,6 +320,33 @@ def test_om14_the_console_refuses_anyone_but_the_decider_and_says_who_decides(ap
     assert (decision["decided_by_id"], decision["authority"]) == ("s-ola", "decider")
 
 
+def test_om14b_the_gate_page_names_the_decider_and_hides_the_button_from_a_viewer(
+    app: Console, registry: Registry
+) -> None:
+    _write_inbox_gate(registry)
+    write_model(registry, {"decider": OLA, "deputy": ADM})
+    s = suite_people(app)
+    status, _, page, _ = app.request("GET", "/gate/evt-1", cookie=s["adm"])
+    assert status == 200
+    decides = page.split("<dt>Decides</dt>")[1].split("</dd>")[0]
+    assert "Ola Test" in decides and '<span class="dis-avatar dd-avatar" aria-hidden="true">OT</span>' in decides
+    assert '<span class="dis-tag">gate.b2</span>' in decides
+    assert "Decides here: Ola Test (operating model, gate.b2)" in page
+    # w trybie suity strona nie nosi tokenu: formularz i odsyłacze bez `?t=`, sesja jest w ciasteczku
+    assert '<form id="dd-gate" method="post" action="/inbox/evt-1/decide?t=">' in page
+    assert '<a class="dis-btn" href="/inbox">Cancel</a>' in page and '<a href="/trace/CHG-1">CHG-1</a>' in page
+    viewer = sign_in(app, "s-wid", "Wid Test", ["viewer"])
+    status, _, page, _ = app.request("GET", "/gate/evt-1", cookie=viewer)
+    # widz czyta stronę bramki; przycisk i formularz chowa arkusz klasą na <body>, a zapis i tak odrzuca serwer
+    assert status == 200 and '<body class="dis-app dd-read-only">' in page
+    assert 'class="dis-btn--primary dd-decide-only"' in page
+    form = {"loaded_at": "2026-11-06T10:00:00Z", "statement": "Tak.", "why": "Bo tak.", "outcome": "approved"}
+    assert app.request("POST", "/inbox/evt-1/decide", cookie=viewer, form=form)[0] == 403
+    assert app.request("GET", "/gate/evt-1")[0] == 302  # bez sesji: do logowania, jak każda strona
+    status, headers, _, _ = app.request("GET", "/inbox/evt-1", cookie=s["ola"])
+    assert status == 302 and headers["location"] == "/gate/evt-1"
+
+
 def test_om15_the_operating_model_page_and_recording_an_absence(app: Console, registry: Registry) -> None:
     s = suite_people(app)
     _, _, page, _ = app.request("GET", "/operating-model", cookie=s["ola"])

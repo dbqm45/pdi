@@ -290,10 +290,41 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
   zainstalowanej grupie `browser` pełne `uv run pytest` psuło testy asynchroniczne (CI tego nie widziało, bo ma
   osobne zadania); teraz żyje jeden moduł (`br05`). Zrzut strony ma jedną ponowną próbę: Chromium bez okna raz
   w CI odmówił zrzutu („Unable to capture screenshot”), choć strona przeszła wszystkie sprawdzenia.
-- **Zostaje po P3.** Na listach żaden przycisk nie jest czarny: główny przycisk dostanie strona bramki (D4, P4),
-  bo karta na liście ma kilka równorzędnych decyzji. Link „decide in the inbox” z tablicy Now prowadzi pod
-  `/inbox/<id>`, którego konsola nie ma (było tak przed P1; P4 skieruje go na stronę bramki). Przełącznik aplikacji
-  i Connected: P5.
+- **P4 (2026-12-11, `dbqm45/pdi#305`).** Trzy ekrany z kanwy, w granicach danych, które pdi już ma.
+  - **Strona bramki** (D4, kanwa „SoftGate”): nowe `GET /gate/<id>` dla jednej pozycji skrzynki. Okruszki, tytuł
+    „Gate B2 · …”, **Cancel** i jedyny czarny przycisk **Record decision**; wybór decyzji jako karty (radio, wybrana
+    na fiolet: to wybór), pytania z prośby, **Decision statement**, **Rationale**, pola **Decides** (z operating
+    modelu) i **Due** (termin z OM1 jako StatusPill), **Evidence** (ryzyko, przypięcie artefaktu, właściciele
+    usług, testy, wybór planu, pliki zmiany), pytanie do zespołu i eskalacja; z boku karty „Request” i „Agent cost
+    so far”. Formularz wysyła to samo co karta w skrzynce (`POST /inbox/<id>/decide`, `requireHuman`, token albo
+    sesja, Origin/Referer, `loaded_at`): żadna trasa zapisu, rola ani reguła się nie zmieniła. Żadna karta nie jest
+    zaznaczona z góry (kanwa zaznacza „Approve plan”): decyzja ma być czyimś wyborem, nie domyślnym kliknięciem;
+    gdy możliwy jest jeden wynik (PR do przeglądu), jest zaznaczony. Viewer czyta stronę; przycisk i formularz
+    chowa klasa na `<body>`, a zapis odrzuca serwer (403). Pozycja zamknięta pokazuje wynik i numer decyzji.
+    `GET /inbox/<id>` przekierowuje (302) na stronę bramki: ten adres jest w powiadomieniach i w `source.url`
+    zapisanych decyzji, a dotąd nie miał strony. Tytuł karty w skrzynce, „waiting for you” na karcie zmiany
+    i przycisk **Decide** na tablicy Now prowadzą na stronę bramki. Karta w skrzynce zachowuje swój formularz.
+  - **Ślad zmiany** (kanwa „AppDecision”): nagłówek z linią „CHG-n · from PRB-n · status”, ramka **Trace** z drogą
+    zmiany jako kroki ze stanem („N of M steps done”: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena
+    skutku), ramka **Decisions on this change** (DEC, treść, rodzaj, data, StatusPill), tabela cięć i PR-ów, dalej
+    pliki, właściciele, testy, pętla PR i panel postępu jak dotąd. Gdy zmiana ma otwartą pozycję skrzynki, czarny
+    przycisk „Decide gate B2” prowadzi na stronę bramki; bez niej strona nie ma czarnego przycisku.
+  - **Tablica Now** (kanwa „AppTeam”): pod tytułem zdanie „N agents running · M waiting for a decision · K in
+    review”, filtr osób jako zakładki, kolumny z kropką stanu i liczbą kart; karta przebiegu: klucz (TSK · CHG),
+    faza i agent, awatar z „Started by … · N min ago”, ramka z tym, co agent robi teraz (fioletowa kropka: AI),
+    koszt i świeżość, w przeglądzie wiersze „Pull request / AI review / Change risk / Human review”; karta sprawy
+    do decyzji z bursztynową ramką, postępem konsultacji „With team · a/b” jako segmenty, „Decides: …”
+    z operating modelu i przyciskiem **Decide**. Tablica tylko czyta: nie ma na niej czarnego przycisku.
+  - Etykieta pola „Why” to teraz **Rationale** (skrzynka, Discuss, triaż), jak na kanwie.
+  - **Pominięte, bo pdi nie ma tych danych albo tej funkcji** (nie udajemy ich): przełącznik „Post to Slack”
+    i „Internal notes” na stronie bramki, „Plan overview” z tygodniami i liczbą cięć, „Export as MADR”, „Effect
+    since release” i „Autonomy for this decision type” na śladzie zmiany, „agents spent today”, filtry „Started by
+    me” i „Agents only” oraz przyciski „Open” na tablicy Now. Koszt zostaje w zapisie „1.20 USD” (kanwa: „$1.20”).
+  - Testy: strona bramki (formularz, wyniki per rodzaj pozycji, jeden główny przycisk, pozycja zamknięta, 404,
+    przekierowanie, tryb suity i viewer), ślad i Now; w przeglądarce (P2) strona bramki lokalnie i w suicie dla
+    decydenta i viewera, decyzja podjęta kartą i przyciskiem spoza formularza przy obowiązującym CSP.
+- **Zostaje po P4.** Przełącznik aplikacji i Connected: P5. Lista skrzynki i strony Problem reports nie mają
+  czarnego przycisku (kilka równorzędnych decyzji na karcie); główny przycisk jest na stronie bramki.
 
 ### 6.3 DI Release (ShipScope)
 
@@ -385,7 +416,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
 | 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
-| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304` | 2 (sprawdzony arkusz), D1–D4 |
+| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304`, P4: `dbqm45/pdi#305` | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
 | 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |

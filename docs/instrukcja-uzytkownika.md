@@ -322,11 +322,18 @@ Dla decydenta (`editor` albo `admin` w DI Decision). Konsola pdi, lokalnie `http
 
 1. Zaloguj się do konsoli i wejdź w **Gate inbox**. Karta pokazuje identyfikator, pas, rodzaj, opis, doradczą ocenę
    ryzyka (low/medium/high, nie zmienia bramki) i pytania z prośby.
-2. Kliknij identyfikator, żeby zobaczyć **Change trace**: kroki, pliki zmiany (`intent.md`, `plan.md`,
+2. Kliknij identyfikator, żeby zobaczyć **Change trace**: kroki, decyzje, pliki zmiany (`intent.md`, `plan.md`,
    `release.yaml`…), diff i postęp.
-3. Wpisz **Decision statement** (do 800 znaków) i **Why** (do 2000 znaków). Oba pola są wymagane.
+3. Wpisz **Decision statement** (do 800 znaków) i **Rationale** (do 2000 znaków). Oba pola są wymagane.
 4. Kliknij wynik. Konsola pokaże numer decyzji DEC-n z linkiem do śladu.
 5. Decyzja wraca do produktu, który prosił (`gate.decided`), i rusza następna faza.
+
+Tę samą decyzję podejmiesz na **stronie bramki**: kliknij tytuł karty w skrzynce, przycisk **Decide** na tablicy
+Now, „waiting for you” na karcie zmiany albo link z powiadomienia. Strona pokazuje jedną sprawę: wybór decyzji jako
+karty (np. **Approve**, **Ask for changes**, **Reject**; żadna nie jest zaznaczona z góry), pytania z prośby,
+**Decision statement** i **Rationale**, kto decyduje (**Decides**) i termin (**Due**), dowody (**Evidence**: ryzyko,
+właściciele usług, testy, pliki zmiany), a z boku prośbę i dotychczasowy koszt agentów. Zapisujesz jednym czarnym
+przyciskiem **Record decision**; **Cancel** wraca do skrzynki. Sprawa już zamknięta pokazuje wynik i numer decyzji.
 
 Zabezpieczenia: jeśli ktoś zdecydował wcześniej albo strona jest nieaktualna, dostaniesz odmowę i trzeba odświeżyć.
 Jeśli artefakt zmienił się po prośbie, zatwierdzenie zostanie odrzucone.
@@ -486,7 +493,7 @@ wyniki z pokoju to materiał, nie decyzja.
 1. Na spotkaniu otwórz stronę **Discuss** i omawiajcie sprawy od góry.
 2. Gdy zespół ustali wynik sprawy, decydent wpisuje na jej karcie:
    - **Decision statement**: co postanowiono;
-   - **Why**: uzasadnienie z rozmowy.
+   - **Rationale**: uzasadnienie z rozmowy.
 3. Decydent klika przycisk wyniku, np. `approved`, `changes_requested` albo `rejected`.
 
 Decyzja zapisuje się w rejestrze decyzji pdi jako decyzja ze spotkania. Ma w sobie:
@@ -720,12 +727,13 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Decision log** | ostatnie 100 decyzji |
 | **Change trace** | trzy pasy: „Design and build”, „Review and release”, „Deploy, observe, improve”; karty zmian z „waiting for you” |
 | **Autonomy** | poziom autonomii każdego typu decyzji |
-| **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done; filtr po osobie |
+| **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done, z liczbą kart w kolumnie; na karcie kto uruchomił i kiedy, co agent robi, koszt; przy sprawie do decyzji kto decyduje i przycisk **Decide** (strona bramki); filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
 | **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR i nowych zgłoszeń |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
-| Change trace jednej zmiany (`/trace/CHG-n`, z karty) | kroki (Steps), pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop) |
+| Change trace jednej zmiany (`/trace/CHG-n`, z karty) | droga zmiany jako kroki ze stanem (Trace: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena skutku), decyzje o zmianie (Decisions on this change), cięcia i PR-y, pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop); gdy zmiana czeka na decyzję, czarny przycisk prowadzi na stronę bramki |
+| Strona bramki (`/gate/<id>`, z karty w skrzynce, z tablicy Now i z powiadomienia) | jedna sprawa do decyzji: wybór, uzasadnienie, kto decyduje, termin, dowody; dla roli viewer bez formularza |
 
 ### Kolejka a jakość
 
