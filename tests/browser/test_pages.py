@@ -31,7 +31,7 @@ from pdi.registry import Registry
 from tests.conftest import draft
 from tests.test_ask_team import people
 from tests.test_console import TOKEN, _problem_draft, _seed_runs, _write_change, _write_inbox_gate
-from tests.test_console_suite import Console, FakeIssuer, _person
+from tests.test_console_suite import APPS, Console, FakeIssuer, StubApps, _person
 
 SHOTS = Path(__file__).parent / "screenshots"
 SUITE_HOME = "https://identity.example.test/admin"
@@ -127,6 +127,22 @@ def suite(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Suite]:
     # Z adresem suity i ustawieniami GitHuba: pasek górny ma przełącznik aplikacji, a admin sekcję Connected (P5).
     github = DispatchConfig(repo="acme/shop", token="test")  # noqa: S106 — token testowy
     app = Console(registry, FakeIssuer(), patch, suite_home=SUITE_HOME, dispatch=github)
+    try:
+        yield Suite(Site(app.site, cookies=people(app)), app)
+    finally:
+        app.close()
+        patch.undo()
+
+
+@pytest.fixture(scope="module")
+def menu(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Suite]:
+    """Konsola suity z listą aplikacji z usługi tożsamości (kontrakt 0.38.0): siatka otwiera menu aplikacji."""
+    registry = Registry(tmp_path_factory.mktemp("menu") / "registry")
+    _sample(registry)
+    patch = pytest.MonkeyPatch()
+    app = Console(
+        registry, FakeIssuer(), patch, suite_home=SUITE_HOME, apps=StubApps(APPS[:5])
+    )  # bez aplikacji z testu escapowania
     try:
         yield Suite(Site(app.site, cookies=people(app)), app)
     finally:
@@ -383,6 +399,37 @@ def test_the_switcher_and_the_connected_section_show_for_the_right_people(
         assert editor.page.get_by_role("navigation", name="Connected").count() == 0
     finally:
         editor.page.context.close()
+
+
+@pytest.mark.parametrize("size", VIEWPORTS)
+def test_the_grid_opens_the_applications_menu(browser: Browser, menu: Suite, size: str) -> None:
+    """Krok 3 menu (W5): siatka to przycisk menu bez skryptu (`<details>`); menu pokazuje aplikacje osoby ze znakami,
+    linki prowadzą pod adresy z usługi tożsamości, a otwarte menu mieści się w oknie i przechodzi axe."""
+    opened = _open(browser, menu.site.url("/inbox"), size, menu.site.cookies["viewer"])
+    try:
+        page = opened.page
+        assert page.get_by_role("link", name="DI Suite applications").count() == 0
+        grid = page.locator("summary.dis-iconbtn")
+        box = grid.bounding_box()
+        assert box is not None and box["width"] >= 24 and box["height"] >= 24  # cel dotyku, WCAG 2.5.8
+        switcher = page.locator(".dis-switcher")
+        assert not switcher.is_visible()
+        grid.click()
+        assert switcher.is_visible()
+        release = switcher.get_by_role("link", name="DI Release")
+        assert release.is_visible() and release.get_attribute("href") == "https://release.example.test/"
+        assert release.locator("img").evaluate("i => i.complete && i.naturalWidth > 0")
+        assert switcher.get_by_role("link", name="DI Definition").count() == 0
+        assert switcher.get_by_text("No access").is_visible() and switcher.get_by_text("No page here").is_visible()
+        current = switcher.locator('[aria-current="page"]')
+        assert current.inner_text() == "DI Decision"
+        menu_box = switcher.bounding_box()
+        width = page.evaluate("() => document.documentElement.clientWidth")
+        assert menu_box is not None and menu_box["x"] >= 0 and menu_box["x"] + menu_box["width"] <= width + 1
+        _shot(page, f"suite-apps-menu-{size}")
+        assert _sideways(page) == "" and _violations(page) == [] and opened.errors == []
+    finally:
+        opened.page.context.close()
 
 
 def test_the_gate_page_has_one_main_button_and_a_viewer_has_none(browser: Browser, suite: Suite) -> None:

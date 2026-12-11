@@ -28,7 +28,9 @@ def test_the_copy_holds_exactly_the_files_the_console_takes() -> None:
 
     assert have == sorted([
         "components.css", "tokens.css", "fonts/OFL.txt", "fonts/inter-latin-ext.woff2", "fonts/inter-latin.woff2",
-        "marks/di-decision.svg", "icons/chevron.svg", "icons/grid.svg", "icons/menu.svg", "icons/neutral.svg",
+        *(f"marks/{m}.svg" for m in ("di-admin", "di-channels", "di-decision", "di-definition", "di-quality",
+                                     "di-release", "di-release-control", "sprintdeck")),
+        "icons/chevron.svg", "icons/grid.svg", "icons/menu.svg", "icons/neutral.svg",
         "icons/ok.svg", "icons/problem.svg", "icons/progress.svg", "icons/spark.svg", "icons/waiting.svg",
     ])  # fmt: skip
 

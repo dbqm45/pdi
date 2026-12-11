@@ -179,6 +179,7 @@ test w przeglądarce Admin Console w kroku 2. Tę wartość ma di-identity od 0.
   Rekomendacja: w pozostałych aplikacjach ikona siatki jest linkiem do strony startowej suity („Your apps”) z
   jednej zmiennej konfiguracji (`…_SUITE_HOME_URL`); bez niej przycisku nie ma, więc aplikacja działa też sama.
   Pełny panel w każdej aplikacji wymaga API „moje aplikacje” w di-identity i jest osobnym, późniejszym krokiem.
+  Zrobione 2026-12-11: API w kontrakcie 0.38.0 i di-identity, menu w pdi (sekcja 6.2, „Menu aplikacji”).
 - **W6. Przestrzeń na górze menu.** Kanwa pokazuje przestrzeń („EV Platform”) i organizację („CK Global”), ale
   usługa tożsamości zna tylko organizacje. Rekomendacja: każda aplikacja pokazuje to, co ma: ShipScope i DI
   Definition własną przestrzeń i organizację, pdi i Flags samą organizację z konfiguracji. Wspólna przestrzeń
@@ -346,6 +347,27 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
     trzeba nic wpisywać ręcznie.
 - **Po P5 krok 3 (DI Decision) jest zamknięty.** Zostaje poza planem: pełny przełącznik aplikacji i przestrzeni
   (po zmianach w di-identity, W5 i W6).
+- **Menu aplikacji (2026-12-11, dalszy ciąg W5).** Siatka w każdej aplikacji otwiera menu zamiast prowadzić do
+  Admin Console. Trzy kroki:
+  1. Kontrakt 0.38.0 (`dbqm45/di-contract#88`): `applications.schema.json`, odpowiedź usługi tożsamości na
+     `GET /api/suite/applications?organization=<alias>&sub=<id osoby>`: aplikacje włączone w organizacji w kolejności
+     suity, każda z `app`, `name`, `url` (albo `null`) i `access`; bez e-maila i ról.
+  2. di-identity (`dbqm45/di-identity#51`, wydanie 0.1.39): trasa z tokenem konta usługowego z rolą
+     `di-identity:applications-reader` (nadaje ją `configure` DI Decision, DI Release, DI Definition i DI Release
+     Control; usługa przyjmuje ich tokeny przez `OIDC_SERVICE_CLIENTS`). Adres strony aplikacji z nowej zmiennej
+     `PAGE_URL_<KLIENT>` (dla DI Decision konsola, bo `APP_URL_DI_DECISION` to odbiornik pdi), inaczej z `APP_URL_…`.
+  3. pdi (ten krok): `pdi.suite_apps` pobiera listę tokenem konta usługowego konsoli (client credentials klienta
+     `di-decision`; Keycloak dopisuje `di-identity` do `aud`, bo konto ma rolę tego klienta), sprawdza ją schematem
+     kontraktu i organizacją, pamięta 5 minut (porażkę minutę), limit czasu 3 s. Adres listy to host
+     `PDI_SUITE_HOME_URL` (API i Admin Console są pod jednym hostem), więc nie ma nowej zmiennej. Menu to `<details>`
+     (`dis-menu-pop`, `dis-switcher`, `dis-swtile`), bez skryptu: „Your apps” z rolą i adresem (DI Decision jako
+     bieżąca, `aria-current`), „More in the suite” przygaszone z „No access” albo „No page here”. Znaki aplikacji
+     z przypiętej kopii `design/marks/` (`tools/sync_design.py`, `MARKS`), aplikacja bez znaku ma inicjały. Bez
+     listy siatka zostaje linkiem jak w P5. Kontrakt przypięty na 0.38.0.
+  - Wdrożenie: nowe `DI_IDENTITY_TAG` i `PDI_TAG` w di-deploy, `OIDC_SERVICE_CLIENTS` i `PAGE_URL_DI_DECISION`
+    usługi tożsamości w `compose.yaml`, potem raz `configure` na serwerze (nowa rola kont usługowych).
+  - Pozostałe aplikacje (DI Release, DI Definition, DI Release Control) dostają menu w swoich repozytoriach, gdy
+    przejdą na wspólny wygląd (sekcje 6.3–6.5).
 
 ### 6.3 DI Release (ShipScope)
 

@@ -1,4 +1,4 @@
-"""Pliki wyglądu konsoli: arkusz stylów, czcionka Inter, znak DI Decision, ikony i logo GitHuba.
+"""Pliki wyglądu konsoli: arkusz stylów, czcionka Inter, znaki aplikacji suity, ikony i logo GitHuba.
 
 `design/` to przypięta kopia wyglądu suity (dbqm45/di-contract `design/`, `tools/design-pin.json`,
 `tools/sync_design.py`): `tokens.css` i `components.css` (wspólne klasy `dis-*`), po nich `console.css` (własny układ
@@ -58,7 +58,7 @@ def _shapes(name: str) -> str:
 TOOL_LOGOS = ("github",)
 
 
-def _build() -> tuple[dict[str, Asset], str, str, dict[str, str]]:
+def _build() -> tuple[dict[str, Asset], str, dict[str, str], dict[str, str]]:
     assets: dict[str, Asset] = {}
     own = (ROOT / "console.css").read_text(encoding="utf-8")
     for font in ("inter-latin", "inter-latin-ext"):
@@ -69,9 +69,12 @@ def _build() -> tuple[dict[str, Asset], str, str, dict[str, str]]:
         if own.count(address) != 1:
             raise RuntimeError(f"console.css names {address} exactly once")
         own = own.replace(address, f"url({PREFIX}{name})")
-    mark = (DESIGN / "marks" / "di-decision.svg").read_bytes()
-    mark_name = _named("mark-di-decision", "svg", mark)
-    assets[mark_name] = Asset("image/svg+xml", mark)
+    marks: dict[str, str] = {}
+    for path in sorted((DESIGN / "marks").glob("*.svg")):
+        body = path.read_bytes()
+        name = _named(f"mark-{path.stem}", "svg", body)
+        assets[name] = Asset("image/svg+xml", body)
+        marks[path.stem] = PREFIX + name
     logos: dict[str, str] = {}
     for tool in TOOL_LOGOS:
         body = (ROOT / "logos" / f"{tool}.svg").read_bytes()
@@ -87,11 +90,13 @@ def _build() -> tuple[dict[str, Asset], str, str, dict[str, str]]:
     ).encode("utf-8")
     sheet = _named("console", "css", css)
     assets[sheet] = Asset("text/css; charset=utf-8", css)
-    return assets, PREFIX + sheet, PREFIX + mark_name, logos
+    return assets, PREFIX + sheet, marks, logos
 
 
-# Czytane raz przy imporcie: pliki jadą z pakietem i nie zmieniają się, gdy konsola działa.
-ASSETS, STYLESHEET, MARK, LOGOS = _build()
+# Czytane raz przy imporcie: pliki jadą z pakietem i nie zmieniają się, gdy konsola działa. `MARKS`: znaki aplikacji
+# suity po identyfikatorze klienta (przełącznik aplikacji, kontrakt 0.38.0); `MARK` to znak samej konsoli.
+ASSETS, STYLESHEET, MARKS, LOGOS = _build()
+MARK = MARKS["di-decision"]
 _ICONS = {**{name: _shapes(name) for name in SHARED_ICONS}, **MENU_ICONS}
 
 

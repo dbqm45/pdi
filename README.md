@@ -637,8 +637,12 @@ docker compose up -d --build
   (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty identyfikatorów), więc restart nie wylogowuje.
   Opcjonalne `PDI_SUITE_HOME_URL` (adres strony startowej suity w Admin Console, np.
   `https://identity.example.com/admin`; https, bez zapytania i danych logowania) dodaje w pasku górnym przełącznik
-  aplikacji (link z ikoną siatki), a w sekcji **Connected** link „Manage ›” do
-  `<adres>/o/<organizacja>/connections`. Sekcję Connected widzi tylko admin: jeden wiersz, GitHub, ze stanem
+  aplikacji (ikona siatki), a w sekcji **Connected** link „Manage ›” do
+  `<adres>/o/<organizacja>/connections`. Siatka otwiera menu aplikacji zalogowanej osoby (`pdi.suite_apps`,
+  kontrakt 0.38.0): konsola pyta `<host adresu>/api/suite/applications?organization=<alias>&sub=<id osoby>` tokenem
+  własnego konta usługowego (client credentials klienta `di-decision`, rola `di-identity:applications-reader`
+  z `configure` w di-identity) i pamięta wynik 5 minut. Bez roli, przy błędzie albo złej odpowiedzi (porażka
+  pamiętana minutę, jedna linia w logu bez tokenu) siatka jest linkiem do strony startowej suity. Sekcję Connected widzi tylko admin: jeden wiersz, GitHub, ze stanem
   liczonym tak samo jak dla Admin Console (`pdi.suite_connections`: konfiguracja uruchamiania faz i ostatnie
   uruchomienia), bez tokenu, nazwy repozytorium i treści błędu. W trybie lokalnym nie ma ani przełącznika, ani
   sekcji.

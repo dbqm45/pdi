@@ -28,8 +28,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PIN = ROOT / "tools" / "design-pin.json"
 TARGET = ROOT / "src" / "pdi" / "console_assets" / "design"
-# The console shows one application: its own mark. The file name is the client id in the suite's identity service.
-MARKS = ("di-decision",)
+# The marks of the suite's applications, for the app switcher (contract 0.38.0, W5): the file name is the client id in
+# the suite's identity service (`app` in the applications list); an application without a mark here shows its initials.
+MARKS = (
+    "di-admin",
+    "di-channels",
+    "di-decision",
+    "di-definition",
+    "di-quality",
+    "di-release",
+    "di-release-control",
+    "sprintdeck",
+)
 # The icons of the shared classes: the states of a pill, then the shell's buttons and the AI label.
 ICONS = ("ok", "progress", "waiting", "problem", "neutral", "menu", "chevron", "grid", "spark")
 # What the console takes from design/.

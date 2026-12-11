@@ -23,8 +23,9 @@ Bezpieczeństwo:
   z przypiętej kopii `design/` (tokeny i wspólne klasy `dis-*`, `tools/design-pin.json`) i własnego `console.css`,
   czcionka Inter i znak aplikacji — wszystko spod `/assets/` z białej listy (`pdi.console_assets`), ze skrótem treści
   w nazwie, dostępne bez tokenu i sesji, bo strony błędów i logowania też ich potrzebują. Nic z obcego serwera.
-- Z `PDI_SUITE_HOME_URL` (tylko w trybie suity; W5 i W7 planu redesignu): ikona siatki w pasku górnym prowadzi do
-  strony startowej suity, a admin widzi w menu sekcję Connected (GitHub, stan z `pdi.suite_connections`) z linkiem
+- Z `PDI_SUITE_HOME_URL` (tylko w trybie suity; W5 i W7 planu redesignu): ikona siatki w pasku górnym otwiera menu
+  aplikacji suity z listą osoby z usługi tożsamości (`pdi.suite_apps`, kontrakt 0.38.0); bez listy prowadzi do
+  strony startowej suity. Admin widzi w menu sekcję Connected (GitHub, stan z `pdi.suite_connections`) z linkiem
   „Manage ›” do Connections w Admin Console. Bez zmiennej nie ma przycisku ani linku; sekcja zostaje dla admina.
 - POST tylko `application/x-www-form-urlencoded`; `Origin` i `Referer` ograniczone do adresu konsoli
   (`http://127.0.0.1:<port>`).
@@ -88,6 +89,7 @@ from pdi import (
     service_catalog,
     sprintdeck,
     stale,
+    suite_apps,
     suite_connections,
     suite_login,
     team_notify,
@@ -369,6 +371,59 @@ class Chrome:
     # dla sekcji Connected (W7); w trybie lokalnym oba puste.
     suite_home: str = ""
     connection: Mapping[str, Any] | None = None
+    # Aplikacje suity dla osoby (kontrakt 0.38.0); None — lista niedostępna, siatka jest wtedy zwykłym linkiem.
+    apps: tuple[suite_apps.App, ...] | None = None
+
+
+CURRENT_APP = "di-decision"
+_SWITCHER_LABEL = 'aria-label="DI Suite applications" title="DI Suite applications"'
+
+
+def _app_tile(app: suite_apps.App) -> str:
+    """Kafel aplikacji w menu: znak z `/assets/` (inicjały, gdy konsola go nie ma), nazwa; bieżąca aplikacja bez
+    linku, bez roli albo bez adresu przygaszona z notką, pozostałe jako link pod adres z usługi tożsamości."""
+    mark = console_assets.MARKS.get(app.app)
+    tile = (
+        f'<span class="dis-mark-tile dis-mark-tile--lg" aria-hidden="true"><img src="{mark}" alt=""></span>'
+        if mark
+        else f'<span class="dis-mark-tile dis-mark-tile--lg" aria-hidden="true">{_escape(_initials(app.name))}</span>'
+    )
+    glyph = f'{tile}<span class="dis-swtile__label">{_escape(app.name)}</span>'
+    if app.app == CURRENT_APP:
+        return f'<span class="dis-swtile is-current" aria-current="page">{glyph}</span>'
+    if not app.access or not app.url:
+        note = "No access" if not app.access else "No page here"
+        return f'<span class="dis-swtile is-locked">{glyph}<span class="dis-swtile__note">{note}</span></span>'
+    return f'<a class="dis-swtile" href="{_escape(app.url)}" rel="noopener noreferrer">{glyph}</a>'
+
+
+def _switcher_html(chrome: Chrome) -> str:
+    """Przełącznik aplikacji (W5): menu `<details>` z aplikacjami osoby (bez skryptu, CSP konsoli go nie dopuszcza):
+    „Your apps” — z rolą i adresem, „More in the suite” — reszta, przygaszona. Bez listy z usługi tożsamości ikona
+    siatki jest linkiem do strony startowej suity, jak przed listą."""
+    if chrome.apps is None:
+        return (
+            f'<a class="dis-iconbtn" href="{_escape(chrome.suite_home)}" {_SWITCHER_LABEL}>'
+            f"{console_assets.icon('grid')}</a>"
+        )
+    apps = list(chrome.apps)
+    if not any(a.app == CURRENT_APP for a in apps):  # osoba jest w tej aplikacji, nawet gdy lista jej nie podaje
+        apps.insert(0, suite_apps.App(app=CURRENT_APP, name="DI Decision", url=None, access=True))
+    mine = [a for a in apps if a.app == CURRENT_APP or (a.access and a.url)]
+    more = [a for a in apps if a not in mine]
+    groups = "".join(
+        f'<div class="dis-switcher__label">{label}</div>'
+        f'<div class="dis-switcher__grid">{"".join(_app_tile(a) for a in group)}</div>'
+        for label, group in (("Your apps", mine), ("More in the suite", more))
+        if group
+    )
+    return (
+        f'<details class="dis-menu-pop"><summary class="dis-iconbtn" {_SWITCHER_LABEL}>{console_assets.icon("grid")}'
+        '</summary><div class="dis-switcher"><div class="dis-switcher__head">'
+        '<span class="dis-switcher__title">DI Suite</span>'
+        f'<span class="dis-muted">{_escape(chrome.organization)}</span>'
+        f'</div><div class="dis-switcher__card">{groups}</div></div></details>'
+    )
 
 
 def _initials(name: str) -> str:
@@ -501,13 +556,7 @@ def _render_page(title: str, body: str, chrome: Chrome | None = None) -> str:
         if chrome.read_only
         else ""
     )
-    # Przełącznik aplikacji poza Admin Console (W5): ikona siatki jako link do strony startowej suity („Your apps”).
-    apps = (
-        f'<div class="dis-topbar__right"><a class="dis-iconbtn" href="{_escape(chrome.suite_home)}" '
-        f'aria-label="DI Suite applications" title="DI Suite applications">{console_assets.icon("grid")}</a></div>'
-        if chrome.suite_home
-        else ""
-    )
+    apps = f'<div class="dis-topbar__right">{_switcher_html(chrome)}</div>' if chrome.suite_home else ""
     return (
         f'{head}<body class="dis-app{" dd-read-only" if chrome.read_only else ""}"><div class="dis-shell">'
         f"{_menu_html(chrome)}"
@@ -2575,6 +2624,7 @@ def make_server(
     suite: suite_login.SuiteLogin | None = None,
     public_url: str | None = None,
     suite_home: str | None = None,
+    apps: suite_apps.SuiteApps | None = None,
 ) -> ThreadedHTTPServer:
     """Serwer HTTP konsoli; `port=0` wybiera wolny port (do testów).
 
@@ -2586,7 +2636,8 @@ def make_server(
     a ciasteczka mają `Secure`.
 
     Z `suite_home` (`PDI_SUITE_HOME_URL`, tylko z `suite`) pasek górny ma przełącznik aplikacji, a sekcja Connected
-    admina link „Manage ›”; w trybie lokalnym adres jest pomijany, bo nie ma tam suity."""
+    admina link „Manage ›”; w trybie lokalnym adres jest pomijany, bo nie ma tam suity. Z `apps` (lista aplikacji
+    z usługi tożsamości, tylko z `suite_home`) przełącznik otwiera menu aplikacji osoby zamiast prowadzić do suity."""
     if public_url is not None and suite is None:
         raise ValueError("publiczny adres konsoli tylko z logowaniem przez suitę")
     if suite is not None:
@@ -2631,6 +2682,7 @@ def make_server(
                 active=active, counts=counts, organization=suite_organization,
                 person=self.session.name, role=role, read_only=self.session.access != "decide",
                 suite_home=suite_home or "", connection=connection,
+                apps=apps.for_person(self.session.sub) if apps is not None and suite_home else None,
             )  # fmt: skip
 
         def _page(self, title: str, body: str) -> str:
@@ -3505,9 +3557,14 @@ def main() -> None:
     sessions = os.environ.get("PDI_CONSOLE_SESSIONS_FILE") or ""
     store = Path(sessions) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
     suite = suite_login.SuiteLogin(suite_config, store=store) if suite_config is not None else None
+    switcher = (
+        suite_apps.SuiteApps(suite_config, suite_apps.applications_url(home))
+        if suite_config is not None and home
+        else None
+    )
     server = make_server(
         deps, token=token or secrets.token_urlsafe(32), host=service.listen, port=service.port, suite=suite,
-        public_url=service.public_url, suite_home=home,
+        public_url=service.public_url, suite_home=home, apps=switcher,
     )  # fmt: skip
     where = service.public_url or f"http://{service.listen}:{service.port}"
     sys.stderr.write(f"pdi-console: nasłuchuje na {service.listen}:{service.port}, adres {where}/\n")
