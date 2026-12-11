@@ -60,7 +60,7 @@ def test_ct04_secrets_stay_out_of_git_and_the_build_context() -> None:
     context = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert {"**/.env", "**/.env.*", ".git", "tests"} <= set(context)
     for line in EXAMPLE.splitlines():
-        if re.match(r"^[A-Z_]*(SECRET|TOKEN)[A-Z_]*=", line):
+        if re.match(r"^[A-Z_]*(SECRET|TOKEN|KEY)[A-Z_]*=", line):
             assert line.endswith("="), f"bez wartości sekretu w przykładzie: {line.split('=')[0]}"
 
 

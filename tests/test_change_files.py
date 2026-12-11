@@ -99,9 +99,9 @@ def test_from_env_prefers_the_checkout_then_github(tmp_path: Path) -> None:
     env = {"PDI_DISPATCH_REPO": REPO, "PDI_GITHUB_TOKEN": "dispatch", "PDI_GITHUB_READ_TOKEN": "read"}
     assert isinstance(change_files.from_env(env, checkout=tmp_path, git=git), change_files.LocalGit)
     found = change_files.from_env(env, checkout=None, git=git)
-    assert isinstance(found, change_files.GitHubFiles) and found.token == "read"  # noqa: S105
+    assert isinstance(found, change_files.GitHubFiles) and found.credential.static == "read"  # noqa: S105
     found = change_files.from_env({**env, "PDI_GITHUB_READ_TOKEN": ""}, checkout=None, git=git)
-    assert isinstance(found, change_files.GitHubFiles) and found.token == "dispatch"  # noqa: S105
+    assert isinstance(found, change_files.GitHubFiles) and found.credential.static == "dispatch"  # noqa: S105
     assert change_files.from_env({"PDI_DISPATCH_REPO": REPO}, checkout=None, git=git) is None
     with pytest.raises(ValueError, match="właściciel/repo"):
         change_files.from_env({**env, "PDI_DISPATCH_REPO": "shop"}, checkout=None, git=git)

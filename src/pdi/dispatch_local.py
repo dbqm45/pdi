@@ -396,7 +396,7 @@ def _bad_checkout(checkout: str | None) -> str | None:
 
 
 def _secret(name: str) -> bool:
-    return name.startswith("PDI_") and name.endswith(("_TOKEN", "_SECRET")) and name not in KEPT_SECRETS
+    return name.startswith("PDI_") and name.endswith(("_TOKEN", "_SECRET", "_KEY")) and name not in KEPT_SECRETS
 
 
 def _reported_at(problem: str | None) -> str | None:

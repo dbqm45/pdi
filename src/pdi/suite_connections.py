@@ -5,10 +5,11 @@ tylko z `PDI_SUITE_CONNECTIONS_SECRET` (ten sam co `CONNECTIONS_SECRET_DI_DECISI
 i `PDI_SUITE_ORGANIZATION`; bez nich trasy nie ma (404), a pdi niczego nie traci (DS2). Podpis konsoli:
 `X-DI-Timestamp` i `X-DI-Signature: v1=<hex HMAC-SHA256(sekret, "<timestamp>.<ścieżka z zapytaniem>")>`, okno 5 minut.
 
-Stan liczy się z konfiguracji uruchamiania faz (`PDI_DISPATCH_REPO`, `PDI_GITHUB_TOKEN`) i z ostatnich uruchomień
-zapisanych w stanie zmian: `connected` (ostatnie się udało albo jeszcze żadnego), `expired` (GitHub odrzucił token:
-401 albo 403), `error` (inny błąd), `not_connected` (brak repozytorium albo tokenu; także tryb lokalny, w którym pdi
-nie używa tokenu). Odpowiedź nie ma tokenu, nazwy repozytorium ani treści błędu: tylko stałe zdania z tego modułu.
+Stan liczy się z konfiguracji uruchamiania faz (`PDI_DISPATCH_REPO` i aplikacja GitHub `PDI_GITHUB_APP_ID` albo
+`PDI_GITHUB_TOKEN`) i z ostatnich uruchomień zapisanych w stanie zmian: `connected` (ostatnie się udało albo jeszcze
+żadnego), `expired` (GitHub odrzucił token albo aplikację: 401 albo 403), `error` (inny błąd; także złe ustawienia
+aplikacji), `not_connected` (brak repozytorium albo tokenu; także tryb lokalny, w którym pdi nie używa tokenu).
+Odpowiedź nie ma tokenu, nazwy repozytorium ani treści błędu: tylko stałe zdania z tego modułu.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 _REFUSED = re.compile(r"^GitHub odpowiedział (401|403) ")
 _GITHUB_FAILURE = re.compile(r"^(GitHub odpowiedział \d{3} |Nie udało się nawiązać połączenia z GitHubem)")
 EXPIRED_TEXT = "GitHub no longer accepts PDI_GITHUB_TOKEN: set a new token."
+APP_EXPIRED_TEXT = "GitHub no longer accepts the DI Decision GitHub App: check its installation and key."
+APP_SETTINGS_TEXT = "The DI Decision GitHub App settings are not valid."
 ERROR_TEXT = "The last phase run could not be started on GitHub."
 
 
@@ -70,7 +73,11 @@ def _when(value: Any) -> datetime | None:
 
 def github_connection(dispatch: DispatchConfig, states: Iterable[dict[str, Any]]) -> dict[str, Any]:
     """Połączenie z GitHubem z konfiguracji i ostatnich uruchomień faz (stan zmian, pole `dispatch`)."""
-    if dispatch.local or dispatch.mode or not dispatch.repo or not dispatch.token:
+    if dispatch.local or dispatch.mode or not dispatch.repo:
+        return {"tool": "github", "state": "not_connected"}
+    if dispatch.app_error:
+        return {"tool": "github", "state": "error", "error": APP_SETTINGS_TEXT}
+    if not dispatch.connected:
         return {"tool": "github", "state": "not_connected"}
     runs: list[tuple[datetime, dict[str, Any]]] = []
     for state in states:
@@ -90,7 +97,8 @@ def github_connection(dispatch: DispatchConfig, states: Iterable[dict[str, Any]]
         out["last_fetch_at"] = sent[-1].strftime(_STAMP)
     if runs and runs[-1][1]["status"] == "failed":
         refused = bool(_REFUSED.match(str(runs[-1][1].get("error") or "")))
-        out.update(state="expired" if refused else "error", error=EXPIRED_TEXT if refused else ERROR_TEXT)
+        expired = APP_EXPIRED_TEXT if dispatch.app is not None else EXPIRED_TEXT
+        out.update(state="expired" if refused else "error", error=expired if refused else ERROR_TEXT)
     return out
 
 

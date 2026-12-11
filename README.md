@@ -38,7 +38,7 @@ PDI_REGISTRY_PATH=~/pdi-decisions \
 PDI_SHIPSCOPE_URL=<ShipScope> PDI_SHIPSCOPE_TOKEN=<shps_…> PDI_SHIPSCOPE_SIGNING_SECRET=<sekret> \
 PDI_TF_SIGNING_SECRET=<sekret wspólny z tf> PDI_CI_FOR_SDLC_SIGNING_SECRET=<sekret wspólny z ci_for_sdlc> \
 PDI_DI_QUALITY_SIGNING_SECRET=<sekret wspólny z DI Quality> PDI_DI_CHANNELS_SIGNING_SECRET=<sekret wspólny z DI Channels> \
-PDI_DISPATCH_REPO=<właściciel/repo produktu> PDI_GITHUB_TOKEN=<token z prawem actions:write> \
+PDI_DISPATCH_REPO=<właściciel/repo produktu> PDI_GITHUB_APP_ID=<App ID> PDI_GITHUB_APP_PRIVATE_KEY="$(cat app.pem)" \
 uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc|di-quality|di-channels>
 ```
 
@@ -47,6 +47,19 @@ w nagłówkach `X-PDI-Timestamp`, `X-PDI-Event`, `X-PDI-Signature`. Szablon fazy
 `sdlc-phase.yml` na `PDI_DISPATCH_REF`, domyślnie `main`) dostaje wejścia `change`, `phase`, `gate`, `outcome`,
 `decision`, `rework` i `budget_usd` (`PDI_PHASE_BUDGET_USD`). Bez `PDI_DISPATCH_REPO` decyzje się zapisują, a faza
 jest oznaczona `skipped`. Ten sam `PDI_DISPATCH_*` musi być ustawiony dla serwera MCP, który zapisuje decyzje.
+
+**Aplikacja GitHub DI Decision** ([plan](docs/plan-github-app-suity.md), krok 1; `pdi.github_app`). pdi łączy się
+z GitHubem własną aplikacją GitHub zamiast tokenu osobistego: `PDI_GITHUB_APP_ID` (App ID albo Client ID)
+i `PDI_GITHUB_APP_PRIVATE_KEY` (PEM; w pliku `.env` w jednej linii z `\n`). Aplikację zakłada się raz z uprawnieniami
+z [`deploy/github-app-manifest.json`](deploy/github-app-manifest.json) (Actions: read and write, Contents i Pull
+requests: read, bez webhooka; w GitHubie: Settings → Developer settings → GitHub Apps → New GitHub App) i instaluje
+tylko w `PDI_DISPATCH_REPO`. Każde wywołanie dostaje token instalacji na godzinę, tylko dla jednego repozytorium
+i tylko z potrzebnymi uprawnieniami: uruchomienie fazy `actions: write`, pliki zmiany i stan PR-a `contents: read`
+i `pull_requests: read`. pdi trzyma token w pamięci do 5 minut przed wygaśnięciem, po odmowie (401) wydaje nowy raz;
+błąd to stałe zdanie bez klucza, tokenu i treści odpowiedzi GitHuba. Z aplikacją `PDI_GITHUB_TOKEN`
+i `PDI_GITHUB_READ_TOKEN` nie są potrzebne (bez niej działają jak dotąd); zły klucz albo brak jednej z dwóch zmiennych
+zatrzymuje uruchamianie faz z komunikatem, a Admin Console widzi stan `error`. Klucz nie trafia do przebiegu
+lokalnego (`PDI_*_KEY` jest odfiltrowywany jak tokeny).
 
 **Zgłoszenia z komunikatora (kontrakt 0.31.0).** `POST /events/di-channels` (sekret `PDI_DI_CHANNELS_SIGNING_SECRET`)
 przyjmuje `problem.reported` i `decision.recorded` (decyzje z wątków Slacka: `origin.app` = `di-channels`, ślad w rejestrze jak u innych nadawców; opis poniżej dotyczy zgłoszeń): człowiek opisał problem w oknie „Report a problem” w Slacku (kto / czego nie może /
@@ -647,8 +660,8 @@ docker compose up -d --build
   uruchomienia), bez tokenu, nazwy repozytorium i treści błędu. W trybie lokalnym nie ma ani przełącznika, ani
   sekcji.
 - **Pliki zmiany bez klonu (DA4 krok 2):** konsola czyta `docs/project/changes/<CHG>/` i diff cięcia z gałęzi faz w
-  `PDI_DISPATCH_REPO` przez API GitHuba (`pdi.change_files`), tokenem `PDI_GITHUB_READ_TOKEN` (tylko odczyt treści;
-  pusty = `PDI_GITHUB_TOKEN`). Biała lista nazw, 256 KiB i odrzucanie symlinków jak przy klonie. Bez repo i tokenu
+  `PDI_DISPATCH_REPO` przez API GitHuba (`pdi.change_files`), tokenem aplikacji GitHub DI Decision (tylko odczyt),
+  a bez niej `PDI_GITHUB_READ_TOKEN` (tylko odczyt treści; pusty = `PDI_GITHUB_TOKEN`). Biała lista nazw, 256 KiB i odrzucanie symlinków jak przy klonie. Bez repo i tokenu
   ślad zmiany jest bez plików.
 - **Czego nie ma w kontenerze:** lokalnego uruchamiania faz (`PDI_DISPATCH=local`, piaskownica Dockera); fazy idą
   przez GitHub Actions (`PDI_DISPATCH_REPO`). Konsola za proxy z `PDI_DISPATCH=local` albo `PDI_DISPATCH_CHECKOUT`
