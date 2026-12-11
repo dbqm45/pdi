@@ -341,8 +341,9 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
     w di-identity), podawany spod `/assets/`. Gdy logotypów będzie potrzebować druga aplikacja, przenieść je do
     `design/` w di-contract.
   - W trybie lokalnym nie ma ani przełącznika, ani sekcji, nawet z ustawioną zmienną: nie ma tam suity ani tokenu.
-  - Wdrożenie: `PDI_SUITE_HOME_URL` w `deploy/compose.env.example`; di-deploy dostaje ją w szablonie
-    `env.example/pdi.env` i w `scripts/init.sh` (z `ID_DOMAIN`), razem z nowym `PDI_TAG`.
+  - Wdrożenie: `PDI_SUITE_HOME_URL` w `deploy/compose.env.example`; w di-deploy ustawia ją `compose.yaml`
+    kontenera `pdi-console` z `ID_DOMAIN` (jak `PDI_SUITE_ISSUER`), razem z nowym `PDI_TAG`, więc na serwerze nie
+    trzeba nic wpisywać ręcznie.
 - **Po P5 krok 3 (DI Decision) jest zamknięty.** Zostaje poza planem: pełny przełącznik aplikacji i przestrzeni
   (po zmianach w di-identity, W5 i W6).
 
