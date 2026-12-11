@@ -220,11 +220,13 @@ tf add mode-pdi
 ```
 
 ```bash
-tf onboard --yes
+tf init --yes
 ```
 
-`tf doctor` pokazuje stan instalacji, `tf update` aktualizuje. Tryb `mode-pdi` łączy tf z suitą: zmiany mają dziennik
-w `docs/project/changes/CHG-n/`, a bramki zatwierdza człowiek w pdi.
+`tf init` rozpoznaje polecenia, stos i wzorcowe pliki repozytorium i zapisuje to w `.claude/`; strony standardów
+i uwagi z review PR czyta potem `/tf-init` w sesji Claude Code. `tf doctor` pokazuje stan instalacji, `tf update`
+aktualizuje. Tryb `mode-pdi` łączy tf z suitą: zmiany mają dziennik w `docs/project/changes/CHG-n/`, a bramki
+zatwierdza człowiek w pdi.
 
 ### Fazy zmiany
 
