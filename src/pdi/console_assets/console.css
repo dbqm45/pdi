@@ -66,12 +66,37 @@ form.dd-inline { display: inline; margin: 0; }
 .dd-content .dd-lane h3 { margin: 0; }
 .dd-content ul.dd-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .dd-cards > li > small { display: block; padding: var(--space-2) var(--space-3); }
-.dd-card { padding: var(--space-3); }
-.dd-phase { margin-left: var(--space-2); font-size: var(--text-meta-size); color: var(--muted); }
-.dd-wait { margin: var(--space-1) 0 0; font-size: var(--text-label-size); font-weight: 600; color: var(--waiting); }
-.dd-who { margin: var(--space-1) 0 0; font-size: var(--text-label-size); }
+.dd-card { padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.dd-card > a { align-self: flex-start; }
+.dd-card--waiting { border-color: var(--waiting-line); }
+.dd-phase { font-size: var(--text-meta-size); color: var(--muted); }
+.dd-wait { font-size: var(--text-label-size); font-weight: 600; color: var(--waiting); }
+.dd-wait a { color: var(--waiting); }
 .dd-fresh { font-size: var(--text-meta-size); color: var(--muted); }
-.dd-progress { margin: var(--space-1) 0 0; }
+.dd-fresh b { color: var(--ink); }
+/* A card of the Now board: the key line, the title, who started it, what the agent does now, the numbers. */
+.dd-key { font-size: var(--text-meta-size); color: var(--muted); overflow-wrap: anywhere; }
+.dd-key a { color: var(--muted); }
+.dd-content .dd-card__title { margin: 0; font-size: var(--text-lead-size); font-weight: 600; line-height: var(--text-card-title-leading); overflow-wrap: anywhere; }
+.dd-who { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-label-size); min-width: 0; }
+.dd-avatar { width: 24px; height: 24px; }
+.dd-activity { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line-soft); border-radius: var(--radius-md); background: var(--frame); font-size: var(--text-label-size); overflow-wrap: anywhere; }
+.dd-activity__dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: var(--radius-pill); background: var(--violet); }
+.dd-meta { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-meta-size); color: var(--muted); }
+.dd-team { display: flex; flex-direction: column; gap: 6px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--frame); font-size: var(--text-meta-size); }
+.dd-segs { display: flex; gap: var(--space-1); }
+.dd-seg { flex: 1 1 0; height: 6px; border-radius: var(--radius-sm); background: var(--nav-active); }
+.dd-seg--on { background: var(--ink); }
+.dd-card__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* The head of a column: a dot in the colour of its state, the name and how many cards it holds. */
+.dd-content .dd-lane h3 { display: flex; align-items: center; gap: var(--space-2); }
+.dd-dot { flex: none; width: 10px; height: 10px; border-radius: var(--radius-pill); background: var(--neutral-dot); }
+.dd-dot--neutral { background: var(--neutral-dot); }
+.dd-dot--ai { background: var(--violet); }
+.dd-dot--waiting { background: var(--waiting-dot); }
+.dd-dot--ok { background: var(--ok-dot); }
+.dd-n { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 var(--space-2); box-sizing: border-box; border: 1px solid var(--line-soft); border-radius: var(--radius-pill); background: var(--card); font-size: var(--text-label-size); font-weight: 600; }
+.dd-progress { margin: 0; }
 @media (max-width: 1023px) { .dd-lanes, .dd-lanes--now { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- Change trace: the steps beside the progress panel ---------- */
@@ -80,6 +105,64 @@ form.dd-inline { display: inline; margin: 0; }
 .dd-side { position: sticky; top: var(--space-4); background: var(--frame); }
 .dd-content .dd-side h2 { margin: 0 0 var(--space-3); }
 @media (max-width: 1023px) { .dd-split { grid-template-columns: minmax(0, 1fr); } .dd-side { position: static; } }
+
+/* ---------- The head of a page: its title on the left, its actions on the right ---------- */
+.dd-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); margin: 0 0 var(--space-5); }
+.dd-head > div:first-child { flex: 1 1 320px; min-width: 0; }
+.dd-content .dd-head h1 { margin: var(--space-1) 0 0; }
+.dd-content .dd-head p { margin: var(--space-1) 0 0; }
+.dd-content .dd-head__meta { font-size: var(--text-label-size); color: var(--muted); }
+.dd-head__meta a { color: var(--muted); }
+.dd-head__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; }
+/* A link that is an action stands as a button; the main one is black. */
+.dd-content a.dis-btn { color: var(--ink); }
+.dd-content a.dis-btn--primary { color: var(--card); }
+/* A viewer reads: the button that records a decision is not shown (the server refuses the form anyway, 403). */
+.dd-read-only .dd-decide-only { display: none; }
+
+/* ---------- Gate page (D4): the decision on the left, the request and its cost on the right ---------- */
+.dd-split--gate { grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-6); }
+.dd-gate-side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.dd-side-card { display: flex; flex-direction: column; gap: var(--space-3); border-radius: var(--radius-xl); background: var(--frame); padding: var(--space-5); }
+.dd-content .dd-side-card p { margin: 0; }
+.dd-content .dd-choices { min-width: 0; margin: 0 0 var(--space-4); padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3); }
+.dd-content .dd-choices > legend { padding: 0; margin: 0 0 var(--space-2); }
+.dd-content .dd-choice { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); cursor: pointer; }
+.dd-content .dd-choice:hover { background: var(--hover); }
+/* The chosen decision is a selection, so it is violet. */
+.dd-content .dd-choice:has(input:checked) { border-color: var(--violet); background: var(--violet-soft); }
+.dd-choice input { flex: none; margin: 3px 0 0; accent-color: var(--violet); }
+.dd-choice__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dd-choice__title { font-size: var(--text-body-size); font-weight: 600; color: var(--ink); }
+.dd-choice__note { font-size: var(--text-label-size); font-weight: 400; color: var(--muted); }
+.dd-content .dd-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4); margin: 0 0 var(--space-3); }
+.dd-facts > div { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.dd-facts dt { font-size: var(--text-label-size); font-weight: var(--text-label-weight); color: var(--ink-2); }
+.dd-facts dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: var(--space-1) var(--space-3); box-sizing: border-box; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); overflow-wrap: anywhere; }
+/* Label and value in two columns: the label is muted, the value stands at the right edge. */
+.dd-content .dd-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px var(--space-4); margin: 0; font-size: var(--text-label-size); }
+.dd-rows dt { color: var(--muted); }
+.dd-rows dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 1023px) { .dd-split--gate { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Change trace: the way of a change as steps, then its decisions ---------- */
+.dd-content .dd-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dd-step { flex: 1 1 150px; min-width: 0; max-width: 260px; display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); background: var(--card); }
+.dd-step__n { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: 0 0 var(--space-1); border-radius: var(--radius-pill); background: var(--neutral-bg); color: var(--neutral); font-size: var(--text-label-size); font-weight: 600; }
+.dd-step--ok .dd-step__n { background: var(--ok-bg); color: var(--ok); }
+.dd-step--waiting { border-style: dashed; border-color: var(--waiting-line); }
+.dd-step--waiting .dd-step__n { background: var(--waiting-bg); color: var(--waiting); }
+.dd-step--problem .dd-step__n { background: var(--problem-bg); color: var(--problem); }
+.dd-step__kind { font-size: var(--text-meta-size); color: var(--muted); }
+.dd-step__label { font-weight: 600; overflow-wrap: anywhere; }
+.dd-step__note { font-size: var(--text-label-size); color: var(--muted); overflow-wrap: anywhere; }
+.dd-content .dd-decs { list-style: none; margin: 0; padding: var(--space-1) var(--space-4); }
+.dd-dec { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--line-soft); }
+.dd-dec:last-child { border-bottom: 0; }
+.dd-dec__text { flex: 1 1 260px; min-width: 0; }
+.dd-dec__title { font-weight: 500; overflow-wrap: anywhere; }
+.dd-content .dis-frame > .dis-frame__head h2 { margin: 0; font-size: var(--text-lead-size); }
+.dd-content .dis-frame > .dis-card small { display: block; }
 
 /* ---------- Shell ---------- */
 .dd-shell-form { margin: 0; }

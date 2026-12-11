@@ -96,6 +96,12 @@ def test_a_change_trace_marks_the_change_trace_item(site: str) -> None:
     assert f'<a class="dis-snav is-active" aria-current="page" href="/board?t={TOKEN}">' in page
 
 
+def test_a_gate_page_marks_the_gate_inbox_item(site: str) -> None:
+    page = _get(f"{site}/gate/evt-1?t={TOKEN}")[1].decode("utf-8")
+
+    assert f'<a class="dis-snav is-active" aria-current="page" href="/inbox?t={TOKEN}">' in page
+
+
 def test_a_table_is_the_shared_table_in_a_box_that_scrolls(site: str) -> None:
     page = _get(f"{site}/flow?t={TOKEN}")[1].decode("utf-8")
 
@@ -113,7 +119,7 @@ def test_a_preformatted_block_can_be_reached_from_the_keyboard() -> None:
 def test_the_pages_use_only_classes_the_stylesheet_has(site: str) -> None:
     known = set(re.findall(r"\.(-?[A-Za-z_][\w-]*)", _sheet().decode("utf-8")))
     used: set[str] = set()
-    for path in [*PAGES, "/trace/CHG-1"]:
+    for path in [*PAGES, "/trace/CHG-1", "/gate/evt-1"]:
         page = _get(f"{site}{path}?t={TOKEN}")[1].decode("utf-8")
         for value in re.findall(r'class="([^"]*)"', page):
             used.update(value.split())

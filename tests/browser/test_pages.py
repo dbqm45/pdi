@@ -63,7 +63,7 @@ def _sample(registry: Registry) -> None:
     _write_inbox_gate(registry, change="CHG-2", gate="B5", item_id="evt-2")
     ProblemStore(registry).record(_problem_draft())
     ProblemStore(registry).record(_problem_draft(title="Eksport do CSV gubi polskie znaki"))
-    registry.record(draft())
+    registry.record(draft(links={"chg": "CHG-1", "prb": "PRB-1", "tsk": "TSK-1"}))  # ślad CHG-1 ma decyzję
     registry.record(draft(statement="Bramka B5 wymaga wyniku testów z DI Quality dla commita artefaktu."))
     DecisionDrafts(registry).present(draft(statement="Limit kosztu przebiegu zostaje na 10 USD."))
     _seed_runs(registry)
@@ -208,6 +208,7 @@ LOCAL_PAGES = {
     "decisions": "/decisions",
     "board": "/board",
     "trace": "/trace/CHG-1",
+    "gate": "/gate/evt-1",
     "autonomy": "/autonomy",
     "now": "/now",
     "discuss": "/discuss",
@@ -221,6 +222,8 @@ LOCAL_PAGES = {
 SUITE_PAGES = {
     "suite-inbox": ("/inbox", "ola"),
     "suite-inbox-viewer": ("/inbox", "viewer"),
+    "suite-gate": ("/gate/evt-1", "ola"),
+    "suite-gate-viewer": ("/gate/evt-1", "viewer"),
     "suite-problems-viewer": ("/problems", "viewer"),
     "suite-draft": ("/drafts/DRF-1", "ola"),
     "suite-discuss": ("/discuss", "ola"),
@@ -342,6 +345,71 @@ def test_a_viewer_sees_no_decision_form_and_a_decider_does(browser: Browser, sui
         assert decider.page.locator(form).is_visible()
     finally:
         decider.page.context.close()
+
+
+def test_the_gate_page_has_one_main_button_and_a_viewer_has_none(browser: Browser, suite: Suite) -> None:
+    """Jeden czarny przycisk na ekranie (zasada 2); widzowi chowa go ta sama klasa na `<body>` co formularz."""
+    main = ".dd-content .dis-btn--primary"
+    decider = _open(browser, suite.site.url("/gate/evt-1"), "desktop", suite.site.cookies["ola"])
+    try:
+        assert decider.page.locator(main).count() == 1
+        assert decider.page.get_by_role("button", name="Record decision").is_visible()
+        assert decider.page.locator("form#dd-gate").is_visible()
+    finally:
+        decider.page.context.close()
+    viewer = _open(browser, suite.site.url("/gate/evt-1"), "desktop", suite.site.cookies["viewer"])
+    try:
+        assert not viewer.page.locator(main).is_visible() and not viewer.page.locator("form#dd-gate").is_visible()
+        assert viewer.page.get_by_text(console.READ_ONLY_NOTE).is_visible()
+    finally:
+        viewer.page.context.close()
+
+
+def test_a_gate_is_decided_on_its_own_page_by_choosing_a_card(
+    browser: Browser, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Strona bramki (D4): karta wyboru, uzasadnienie i przycisk poza formularzem (`form=`) wysyłają tę samą decyzję
+    co karta w skrzynce; bez wybranej karty przeglądarka formularza nie wyśle."""
+    registry = Registry(tmp_path / "registry")
+    registry.root.mkdir(parents=True)
+    _write_change(registry, "CHG-2", waiting=["B5"])
+    _write_inbox_gate(registry, change="CHG-2", gate="B5", item_id="evt-2")
+    deps = console.Deps(registry, checkout=None)
+    monkeypatch.setattr(deps.inbox, "_check_pr", lambda item: None)
+    server = console.make_server(deps, token=TOKEN, port=0, clock=lambda: NOW)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    opened = _open(browser, f"http://127.0.0.1:{server.server_port}/inbox/evt-2?t={TOKEN}", "desktop")
+    try:
+        page = opened.page
+        assert page.url.endswith(f"/gate/evt-2?t={TOKEN}")  # stary adres pozycji prowadzi na stronę bramki
+        page.locator('textarea[name="statement"]').fill("Plan wraca do poprawki.")
+        page.locator('textarea[name="why"]').fill("Brakuje wyniku testów dla commita artefaktu.")
+        record = page.get_by_role("button", name="Record decision")
+        record.click()  # nic nie wybrano: pole wymagane zatrzymuje wysłanie
+        assert page.url.endswith(f"/gate/evt-2?t={TOKEN}") and Inbox(registry).items(status="decided") == []
+        card = page.locator("label.dd-choice", has_text="Ask for changes")
+        card.click()
+        assert page.locator('input[name="outcome"][value="changes_requested"]').is_checked()
+        violet = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--violet').trim()")
+        probe = "c => { const p = document.createElement('i'); p.style.color = c; document.body.append(p); "
+        probe += "const v = getComputedStyle(p).color; p.remove(); return v; }"
+        assert card.evaluate("e => getComputedStyle(e).borderTopColor") == page.evaluate(probe, violet)
+        _shot(page, "gate-chosen-desktop")
+        with page.expect_navigation() as navigation:
+            record.click()
+        opened.status = navigation.value.status
+        _check(opened, "gate-decided", "desktop")
+        decided = Inbox(registry).items(status="decided")
+        assert [(i["id"], i["outcome"]) for i in decided] == [("evt-2", "changes_requested")]
+        # pozycja zamknięta: strona bramki pokazuje wynik, bez formularza i bez głównego przycisku
+        opened.status = (
+            page.goto(f"http://127.0.0.1:{server.server_port}/gate/evt-2?t={TOKEN}") or navigation.value
+        ).status
+        _check(opened, "gate-closed", "desktop")
+        assert page.locator("form").count() == 0 and page.locator(".dd-content .dis-btn--primary").count() == 0
+    finally:
+        opened.page.context.close()
+        server.shutdown()
 
 
 def test_a_gate_is_decided_from_the_page_under_the_content_security_policy(

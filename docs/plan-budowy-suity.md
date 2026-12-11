@@ -739,7 +739,9 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
 - DI Decision (krok 3; kolejność: część 7 planu redesignu): P1 w `dbqm45/pdi#302` (pin wyglądu, `/assets/`, CSP
   bez `'unsafe-inline'`, powłoka z dwiema grupami menu, strona `/problems`); P2 w `dbqm45/pdi#303` (strony w
   Chromium w CI: axe-core WCAG 2.2 A/AA, brak przewijania w bok, brak błędu konsoli, zrzuty); P3 w
-  `dbqm45/pdi#304` (cała konsola po angielsku, `lang="en"`); dalej P4 (ekrany z kanwy), P5 (Connected).
+  `dbqm45/pdi#304` (cała konsola po angielsku, `lang="en"`); P4 w `dbqm45/pdi#305` (ekrany z kanwy: strona
+  bramki `/gate/<id>` z jednym głównym przyciskiem, ślad zmiany jako kroki i decyzje, karty tablicy Now); dalej P5
+  (Connected). Wdrożenie P1–P3 na serwer: `dbqm45/di-deploy#28` (`PDI_TAG`) i workflow Deploy.
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym

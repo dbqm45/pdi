@@ -5,7 +5,9 @@ Serwer stawiamy na losowym porcie (`port=0`), w wątku; klient — `urllib.reque
 
 from __future__ import annotations
 
+import http.client
 import json
+import re
 import socket
 import threading
 import time
@@ -863,14 +865,19 @@ def test_now_puts_each_run_in_its_column(registry: Registry) -> None:
         server.shutdown()
     assert status == 200
     in_progress, awaiting, review, done = (_column(page, n) for n in (1, 2, 3, 4))
-    assert "CHG-12" in in_progress and "Started by: Ola" in in_progress and "TSK-57" in in_progress
+    assert "CHG-12" in in_progress and "Started by: <b>Ola</b>" in in_progress and "TSK-57" in in_progress
     assert "uruchamia &lt;testy&gt; cięcia" in in_progress and "<testy>" not in page
     assert "cost: 1.20 USD of 10.00" in in_progress and "card changed: 5 min ago" in in_progress
-    assert "Started by: Kuba" in awaiting and "waiting for a decision at the gate" in awaiting
-    assert "CHG-30" in awaiting and "decide in the inbox" in awaiting
+    assert "Started by: <b>Kuba</b> · 2 h ago" in awaiting and "waiting for a decision at the gate" in awaiting
+    assert "CHG-30" in awaiting
+    assert f'<a class="dis-btn dis-btn--sm" href="/gate/evt-gate-9?t={TOKEN}">Decide</a>' in awaiting
     assert "PR #88" in review and "approved" in review
     assert "failed" in done and "card changed: 27 h ago" in done
-    assert page.count('class="dis-card dd-card"') == 5  # r-old (21 dni) jest poza tablicą
+    assert page.count('<article class="dis-card dd-card"') == 4  # r-old (21 dni) jest poza tablicą
+    assert page.count('<article class="dis-card dd-card dd-card--waiting"') == 1  # pozycja skrzynki
+    assert "1 agent running · 2 waiting for a decision · 1 in review" in page
+    assert [page.count(f'class="dd-dot dd-dot--{dot}"') for dot in ("ai", "waiting", "neutral", "ok")] == [1, 1, 1, 1]
+    assert "dis-btn--primary" not in page  # tablica tylko czyta: żadnego czarnego przycisku
 
 
 def test_now_filters_by_who_started_the_run(registry: Registry) -> None:
@@ -882,7 +889,7 @@ def test_now_filters_by_who_started_the_run(registry: Registry) -> None:
         page = body.decode("utf-8")
     finally:
         server.shutdown()
-    assert "Started by: Kuba" in page and "Started by: Ola" not in page
+    assert "Started by: <b>Kuba</b>" in page and "Started by: <b>Ola</b>" not in page
     assert "CHG-30" not in page  # pozycje skrzynki nie mają osoby, więc filtr je chowa
     assert f'<a class="dis-tab is-active" href="/now?t={TOKEN}&amp;who=Kuba">Kuba</a>' in page
 
@@ -895,6 +902,132 @@ def test_now_requires_token_and_works_without_runs(registry: Registry) -> None:
     finally:
         server.shutdown()
     assert status == 200 and body.decode("utf-8").count("<small>nothing</small>") == 4
+
+
+# --- strona bramki (D4): GET /gate/<id> pokazuje i wysyła tę samą decyzję co karta w skrzynce ---
+
+
+def _gate_page(registry: Registry, path: str) -> tuple[int, str, dict[str, str]]:
+    server, url = _serve_at(console.Deps(registry, checkout=None))
+    try:
+        status, body, headers = _get(f"{url}{path}")
+    finally:
+        server.shutdown()
+    return status, body.decode("utf-8"), headers
+
+
+def test_gate_page_shows_the_decision_as_cards_and_one_main_button(registry: Registry) -> None:
+    _write_change(registry, "CHG-1", waiting=["B2"])
+    _write_inbox_gate(registry, questions=["Kto odpowiada?"])
+    status, page, _ = _gate_page(registry, f"/gate/evt-1?t={TOKEN}")
+    assert status == 200 and "<title>Gate B2 · CHG-1" in page
+    assert "<h1>Gate B2 · Prośba o bramkę B2</h1>" in page
+    assert f'<a href="/inbox?t={TOKEN}">Gate inbox</a> / <a href="/trace/CHG-1?t={TOKEN}">CHG-1</a>' in page
+    # ten sam zapis co z karty w skrzynce: POST /inbox/<id>/decide, token i czas wczytania w formularzu
+    assert f'<form id="dd-gate" method="post" action="/inbox/evt-1/decide?t={TOKEN}">' in page
+    assert f'<input type="hidden" name="t" value="{TOKEN}">' in page
+    assert '<input type="hidden" name="loaded_at" value="2026-11-06T10:00:00Z">' in page
+    # wybór decyzji jako karty; żadna nie jest zaznaczona z góry, więc decyzja jest zawsze czyimś wyborem
+    outcomes = re.findall(r'<input type="radio" name="outcome" value="([a-z_]+)" required( checked)?>', page)
+    assert outcomes == [("approved", ""), ("changes_requested", ""), ("rejected", "")]
+    assert "Approve" in page and "Ask for changes" in page and "back to the author of the artifact" in page
+    assert 'name="answer_0"' in page and 'name="statement" required' in page and 'name="why" required' in page
+    assert '<span class="dis-label">Rationale</span>' in page
+    # jeden czarny przycisk na ekranie; „Cancel” wraca do skrzynki
+    assert page.count("dis-btn--primary") == 1
+    assert (
+        '<button class="dis-btn--primary dd-decide-only" type="submit" form="dd-gate">Record decision</button>' in page
+    )
+    assert f'<a class="dis-btn" href="/inbox?t={TOKEN}">Cancel</a>' in page
+    assert "<dt>Decides</dt><dd>you, on this computer</dd>" in page
+    due = page.split("<dt>Due</dt>")[1].split("</dd>")[0]  # B2: 2 dni robocze od piątku 6.11 → wtorek 10.11
+    assert "2026-11-10 10:00 UTC" in due and "dis-pill--problem" in due and "overdue by 12 days" in due
+    assert "<style" not in page and "style=" not in page and "<script" not in page
+
+
+def test_gate_page_sends_the_decision_the_inbox_would(registry: Registry, monkeypatch: pytest.MonkeyPatch) -> None:
+    _write_change(registry, "CHG-1", waiting=["B2"])
+    _write_inbox_gate(registry)
+    deps = console.Deps(registry, checkout=None)
+    monkeypatch.setattr(deps.inbox, "_check_pr", lambda item: None)
+    server, url = _serve(deps)
+    try:
+        page = _get(f"{url}/gate/evt-1?t={TOKEN}")[1].decode("utf-8")
+        action = re.search(r'<form id="dd-gate" method="post" action="([^"]+)">', page)
+        loaded = re.search(r'name="loaded_at" value="([^"]+)"', page)
+        assert action and loaded
+        form = {"t": TOKEN, "loaded_at": loaded.group(1), "statement": "Tak.", "why": "Bo tak.", "outcome": "rejected"}
+        status, _ = _post(f"{url}{action.group(1)}", form)
+        assert status == 200
+        decided = Inbox(registry).items(status="decided")
+        assert [i["outcome"] for i in decided] == ["rejected"]
+        # pozycja zamknięta: wynik i odsyłacz do dziennika, bez formularza i bez głównego przycisku
+        status, body, _ = _get(f"{url}/gate/evt-1?t={TOKEN}")
+        closed = body.decode("utf-8")
+    finally:
+        server.shutdown()
+    assert status == 200 and "<form" not in closed and "dis-btn--primary" not in closed
+    assert "rejected" in closed and f"decision {decided[0]['decision']}" in closed
+    assert f'<a href="/decisions?t={TOKEN}">Decision log</a>' in closed
+
+
+def test_gate_page_offers_the_outcomes_of_the_item_kind(registry: Registry) -> None:
+    _write_change(registry, "CHG-4", dispatch={"mode": "local", "status": "done", "phase": "delivery"}, pr_loop=LOOP)
+    server, url = _serve(console.Deps(registry, checkout=None))
+    try:
+        _get(f"{url}/inbox?t={TOKEN}")  # skrzynka wystawia pozycję „PR gotowy” przy odczycie
+        status, body, _ = _get(f"{url}/gate/pr-ready-CHG-4-44?t={TOKEN}")
+    finally:
+        server.shutdown()
+    page = body.decode("utf-8")
+    assert status == 200 and "<h1>Pull request · " in page
+    # jeden możliwy wynik jest zaznaczony: nie ma czego wybierać
+    assert re.findall(r'name="outcome" value="([a-z_]+)" required( checked)?>', page) == [("reviewed", " checked")]
+
+
+def test_gate_page_needs_the_token_and_a_known_item(registry: Registry) -> None:
+    _write_inbox_gate(registry)
+    assert _gate_page(registry, "/gate/evt-1")[0] == 404
+    status, page, _ = _gate_page(registry, f"/gate/evt-404?t={TOKEN}")
+    assert status == 404 and "No such item." in page
+    assert _gate_page(registry, f"/gate/..%2Fevt-1?t={TOKEN}")[0] == 404
+
+
+def test_the_old_item_address_leads_to_the_gate_page(registry: Registry) -> None:
+    """Powiadomienia i `source.url` zapisanych decyzji wskazują `/inbox/<id>`; dotąd ten adres nie miał strony."""
+    _write_inbox_gate(registry)
+    server, url = _serve(console.Deps(registry, checkout=None))
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        conn.request("GET", f"/inbox/evt-1?t={TOKEN}")
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 302 and resp.getheader("location") == f"/gate/evt-1?t={TOKEN}"
+        conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        conn.request("GET", "/inbox/evt-1")  # bez tokenu nic nie zdradza: jak każda inna strona
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        assert resp.status == 404
+    finally:
+        server.shutdown()
+
+
+def test_trace_page_shows_the_way_of_the_change_and_leads_to_the_open_gate(registry: Registry) -> None:
+    _write_change(registry, "CHG-1", waiting=["B2"])
+    _write_inbox_gate(registry)
+    status, page, _ = _gate_page(registry, f"/trace/CHG-1?t={TOKEN}")
+    assert status == 200 and "<h1>Change trace CHG-1</h1>" in page
+    assert '<section class="dis-frame" aria-label="Trace">' in page and "0 of 1 step done" in page
+    assert '<li class="dd-step dd-step--waiting">' in page and '<span class="dd-step__label">B2</span>' in page
+    assert '<section class="dis-frame" aria-label="Decisions on this change">' in page
+    # zmiana z otwartą pozycją skrzynki: jedyny czarny przycisk prowadzi na stronę bramki
+    assert page.count("dis-btn--primary") == 1
+    assert f'href="/gate/evt-1?t={TOKEN}">Decide gate B2</a>' in page
+    (registry.root / "inbox" / "evt-1.yaml").unlink()
+    status, page, _ = _gate_page(registry, f"/trace/CHG-1?t={TOKEN}")
+    assert status == 200 and "dis-btn--primary" not in page
 
 
 # --- DV4: „Przepływ” — gdzie zmiana czeka ---

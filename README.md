@@ -582,6 +582,9 @@ Wygląd jest wspólny dla suity: tokeny, klasy `dis-*`, czcionka Inter i znak ap
 (`tools/design-pin.json`, aktualizacja: `python3 tools/sync_design.py sync`; nie edytować kopii tutaj), własny układ
 konsoli w `src/pdi/console_assets/console.css` (klasy `dd-*`, wartości tylko z tokenów). Menu: Gate inbox, Problem
 reports (`/problems`: triaż i zgłoszenia porzucone), Decision log, Change trace, Autonomy oraz grupa Team.
+Jedna sprawa do decyzji ma własną stronę bramki (`/gate/<id>`: wybór decyzji jako karty i jeden główny przycisk;
+zapis tą samą drogą co z karty w skrzynce, `POST /inbox/<id>/decide`); adres `/inbox/<id>` z powiadomień na nią
+przekierowuje.
 Strony sprawdza Chromium (`tests/browser/`, zadanie `browser` w CI): reguły WCAG 2.2 A i AA z axe-core, brak
 przewijania w bok na komputerze i telefonie, brak błędu w konsoli przeglądarki (także odmowy CSP), zrzuty w
 `tests/browser/screenshots/`. Lokalnie: `uv sync --group browser`, `uv run playwright install chromium` (albo
