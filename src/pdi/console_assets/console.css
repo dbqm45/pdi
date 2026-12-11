@@ -165,6 +165,8 @@ form.dd-inline { display: inline; margin: 0; }
 .dd-content .dis-frame > .dis-card small { display: block; }
 
 /* ---------- Shell ---------- */
+/* A row of the Connected section without an address to manage it: text, not a link. */
+.dis-snav.dd-snav-text:hover { background: none; }
 .dd-shell-form { margin: 0; }
 /* A viewer reads: the decision forms are not shown (the server refuses them anyway, 403). */
 .dd-read-only form[action*="/decide"], .dd-read-only form[action*="/triage"], .dd-read-only form[action*="/stale"] { display: none; }

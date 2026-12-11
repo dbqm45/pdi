@@ -23,6 +23,9 @@ Bezpieczeństwo:
   z przypiętej kopii `design/` (tokeny i wspólne klasy `dis-*`, `tools/design-pin.json`) i własnego `console.css`,
   czcionka Inter i znak aplikacji — wszystko spod `/assets/` z białej listy (`pdi.console_assets`), ze skrótem treści
   w nazwie, dostępne bez tokenu i sesji, bo strony błędów i logowania też ich potrzebują. Nic z obcego serwera.
+- Z `PDI_SUITE_HOME_URL` (tylko w trybie suity; W5 i W7 planu redesignu): ikona siatki w pasku górnym prowadzi do
+  strony startowej suity, a admin widzi w menu sekcję Connected (GitHub, stan z `pdi.suite_connections`) z linkiem
+  „Manage ›” do Connections w Admin Console. Bez zmiennej nie ma przycisku ani linku; sekcja zostaje dla admina.
 - POST tylko `application/x-www-form-urlencoded`; `Origin` i `Referer` ograniczone do adresu konsoli
   (`http://127.0.0.1:<port>`).
 - Konsola jako usługa (DA4, docs/plan-da4-konsola-uslugi.md): z `PDI_CONSOLE_PUBLIC_URL` (sam adres https za proxy)
@@ -85,6 +88,7 @@ from pdi import (
     service_catalog,
     sprintdeck,
     stale,
+    suite_connections,
     suite_login,
     team_notify,
     waiting,
@@ -135,6 +139,29 @@ def service_config(env: Mapping[str, str], *, suite: bool) -> ServiceConfig:
             "PDI_CONSOLE_PUBLIC_URL wymaga logowania przez suitę (PDI_SUITE_*): token w adresie jest tylko lokalny."
         )
     return ServiceConfig(listen=listen, port=port, public_url=f"https://{site.netloc}")
+
+
+def suite_home_url(env: Mapping[str, str]) -> str | None:
+    """`PDI_SUITE_HOME_URL`: adres strony startowej suity w Admin Console (np. `https://identity.example.com/admin`),
+    pod który prowadzi przełącznik aplikacji; `<adres>/o/<organizacja>/connections` to jej strona Connections
+    („Manage ›”). `None` bez zmiennej: konsola działa też sama (docs/plan-redesign-suity.md, W5 i W7).
+
+    ValueError dla adresu, który nie jest https (http tylko na localhost) albo niesie dane logowania, zapytanie czy
+    fragment: link w każdej stronie ma prowadzić tylko tam, gdzie wskazała konfiguracja."""
+    raw = (env.get("PDI_SUITE_HOME_URL") or "").strip()
+    if not raw:
+        return None
+    site = urlsplit(raw)
+    local = site.hostname in ("localhost", "127.0.0.1")
+    if site.scheme != "https" and not (site.scheme == "http" and local):
+        raise ValueError("PDI_SUITE_HOME_URL musi być https (http tylko na localhost).")
+    if not site.hostname or site.username or site.password or site.query or site.fragment:
+        raise ValueError(
+            "PDI_SUITE_HOME_URL to sam adres strony startowej suity, np. https://identity.example.com/admin."
+        )
+    if not re.fullmatch(r"[A-Za-z0-9._~/-]*", site.path):
+        raise ValueError("PDI_SUITE_HOME_URL: ścieżka tylko z liter, cyfr i znaków . _ ~ - /.")
+    return f"{site.scheme}://{site.netloc}{site.path.rstrip('/')}"
 
 
 MAX_BODY = 128 * 1024
@@ -230,8 +257,11 @@ class Deps:
         git: Callable[[list[str], Path], tuple[int, str]] | None = None,
         inbox: Inbox | None = None,
         files: change_files.ChangeFiles | None = None,
+        dispatch: DispatchConfig | None = None,
     ) -> None:
         self.registry = registry
+        # Konfiguracja uruchamiania faz: z niej i z ostatnich uruchomień liczy się stan połączenia z GitHubem (W7).
+        self.dispatch = dispatch or DispatchConfig(repo=None)
         self.inbox = inbox or Inbox(registry)
         # DI Team T4 „Ask team”: konsultacje przy pozycjach skrzynki i osoby, które logowały się przez suitę.
         self.consults = consult.Consultations(registry.root, now=registry.now)
@@ -335,6 +365,10 @@ class Chrome:
     role: str = ""
     read_only: bool = False
     counts: Mapping[str, int] = field(default_factory=dict)
+    # Tryb suity: adres strony startowej suity (przełącznik aplikacji, W5) i, tylko dla admina, połączenie z GitHubem
+    # dla sekcji Connected (W7); w trybie lokalnym oba puste.
+    suite_home: str = ""
+    connection: Mapping[str, Any] | None = None
 
 
 def _initials(name: str) -> str:
@@ -345,6 +379,46 @@ def _initials(name: str) -> str:
 def _pill(state: str, text: str) -> str:
     """Stan jako StatusPill suity: ikona i słowo. `text` to surowy tekst (escape tutaj)."""
     return console_assets.pill(state, text)
+
+
+_CONNECTED_STATE = {
+    "connected": ("ok", "Connected"),
+    "expired": ("problem", "Attention"),
+    "error": ("problem", "Attention"),
+}
+
+
+def _connected_html(chrome: Chrome) -> str:
+    """Sekcja Connected menu (W7): narzędzia, których używa sama konsola (dziś GitHub), ze stanem z własnych danych,
+    tylko dla admina. Z adresem suity wiersz i „Manage ›” prowadzą do Connections w Admin Console; bez niego wiersz
+    jest zwykłym tekstem."""
+    connection = chrome.connection
+    if connection is None:
+        return ""
+    state = str(connection.get("state") or "")
+    manage = ""
+    if chrome.suite_home:
+        manage = f"{chrome.suite_home}/o/{quote(chrome.organization, safe='')}/connections"
+    logo = f'<img class="dis-snav__logo" src="{console_assets.LOGOS["github"]}" alt="" width="18" height="18">'
+    if state in _CONNECTED_STATE:
+        kind, word = _CONNECTED_STATE[state]
+        mark = _pill(kind, word)
+    else:  # nic nie jest ustawione: to nie stan, tylko rzecz do zrobienia, więc zwykły tekst na przygaszonym wierszu
+        mark = f'<span class="dis-snav__state">{"Connect" if manage else "Not connected"}</span>'
+    off = "" if state in _CONNECTED_STATE else " is-off"
+    note = connection.get("error")
+    title = f' title="{_escape(note)}"' if note else ""
+    inside = f'{logo}<span class="dis-snav__label">GitHub</span>{mark}'
+    if manage:
+        row = f'<a class="dis-snav dis-snav--tool{off}" href="{_escape(manage)}#tool-github"{title}>{inside}</a>'
+        more = f'<a class="dis-sidebar__more" href="{_escape(manage)}">Manage ›</a>'
+    else:
+        row = f'<div class="dis-snav dis-snav--tool dd-snav-text{off}"{title}>{inside}</div>'
+        more = ""
+    return (
+        '<div class="dis-sidebar__rule"></div><nav class="dis-sidebar__group" aria-label="Connected">'
+        f'<div class="dis-sidebar__head"><div class="dis-sidebar__label">Connected</div>{more}</div>{row}</nav>'
+    )
 
 
 def _menu_html(chrome: Chrome) -> str:
@@ -390,7 +464,7 @@ def _menu_html(chrome: Chrome) -> str:
         f'<span class="dis-ws__org">{"Organization" if chrome.person else "This computer"}</span></span></div>'
         f"{group('Decisions', MENU)}"
         '<div class="dis-sidebar__rule"></div>'
-        f"{group('Team', TEAM_MENU)}"
+        f"{group('Team', TEAM_MENU)}{_connected_html(chrome)}"
         f'<div class="dis-sidebar__spacer"></div>{user}</div></aside>'
     )
 
@@ -427,12 +501,19 @@ def _render_page(title: str, body: str, chrome: Chrome | None = None) -> str:
         if chrome.read_only
         else ""
     )
+    # Przełącznik aplikacji poza Admin Console (W5): ikona siatki jako link do strony startowej suity („Your apps”).
+    apps = (
+        f'<div class="dis-topbar__right"><a class="dis-iconbtn" href="{_escape(chrome.suite_home)}" '
+        f'aria-label="DI Suite applications" title="DI Suite applications">{console_assets.icon("grid")}</a></div>'
+        if chrome.suite_home
+        else ""
+    )
     return (
         f'{head}<body class="dis-app{" dd-read-only" if chrome.read_only else ""}"><div class="dis-shell">'
         f"{_menu_html(chrome)}"
         '<main class="dis-main"><div class="dis-page"><header class="dis-topbar">'
         '<nav class="dis-crumbs" aria-label="Breadcrumb">DI Decision<span class="dis-crumbs__sep">/</span>'
-        f'<span class="dis-crumbs__here" aria-current="page">{_escape(title)}</span></nav></header>'
+        f'<span class="dis-crumbs__here" aria-current="page">{_escape(title)}</span></nav>{apps}</header>'
         f'<div class="dis-content dd-content">{note}{body}</div></div></main></div></body></html>'
     )
 
@@ -2493,6 +2574,7 @@ def make_server(
     clock: Callable[[], datetime] = _utc_now,
     suite: suite_login.SuiteLogin | None = None,
     public_url: str | None = None,
+    suite_home: str | None = None,
 ) -> ThreadedHTTPServer:
     """Serwer HTTP konsoli; `port=0` wybiera wolny port (do testów).
 
@@ -2501,7 +2583,10 @@ def make_server(
     rola `editor` albo `admin` klienta `di-decision`.
 
     Z `public_url` (konsola jako usługa, tylko z `suite`) adres powrotu, `Origin`/`Referer` i `Host` są tym adresem,
-    a ciasteczka mają `Secure`."""
+    a ciasteczka mają `Secure`.
+
+    Z `suite_home` (`PDI_SUITE_HOME_URL`, tylko z `suite`) pasek górny ma przełącznik aplikacji, a sekcja Connected
+    admina link „Manage ›”; w trybie lokalnym adres jest pomijany, bo nie ma tam suity."""
     if public_url is not None and suite is None:
         raise ValueError("publiczny adres konsoli tylko z logowaniem przez suitę")
     if suite is not None:
@@ -2536,9 +2621,16 @@ def make_server(
             if self.session is None:
                 return Chrome(token=token, active=active, counts=counts)
             role = "Admin" if self.session.admin else "Editor" if self.session.access == "decide" else "Viewer"
+            connection: dict[str, Any] | None = None
+            if self.session.admin:
+                try:
+                    connection = suite_connections.github_connection(deps.dispatch, deps.changes.all(status=None))
+                except (OSError, ValueError, LookupError):
+                    connection = None  # sekcja Connected to dodatek: strona ma się pokazać bez niej
             return Chrome(
                 active=active, counts=counts, organization=suite_organization,
                 person=self.session.name, role=role, read_only=self.session.access != "decide",
+                suite_home=suite_home or "", connection=connection,
             )  # fmt: skip
 
         def _page(self, title: str, body: str) -> str:
@@ -3403,13 +3495,19 @@ def main() -> None:
         files = change_files.from_env(os.environ, checkout=checkout, git=_git_run)
     except ValueError as e:
         raise SystemExit(str(e)) from e
-    deps = Deps(registry, checkout=checkout, inbox=inbox_from_env(registry), files=files)
+    try:
+        home = suite_home_url(os.environ) if suite_config is not None else None
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
+    deps = Deps(
+        registry, checkout=checkout, inbox=inbox_from_env(registry), files=files, dispatch=DispatchConfig.from_env()
+    )
     sessions = os.environ.get("PDI_CONSOLE_SESSIONS_FILE") or ""
     store = Path(sessions) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
     suite = suite_login.SuiteLogin(suite_config, store=store) if suite_config is not None else None
     server = make_server(
         deps, token=token or secrets.token_urlsafe(32), host=service.listen, port=service.port, suite=suite,
-        public_url=service.public_url,
+        public_url=service.public_url, suite_home=home,
     )  # fmt: skip
     where = service.public_url or f"http://{service.listen}:{service.port}"
     sys.stderr.write(f"pdi-console: nasłuchuje na {service.listen}:{service.port}, adres {where}/\n")
