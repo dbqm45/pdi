@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
 
 from pdi import console
 from pdi.drafts import DecisionDrafts
@@ -87,8 +88,10 @@ class Site:
         return f"{self.base}{path}{'' if bare else self.query}"
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def browser() -> Iterator[Browser]:
+    """Przeglądarka na czas tego modułu, nie sesji: synchroniczny Playwright trzyma w wątku pętlę asyncio, a przy niej
+    testy asynchroniczne reszty zestawu (`asyncio.run`) nie ruszają."""
     with sync_playwright() as p:
         path = os.environ.get("CHROMIUM_PATH")
         chromium = p.chromium.launch(executable_path=path) if path else p.chromium.launch()
@@ -177,11 +180,22 @@ def _sideways(page: Page) -> str:
     return f"{measured['scroll']}px in {measured['client']}px ({', '.join(measured['past'])})"
 
 
-def _check(opened: Opened, name: str, size: str, *, status: int = 200) -> None:
+def _shot(page: Page, name: str) -> None:
+    """Zrzut całej strony. Chromium bez okna bywa raz na wiele przebiegów bez gotowej klatki („Unable to capture
+    screenshot”); wtedy jedna ponowna próba po chwili. Drugi błąd przerywa test."""
     SHOTS.mkdir(exist_ok=True)
+    target = str(SHOTS / f"{name}.png")
+    try:
+        page.screenshot(path=target, full_page=True)
+    except PlaywrightError:
+        page.wait_for_timeout(500)
+        page.screenshot(path=target, full_page=True)
+
+
+def _check(opened: Opened, name: str, size: str, *, status: int = 200) -> None:
     page = opened.page
     assert opened.status == status
-    page.screenshot(path=str(SHOTS / f"{name}-{size}.png"), full_page=True)
+    _shot(page, f"{name}-{size}")
     # Odmowę (403, 404) Chromium zapisuje jako nieudane wczytanie; każdy inny wpis jest błędem.
     assert [e for e in opened.errors if not (status != 200 and f"status of {status}" in e)] == []
     assert _sideways(page) == "", "the page scrolls sideways"
@@ -291,7 +305,7 @@ def test_on_a_phone_the_menu_folds_under_the_menu_button_and_opens_by_click_or_k
         assert box is not None and box["height"] < 80, "the folded sidebar is one row"
         button.click()
         assert entry.is_visible(), "open after a click"
-        page.screenshot(path=str(SHOTS / "menu-open-phone.png"), full_page=True)
+        _shot(page, "menu-open-phone")
         assert _sideways(page) == "" and _violations(page) == []
         button.click()
         assert not entry.is_visible(), "folded again"

@@ -67,7 +67,7 @@ konsoli pdi (Skrzynka), nie Ty — pokaż mu pozycję i link do konsoli. Stan pr
 get_change. Zgłoszenia (PRB): zapisuj (record_problem) tylko to, co zgłaszający powiedział, w formacie kto nie może
 czego i z jakim skutkiem; gdy zgłaszający podaje rozwiązanie, przeformułuj je na problem, a jego słowa zostaw w
 proposed_solution. Czego brakuje, o to zapytaj (clarify_problem, 3–5 pytań). Przed triażem sprawdź podobne
-(find_similar_problems); triaż robi człowiek przyciskiem w konsoli (Skrzynka → Zgłoszenia do triażu). drafted_by
+(find_similar_problems); triaż robi człowiek przyciskiem w konsoli (Problem reports → Reports to triage). drafted_by
 mówi, kto napisał tekst szkicu, nie kto zdecydował: szkic od Ciebie (albo od pdi) to drafted_by ai z draft_edited —
 false, gdy człowiek zatwierdził go bez zmian, true, gdy cokolwiek zmienił (z tego pdi liczy poziomy autonomii);
 drafted_by human, gdy treść podyktował człowiek. Zgłaszający dostaje powiadomienia sam. Decyzje z wątku Slacka albo
@@ -770,7 +770,7 @@ def build_server(
     def stale_problems() -> dict[str, list[dict[str, Any]]]:
         """Zgłoszenia porzucone (DV6): odłożone ponad 90 dni (warunek powrotu się nie spełnił) i z pytaniami bez
         odpowiedzi ponad 30 dni. Każde: stan, od kiedy, ile dni, powód i rekomendacja (close / revalidate). Decyzję
-        podejmuje człowiek przyciskiem w konsoli (Skrzynka → Zgłoszenia porzucone)."""
+        podejmuje człowiek przyciskiem w konsoli (Problem reports → Stale reports)."""
         reg = open_registry()
         return {"problems": stale.report(open_problems(), reg, now=reg.now())}
 

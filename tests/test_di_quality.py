@@ -159,16 +159,16 @@ def test_the_gate_card_shows_the_result_as_evidence(inbox: Inbox, registry: Regi
 
     card = _card(registry)
 
-    assert console_assets.pill("problem", "testy: nie przeszły") in card
-    assert "22/24 przeszło · 1 nie przeszło · 1 pominięte" in card
+    assert console_assets.pill("problem", "tests: failed") in card
+    assert "22/24 passed · 1 failed · 1 skipped" in card
     assert "commit <code>4f2c9e1a7b3d</code>" in card
-    assert "środowisko qa" in card and "zakres full" in card and "zakończone 2026-12-01T09:30:00Z" in card
-    assert "ten sam commit co artefakt bramki" in card
-    assert "Atrapy zamiast: payment-gateway — ten wynik nic nie mówi o tych zależnościach." in card
+    assert "environment qa" in card and "scope full" in card and "finished 2026-12-01T09:30:00Z" in card
+    assert "the same commit as the artifact of the gate" in card
+    assert "Mocks instead of: payment-gateway. This result says nothing about these dependencies." in card
     assert '<a href="https://qa.example.com/executions/exec-1" target="_blank" rel="noopener noreferrer">' in card
-    assert f"odcisk <code>sha256:{'3' * 64}</code>" in card
-    assert "nie zmieniają stanu bramki" in card
-    assert "uruchomił" not in card  # bez started_by (CI)
+    assert f"fingerprint <code>sha256:{'3' * 64}</code>" in card
+    assert "they do not change the gate's state" in card
+    assert "started by" not in card  # bez started_by (CI)
 
 
 def test_the_card_names_who_started_the_run(inbox: Inbox, registry: Registry) -> None:
@@ -181,13 +181,13 @@ def test_the_card_names_who_started_the_run(inbox: Inbox, registry: Registry) ->
 
     card = _card(registry)
 
-    assert "zakończone 2026-12-01T09:30:00Z · uruchomił: Ola &lt;b&gt;Nowak&lt;/b&gt;</p>" in card
+    assert "finished 2026-12-01T09:30:00Z · started by: Ola &lt;b&gt;Nowak&lt;/b&gt;</p>" in card
     [latest] = context.reconstruct(registry, "CHG-12")["tests"]["latest"]
     assert latest["started_by"] == person
 
 
 def test_an_automated_start_says_so() -> None:
-    assert console._tests_started_by({"name": "nightly", "kind": "automation"}) == "uruchomił: nightly (automat)"
+    assert console._tests_started_by({"name": "nightly", "kind": "automation"}) == "started by: nightly (automation)"
     assert console._tests_started_by({"kind": "human"}) == ""
     assert console._tests_started_by("Ola") == ""
 
@@ -198,9 +198,9 @@ def test_the_card_says_plainly_when_the_result_is_for_another_commit(inbox: Inbo
 
     card = _card(registry)
 
-    assert console_assets.pill("ok", "testy: przeszły") in card
-    assert "Brak wyniku testów dla commita artefaktu bramki (bbbbbbbbbbbb)" in card
-    assert "Inny commit niż artefakt bramki (bbbbbbbbbbbb)" in card
+    assert console_assets.pill("ok", "tests: passed") in card
+    assert "No test result for the commit of the artifact of the gate (bbbbbbbbbbbb)" in card
+    assert "A different commit than the artifact of the gate (bbbbbbbbbbbb)" in card
     assert "Atrapy" not in card
 
 
@@ -231,11 +231,11 @@ def test_the_change_page_lists_latest_per_commit_with_history(inbox: Inbox, regi
 
     page = console._trace_body(console.Deps(registry, checkout=None), "CHG-12", "tok")
 
-    section = page.split("<h2>Testy (DI Quality)</h2>")[1]
+    section = page.split("<h2>Tests (DI Quality)</h2>")[1]
     assert section.count('<div class="dd-tests">') == 1
-    assert "testy: przeszły" in section and "przebieg x2" in section
-    assert "przebiegów w historii: 2" in section
-    assert "ten sam commit co artefakt bramki" in section
+    assert "tests: passed" in section and "run x2" in section
+    assert "runs in the history: 2" in section
+    assert "the same commit as the artifact of the gate" in section
 
 
 def test_change_context_gives_agents_the_latest_results_marked_as_data(inbox: Inbox, registry: Registry) -> None:

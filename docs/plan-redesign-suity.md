@@ -24,7 +24,7 @@ wspólnym arkuszu (`dbqm45/di-identity#50`, wydanie 0.1.38). Zamknięty szkic `d
 | Aplikacja | Repo i commit | Interfejs | Język UI | Kolory dziś | CSP stylów | Test w przeglądarce |
 | --- | --- | --- | --- | --- | --- | --- |
 | DI Admin Console | `di-identity` `2e253e5` (0.1.38) | HTML z serwera (Fastify), bez skryptu | angielski | tokeny i wspólne klasy suity, pin `f4b0306` | `'self'` | Playwright + axe-core, WCAG 2.2 A/AA |
-| DI Decision | `pdi` `50ea479` (0.10.0) | HTML z serwera (`http.server`, f-stringi w `src/pdi/console.py`, 3002 linie), bez skryptu | mieszany: polski i angielski (do P3) | tokeny i wspólne klasy suity, pin `f4b0306` (P1) | `'self'` (P1) | Playwright + axe-core, WCAG 2.2 A/AA (P2) |
+| DI Decision | `pdi` `50ea479` (0.10.0) | HTML z serwera (`http.server`, f-stringi w `src/pdi/console.py`, 3002 linie), bez skryptu | angielski (`lang="en"`, P3) | tokeny i wspólne klasy suity, pin `f4b0306` (P1) | `'self'` (P1) | Playwright + axe-core, WCAG 2.2 A/AA (P2) |
 | DI Release (ShipScope) | `evdt-service-shipscope` `a76b624` (0.2.84) | statyczny frontend w zwykłym JavaScripcie (`docs/`), ustawienia w `server/ui/` | angielski (`lang="pl"`, daty `pl-PL`) | zmienne CSS, domyślnie ciemny, jasny niedokończony | `'self' 'unsafe-inline'` + Google Fonts | Playwright, tylko układ |
 | DI Release Control (Flags) | `evdt-shipscope-flags` `78c0742` (0.7.8) | React 19, Vite 8, Tailwind 4 | angielski | motyw Tailwind, domyślnie ciemny | `'self'` (nginx) | brak |
 | DI Definition | `ci_for_sdlc` `d722b2b` (0.1.85) | React 19, Vite 8, jeden `styles.css` (2079 linii) | angielski | zmienne CSS „graphite”, tylko jasny | `'self' 'unsafe-inline'` | Playwright: axe-core A/AA i 5 zrzutów wzorcowych |
@@ -276,10 +276,24 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
   formularzem ze strony przy obowiązującym CSP. Zrzuty są artefaktem zadania. Pierwszy przebieg znalazł jedną
   usterkę: blok `<pre>` na stronie szkicu przewijał się w bok bez dostępu z klawiatury; każdy `<pre>` dostaje teraz
   `tabindex="0"`.
-- **Zostaje po P1.** Teksty stron są jeszcze mieszane (P3; menu i nowa strona są już po angielsku, `lang` zmieni P3).
-  Na listach żaden przycisk nie jest czarny: główny przycisk dostanie strona bramki (D4, P4), bo karta na liście
-  ma kilka równorzędnych decyzji. Link „zdecyduj w skrzynce” z tablicy Now prowadzi pod `/inbox/<id>`, którego
-  konsola nie ma (było tak przed P1; P4 skieruje go na stronę bramki). Przełącznik aplikacji i Connected: P5.
+- **P3 (2026-12-11, `dbqm45/pdi#304`).** Cała konsola po angielsku, `lang="en"` (zasada 6): tytuły, nagłówki,
+  etykiety pól, przyciski, stany, puste listy, tabele strony Flow i strony odmowy, które widzi przeglądarka.
+  Nazwy: Gate inbox, Problem reports (Reports to triage, Stale reports), Decision log, Change trace (pasy „Design
+  and build”, „Review and release”, „Deploy, observe, improve”), Autonomy, Flow; P4 zrówna je z kanwą tam, gdzie
+  ekran z kanwy nazywa coś inaczej. Po polsku zostają z rozmysłem: komunikaty startu i CLI (`pdi-console`, `sdlc`),
+  komunikaty modułów domeny, które konsola tylko pokazuje, a które czytają też MCP, CLI i powiadomienia (odmowy
+  rejestru i skrzynki, powody zgłoszeń porzuconych, wiersz właściciela usługi z katalogu, sygnały przepływu,
+  streszczenia pozycji typu „Prośba o bramkę B2”), oraz dane z rejestru. Formularz zgłoszenia problemu
+  (`src/pdi/form.py`, odbiornik) nie jest częścią konsoli i zostaje bez zmian. Daty zostają w zapisie ISO (W9 nie
+  jest tu stosowane: konsola nie formatuje dat). Instrukcja użytkownika, README i podpowiedzi MCP nazywają
+  elementy interfejsu nowymi nazwami. Przy okazji poprawka P2: przeglądarka testów żyła całą sesję pytest i przy
+  zainstalowanej grupie `browser` pełne `uv run pytest` psuło testy asynchroniczne (CI tego nie widziało, bo ma
+  osobne zadania); teraz żyje jeden moduł (`br05`). Zrzut strony ma jedną ponowną próbę: Chromium bez okna raz
+  w CI odmówił zrzutu („Unable to capture screenshot”), choć strona przeszła wszystkie sprawdzenia.
+- **Zostaje po P3.** Na listach żaden przycisk nie jest czarny: główny przycisk dostanie strona bramki (D4, P4),
+  bo karta na liście ma kilka równorzędnych decyzji. Link „decide in the inbox” z tablicy Now prowadzi pod
+  `/inbox/<id>`, którego konsola nie ma (było tak przed P1; P4 skieruje go na stronę bramki). Przełącznik aplikacji
+  i Connected: P5.
 
 ### 6.3 DI Release (ShipScope)
 
@@ -371,7 +385,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
 | 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
-| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303` | 2 (sprawdzony arkusz), D1–D4 |
+| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304` | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
 | 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |

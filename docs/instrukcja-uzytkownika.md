@@ -148,7 +148,7 @@ Pozostałe: `org create`, `org add-member`, `role revoke`, `agent create`, `agen
 Tak wygląda jedna zmiana w suicie. Każdy krok ma osobny rozdział niżej.
 
 1. **Zgłoszenie.** Ktoś zgłasza problem albo pomysł (PRB-n) w formularzu albo przez agenta.
-2. **Triaż.** Decydent w Skrzynce DI Decision przyjmuje zgłoszenie (powstaje zmiana CHG-n) albo je odrzuca z
+2. **Triaż.** Decydent na stronie Problem reports w DI Decision przyjmuje zgłoszenie (powstaje zmiana CHG-n) albo je odrzuca z
    powodem.
 3. **Intencja → B1.** Agent tf pisze `intent.md`: problem, opcje z kosztem, wybór, metryka sukcesu. pdi dostaje
    prośbę o bramkę B1 (kierunek).
@@ -188,19 +188,19 @@ poszukać podobnych zgłoszeń. Zgłaszający dostaje powiadomienie po triażu, 
 
 Dla decydenta (`editor` albo `admin` w DI Decision).
 
-1. Konsola pdi → **Skrzynka** → sekcja **Zgłoszenia do triażu** (statusy `new`, `clarifying`,
+1. Konsola pdi → **Problem reports** → sekcja **Reports to triage** (statusy `new`, `clarifying`,
    `ready_for_triage`).
 2. Przeczytaj zgłoszenie. Agent tf może dać rekomendację, ale decydujesz Ty.
 3. Wybierz:
-   - **accept (załóż CHG)**: powstaje zmiana CHG-n i rusza faza intencji;
-   - **reject** z powodem z listy: poza strategią, działa zgodnie z założeniem, koszt nieproporcjonalny, już
-     istnieje, poza zakresem, bez kodu, inny. Przy „bez kodu” podaj rodzaj (konfiguracja, zmiana procesu,
-     istniejąca funkcja) i opis.
+   - **accept (open a CHG)**: powstaje zmiana CHG-n i rusza faza intencji;
+   - **reject** z powodem z listy: out of strategy, works as designed, cost out of proportion, already exists,
+     out of scope (recorded), no code, other reason. Przy „no code” podaj rodzaj (configuration, process change,
+     existing feature) i opis.
 4. Zgłaszający dostaje powiadomienie.
 
 Na tej samej karcie są też **park** (wpisz warunek powrotu, np. „3 nowe zgłoszenia”) i **duplicate** (wpisz
 oryginał, np. PRB-1). Triaż robisz tylko Ty, w konsoli — agent go nie wykona. Zgłoszenia odłożone ponad 90
-dni wracają w sekcji **Zgłoszenia porzucone**: **zamknij** albo **zwaliduj ponownie**.
+dni wracają w sekcji **Stale reports**: **close** albo **validate again**.
 
 ## Jak prowadzić zmianę z agentem
 
@@ -320,11 +320,11 @@ Dla decydenta (`editor` albo `admin` w DI Decision). Konsola pdi, lokalnie `http
 
 ### Krok po kroku
 
-1. Zaloguj się do konsoli i wejdź w **Skrzynka**. Karta pokazuje identyfikator, pas, rodzaj, opis, doradczą ocenę
+1. Zaloguj się do konsoli i wejdź w **Gate inbox**. Karta pokazuje identyfikator, pas, rodzaj, opis, doradczą ocenę
    ryzyka (low/medium/high, nie zmienia bramki) i pytania z prośby.
-2. Kliknij identyfikator, żeby zobaczyć **Ślad zmiany**: kroki, pliki zmiany (`intent.md`, `plan.md`,
+2. Kliknij identyfikator, żeby zobaczyć **Change trace**: kroki, pliki zmiany (`intent.md`, `plan.md`,
    `release.yaml`…), diff i postęp.
-3. Wpisz **Treść decyzji (statement)** (do 800 znaków) i **Dlaczego (why)** (do 2000 znaków). Oba pola są wymagane.
+3. Wpisz **Decision statement** (do 800 znaków) i **Why** (do 2000 znaków). Oba pola są wymagane.
 4. Kliknij wynik. Konsola pokaże numer decyzji DEC-n z linkiem do śladu.
 5. Decyzja wraca do produktu, który prosił (`gate.decided`), i rusza następna faza.
 
@@ -343,7 +343,7 @@ Gdy nie jesteś pewien, zapytaj zespół przed decyzją (rozdział 10).
 | ocena skutku, zmiana autonomii | 5 dni roboczych |
 
 Godziny ciszy: 18:00–8:00 i weekendy. Po terminie przychodzi przypomnienie, po 2 × termin zmiana jest
-**wstrzymana** (agent nie zaczyna następnego cięcia), a po 4 × termin trafia na listę **do przeglądu**. Gdy
+wstrzymana (**paused**; agent nie zaczyna następnego cięcia), a po 4 × termin trafia do przeglądu (**needs review**). Gdy
 skonfigurowano Slack, dostajesz prywatne „Waiting for your decision” z linkiem **Decide in DI Decision** (rozdział
 17).
 
@@ -392,7 +392,7 @@ Zapytać można tylko osoby, które **choć raz zalogowały się do tej konsoli*
    `uv run sdlc open`.
 2. Konsola przekieruje Cię do logowania suity. Keycloak pyta najpierw o nazwę użytkownika albo e-mail, potem o
    hasło albo przekierowuje do dostawcy organizacji.
-3. W menu wybierz **Skrzynka**. Każda karta to jedna sprawa: identyfikator, pas, rodzaj (np. `gate`), opis, ryzyko i
+3. W menu wybierz **Gate inbox**. Każda karta to jedna sprawa: identyfikator, pas, rodzaj (np. `gate`), opis, ryzyko i
    formularz decyzji.
 
 Sprawy, które dotyczą Ciebie, widać też na tablicy **Now** w części „Awaiting decision”.
@@ -416,7 +416,7 @@ Pamiętaj:
 
 ### Krok 3. Odpowiedz, gdy ktoś Cię zapyta (każda rola)
 
-1. Zaloguj się do konsoli i otwórz **Skrzynkę**.
+1. Zaloguj się do konsoli i otwórz **Gate inbox**.
 2. Na karcie sprawy zobaczysz sekcję **Asked of you**.
 3. Wybierz jedną opcję. Są to możliwe wyniki sprawy, np. dla bramki `approved`, `changes_requested` albo `rejected`,
    oraz dodatkowa opcja **`talk_live`**: „ta sprawa wymaga rozmowy”.
@@ -443,7 +443,7 @@ Po zamknięciu wszyscy widzą odpowiedzi: kto, jaką opcję i dlaczego. Osoba, k
 
 | Znacznik na karcie | Kiedy | Co dalej |
 | --- | --- | --- |
-| **Team agrees: X** | wszyscy, którzy odpowiedzieli, wybrali tę samą opcję X i nikt nie wybrał `talk_live` | w **Skrzynce** treść decyzji i uzasadnienie są już wypełnione z odpowiedzi zespołu; sprawdź je i kliknij przycisk opcji X |
+| **Team agrees: X** | wszyscy, którzy odpowiedzieli, wybrali tę samą opcję X i nikt nie wybrał `talk_live` | w **Gate inbox** treść decyzji i uzasadnienie są już wypełnione z odpowiedzi zespołu; sprawdź je i kliknij przycisk opcji X |
 | **To discuss** | zdania są podzielone albo ktoś wybrał `talk_live` | sprawa trafia na agendę **Discuss**; przejdź do kroku 6 |
 | **Nobody answered** | nikt nie odpowiedział przed zamknięciem | zdecyduj sam albo zapytaj jeszcze raz, np. z dłuższym terminem |
 
@@ -485,8 +485,8 @@ wyniki z pokoju to materiał, nie decyzja.
 
 1. Na spotkaniu otwórz stronę **Discuss** i omawiajcie sprawy od góry.
 2. Gdy zespół ustali wynik sprawy, decydent wpisuje na jej karcie:
-   - **Treść decyzji (statement)**: co postanowiono;
-   - **Dlaczego (why)**: uzasadnienie z rozmowy.
+   - **Decision statement**: co postanowiono;
+   - **Why**: uzasadnienie z rozmowy.
 3. Decydent klika przycisk wyniku, np. `approved`, `changes_requested` albo `rejected`.
 
 Decyzja zapisuje się w rejestrze decyzji pdi jako decyzja ze spotkania. Ma w sobie:
@@ -494,7 +494,7 @@ Decyzja zapisuje się w rejestrze decyzji pdi jako decyzja ze spotkania. Ma w so
 - listę zapytanych (`consulted`): kto, jaką opcję wybrał i dlaczego, a przy osobach bez odpowiedzi puste pola;
 - osobę, która zdecydowała (z jej logowania).
 
-Sprawa znika z agendy i ze Skrzynki. Decyzję znajdziesz w menu **Decyzje**. Dalej działa tak samo jak każda decyzja
+Sprawa znika z agendy i z Gate inbox. Decyzję znajdziesz w menu **Decision log**. Dalej działa tak samo jak każda decyzja
 pdi, np. przepuszcza zmianę przez bramkę.
 
 Jeśli spotkanie nie rozstrzygnie sprawy, zostaw ją na agendzie; będzie tam do decyzji.
@@ -715,19 +715,21 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 
 | Menu | Co pokazuje |
 | --- | --- |
+| **Gate inbox** | sprawy czekające na decyzję |
+| **Problem reports** | zgłoszenia do triażu i zgłoszenia porzucone |
+| **Decision log** | ostatnie 100 decyzji |
+| **Change trace** | trzy pasy: „Design and build”, „Review and release”, „Deploy, observe, improve”; karty zmian z „waiting for you” |
+| **Autonomy** | poziom autonomii każdego typu decyzji |
 | **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done; filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
-| **Tablica** | trzy pasy: „Zaprojektuj i zbuduj”, „Oceń i wydaj”, „Wdróż, obserwuj, ulepszaj”; karty zmian z „czeka na Ciebie” |
-| **Skrzynka** | sprawy czekające na decyzję |
-| **Decyzje** | ostatnie 100 decyzji |
-| **Autonomia** | poziom autonomii każdego typu decyzji |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
-| **Przepływ** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Kolejka a jakość”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR i nowych zgłoszeń |
-| Ślad zmiany (`/trace/CHG-n`, z karty) | kroki, pliki zmiany, diff, postęp na żywo, pętla PR |
+| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR i nowych zgłoszeń |
+| **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
+| Change trace jednej zmiany (`/trace/CHG-n`, z karty) | kroki (Steps), pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop) |
 
 ### Kolejka a jakość
 
-Na stronie **Przepływ** tabela „Kolejka a jakość” pokazuje ostatnie 8 tygodni:
+Na stronie **Flow** tabela „Queue and quality” pokazuje ostatnie 8 tygodni:
 - prośby o bramkę, decyzje, medianę czekania i kolejkę na koniec tygodnia;
 - z ShipScope udane i nieudane wdrożenia na PROD, rollbacki oraz CFR (odsetek nieudanych wdrożeń i rollbacków);
 - nowe zgłoszenia problemów.
@@ -757,7 +759,7 @@ Skąd biorą się decyzje:
   **Drafts** → szkic → **Approve** albo **Reject** z powodem. Samo „tak” w czacie nie zapisze decyzji. Zgoda dotyczy
   dokładnie pokazanej treści i jest ważna godzinę; zatwierdza rola `editor` albo `admin`.
 
-Gdzie szukać: menu **Decyzje** albo agent (`find_decisions`, `get_decision`).
+Gdzie szukać: menu **Decision log** albo agent (`find_decisions`, `get_decision`).
 
 ## Praca z agentem Claude (MCP)
 
@@ -886,8 +888,8 @@ Cały przebieg na repozytorium próbnym, krok po kroku z oczekiwanymi wynikami: 
 | **TSK-n** | zadanie (cięcie) w zmianie; jeden PR |
 | **DEC-n** | decyzja w rejestrze |
 | **Bramka** | punkt, w którym praca czeka na decyzję człowieka (triaż, B1–B5, `design-review`, `approve-for-implementation`, ocena skutku, etap flagi) |
-| **Skrzynka** | lista spraw czekających na decyzję w konsoli pdi |
-| **Pas** | jedna z trzech części procesu na Tablicy: zaprojektuj i zbuduj; oceń i wydaj; wdróż, obserwuj, ulepszaj |
+| **Gate inbox** (skrzynka bramek) | lista spraw czekających na decyzję w konsoli pdi |
+| **Pas** (lane) | jedna z trzech części procesu na stronie Change trace: Design and build; Review and release; Deploy, observe, improve |
 | **Linia wydania R1…Rn** | grupa zadań wydawana razem; R1 to MVP |
 | **Flaga funkcji** | przełącznik, który pokazuje albo chowa funkcję użytkownikom bez nowego wdrożenia |
 | **Drift** | rozjazd: między środowiskami (DI Release) albo między zatwierdzoną historyjką a jej źródłem (DI Definition) |

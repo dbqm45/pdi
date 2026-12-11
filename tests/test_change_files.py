@@ -125,9 +125,9 @@ def test_the_console_reads_change_files_from_github(registry: Registry, files: c
     assert console._read_artifact(deps, "CHG-1", "plan.md") == PLAN
     with pytest.raises(console.Refused, match="symlink"):
         console._read_artifact(deps, "CHG-1", "intent.md")
-    with pytest.raises(console.Refused, match="za duży"):
+    with pytest.raises(console.Refused, match="too large"):
         console._read_artifact(deps, "CHG-1", "design.md")
-    with pytest.raises(console.Refused, match="białej listy"):
+    with pytest.raises(console.Refused, match="not on the allowlist"):
         console._read_artifact(deps, "CHG-1", ".env")
 
     state: dict[str, Any] = {"dispatch": {"ref": "main", "cuts": [{"branch": "pdi/CHG-1-design"}]}}
@@ -137,7 +137,7 @@ def test_the_console_reads_change_files_from_github(registry: Registry, files: c
 def test_the_choice_check_works_without_a_checkout(registry: Registry, files: change_files.GitHubFiles) -> None:
     _decision(registry)
     deps = console.Deps(registry, checkout=None, files=files)
-    assert "Plan wybiera opcję B" in console._choice_html(deps, "CHG-1")
+    assert "The plan chooses option B" in console._choice_html(deps, "CHG-1")
 
 
 @pytest.mark.parametrize(

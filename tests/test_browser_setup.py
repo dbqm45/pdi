@@ -47,3 +47,11 @@ def test_br03_the_browser_job_installs_the_group_runs_the_directory_and_keeps_th
 def test_br04_without_the_group_the_directory_is_skipped_not_failed() -> None:
     conftest = (ROOT / "tests" / "browser" / "conftest.py").read_text(encoding="utf-8")
     assert 'collect_ignore_glob = [] if importlib.util.find_spec("playwright") else ["test_*.py"]' in conftest
+
+
+def test_br05_the_browser_lives_for_one_module_not_for_the_session() -> None:
+    # Synchroniczny Playwright trzyma w wątku pętlę asyncio. Przeglądarka na całą sesję psuła testy asynchroniczne
+    # reszty zestawu, gdy grupa browser była zainstalowana i `uv run pytest` szedł jednym procesem.
+    pages = (ROOT / "tests" / "browser" / "test_pages.py").read_text(encoding="utf-8")
+    assert '@pytest.fixture(scope="module")\ndef browser()' in pages
+    assert 'scope="session"' not in pages

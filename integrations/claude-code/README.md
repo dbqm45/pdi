@@ -10,8 +10,8 @@ i komenda `/record-decision`. Specyfikacja: [dokument 14](../../docs/14-pdi-stan
 `pdi-console` na `http://127.0.0.1:8788/` (port z `PDI_CONSOLE_PORT`, domyślnie 8788; token sesji w URL). Konsola i
 MCP czytają to samo (rejestr, skrzynkę, logi przebiegów), a decyzje z konsoli idą tą samą
 ścieżką przez `Inbox.decide` (ten sam kod, te same sprawdzenia PR-a, ten sam zapis w rejestrze). `sdlc open` otwiera
-Tablicę konsoli, a `sdlc status` pokazuje, czy konsola działa. Konsola pokazuje trzy pasy, ślad zmiany z panelem
-„Pliki” i bocznym postępem fazy na żywo (z `run.progress`); nic nie pisze do klonu produktu. Plan: [docs/plan-z3-lokalnie.md](../../docs/plan-z3-lokalnie.md).
+stronę „Change trace” konsoli, a `sdlc status` pokazuje, czy konsola działa. Konsola pokazuje trzy pasy, ślad zmiany z panelem
+„Change files” i bocznym postępem fazy na żywo (z `run.progress`); nic nie pisze do klonu produktu. Plan: [docs/plan-z3-lokalnie.md](../../docs/plan-z3-lokalnie.md).
 
 ## Instalacja krok po kroku (macOS / Linux)
 
