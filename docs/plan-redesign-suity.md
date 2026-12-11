@@ -24,7 +24,7 @@ wspólnym arkuszu (`dbqm45/di-identity#50`, wydanie 0.1.38). Zamknięty szkic `d
 | Aplikacja | Repo i commit | Interfejs | Język UI | Kolory dziś | CSP stylów | Test w przeglądarce |
 | --- | --- | --- | --- | --- | --- | --- |
 | DI Admin Console | `di-identity` `2e253e5` (0.1.38) | HTML z serwera (Fastify), bez skryptu | angielski | tokeny i wspólne klasy suity, pin `f4b0306` | `'self'` | Playwright + axe-core, WCAG 2.2 A/AA |
-| DI Decision | `pdi` `c7fc182` (0.10.0) | HTML z serwera (`http.server`, f-stringi w `src/pdi/console.py`, 2907 linii), bez skryptu | mieszany: polski i angielski | wpisane w `_STYLE` (akcent `#2846B5`), tylko jasny | `'self' 'unsafe-inline'` | brak |
+| DI Decision | `pdi` `50ea479` (0.10.0) | HTML z serwera (`http.server`, f-stringi w `src/pdi/console.py`, 3002 linie), bez skryptu | mieszany: polski i angielski (do P3) | tokeny i wspólne klasy suity, pin `f4b0306` (P1) | `'self'` (P1) | Playwright + axe-core, WCAG 2.2 A/AA (P2) |
 | DI Release (ShipScope) | `evdt-service-shipscope` `a76b624` (0.2.84) | statyczny frontend w zwykłym JavaScripcie (`docs/`), ustawienia w `server/ui/` | angielski (`lang="pl"`, daty `pl-PL`) | zmienne CSS, domyślnie ciemny, jasny niedokończony | `'self' 'unsafe-inline'` + Google Fonts | Playwright, tylko układ |
 | DI Release Control (Flags) | `evdt-shipscope-flags` `78c0742` (0.7.8) | React 19, Vite 8, Tailwind 4 | angielski | motyw Tailwind, domyślnie ciemny | `'self'` (nginx) | brak |
 | DI Definition | `ci_for_sdlc` `d722b2b` (0.1.85) | React 19, Vite 8, jeden `styles.css` (2079 linii) | angielski | zmienne CSS „graphite”, tylko jasny | `'self' 'unsafe-inline'` | Playwright: axe-core A/AA i 5 zrzutów wzorcowych |
@@ -266,6 +266,16 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
   jako `dis-frame`, filtry jako `dis-tab`, tabele jako `dis-table` w `dis-scroll`; pola formularzy mają etykiety
   związane z kontrolką. Odpowiedź dla kogoś bez tokenu albo sesji to sama karta (`dis-solo`), bez menu. Adresy, role
   i reguły zapisu bez zmian.
+- **P2 (2026-12-11, `dbqm45/pdi#303`).** Sprawdzenie w przeglądarce według zasady 9 i W10: `tests/browser/`
+  (Playwright dla Pythona 1.63.0 i axe-core 4.14.1 z pakietu `axe-playwright-python`, grupa zależności `browser`,
+  której nie instaluje ani zwykłe `uv sync`, ani obraz) i zadanie `browser` w CI w obrazie Playwright tej samej
+  wersji (`tests/test_browser_setup.py` pilnuje zgodności wersji). Prawdziwy serwer konsoli na `127.0.0.1` z danymi
+  testów jednostkowych: 12 stron trybu lokalnego i 7 stron trybu suity (decydentka, admin, viewer), karta bez tokenu
+  i karta odmowy logowania, każda w szerokości 1360 i 390 px; do tego menu składane na telefonie (klik i
+  klawiatura), czcionka Inter spod `/assets/`, formularze decyzji schowane dla roli viewer i decyzja wysłana
+  formularzem ze strony przy obowiązującym CSP. Zrzuty są artefaktem zadania. Pierwszy przebieg znalazł jedną
+  usterkę: blok `<pre>` na stronie szkicu przewijał się w bok bez dostępu z klawiatury; każdy `<pre>` dostaje teraz
+  `tabindex="0"`.
 - **Zostaje po P1.** Teksty stron są jeszcze mieszane (P3; menu i nowa strona są już po angielsku, `lang` zmieni P3).
   Na listach żaden przycisk nie jest czarny: główny przycisk dostanie strona bramki (D4, P4), bo karta na liście
   ma kilka równorzędnych decyzji. Link „zdecyduj w skrzynce” z tablicy Now prowadzi pod `/inbox/<id>`, którego
@@ -361,7 +371,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
 | 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
-| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302` | 2 (sprawdzony arkusz), D1–D4 |
+| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303` | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
 | 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |

@@ -580,6 +580,10 @@ Wygląd jest wspólny dla suity: tokeny, klasy `dis-*`, czcionka Inter i znak ap
 (`tools/design-pin.json`, aktualizacja: `python3 tools/sync_design.py sync`; nie edytować kopii tutaj), własny układ
 konsoli w `src/pdi/console_assets/console.css` (klasy `dd-*`, wartości tylko z tokenów). Menu: Gate inbox, Problem
 reports (`/problems`: triaż i zgłoszenia porzucone), Decision log, Change trace, Autonomy oraz grupa Team.
+Strony sprawdza Chromium (`tests/browser/`, zadanie `browser` w CI): reguły WCAG 2.2 A i AA z axe-core, brak
+przewijania w bok na komputerze i telefonie, brak błędu w konsoli przeglądarki (także odmowy CSP), zrzuty w
+`tests/browser/screenshots/`. Lokalnie: `uv sync --group browser`, `uv run playwright install chromium` (albo
+`CHROMIUM_PATH` z własną przeglądarką), `uv run pytest tests/browser`; bez tej grupy `uv run pytest` pomija katalog.
 Bezpieczeństwo: nasłuch na `127.0.0.1` z hardcode, token w URL i w POST (bez tokenu odpowiada 404), CSP bez
 `unsafe-inline` i bez skryptu (arkusz, czcionka i znak tylko spod `/assets/` konsoli), same-origin, bez wrzucania
 treści, która wygląda na sekret. Rozmowa, wywiad, powiadomienia i usługa

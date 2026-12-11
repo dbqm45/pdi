@@ -737,8 +737,9 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
   późniejszy, nie `339679d`.
 - Wdrożenie 0.1.38 czeka na `dbqm45/di-deploy#27` i workflow Deploy; zapis w `suite.yaml` to `dbqm45/di-contract#87`.
 - DI Decision (krok 3; kolejność: część 7 planu redesignu): P1 w `dbqm45/pdi#302` (pin wyglądu, `/assets/`, CSP
-  bez `'unsafe-inline'`, powłoka z dwiema grupami menu, strona `/problems`); dalej P2 (sprawdzenie w przeglądarce),
-  P3 (język), P4 (ekrany z kanwy), P5 (Connected).
+  bez `'unsafe-inline'`, powłoka z dwiema grupami menu, strona `/problems`); P2 w `dbqm45/pdi#303` (strony w
+  Chromium w CI: axe-core WCAG 2.2 A/AA, brak przewijania w bok, brak błędu konsoli, zrzuty); dalej P3 (język),
+  P4 (ekrany z kanwy), P5 (Connected).
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla
 serwera z 8.1 `deliveryintelligence.dev`) przekierowuje tymczasowo (302) na logowanie i Admin Console. Docelowo w tym

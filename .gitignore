@@ -9,3 +9,6 @@ __pycache__/
 # Sekrety dla compose.yaml (deploy/compose.env.example) — nigdy do repozytorium
 .env
 .env.*
+
+# Zrzuty stron z testu w przeglądarce (tests/browser/); CI trzyma je jako artefakt
+tests/browser/screenshots/
