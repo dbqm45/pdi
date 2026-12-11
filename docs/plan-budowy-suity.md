@@ -741,7 +741,9 @@ fiolet tylko dla zaznaczenia i AI. Sprawdzenie: zrzut ekranu w Chromium w CI i k
   Chromium w CI: axe-core WCAG 2.2 A/AA, brak przewijania w bok, brak błędu konsoli, zrzuty); P3 w
   `dbqm45/pdi#304` (cała konsola po angielsku, `lang="en"`); P4 w `dbqm45/pdi#305` (ekrany z kanwy: strona
   bramki `/gate/<id>` z jednym głównym przyciskiem, ślad zmiany jako kroki i decyzje, karty tablicy Now); P5
-  w `dbqm45/pdi#306` (przełącznik aplikacji i sekcja Connected z `PDI_SUITE_HOME_URL`). P1–P4 są na serwerze od
+  w `dbqm45/pdi#306` (przełącznik aplikacji i sekcja Connected z `PDI_SUITE_HOME_URL`). Siatka otwiera menu
+  aplikacji osoby od kontraktu 0.38.0 (`dbqm45/di-contract#88`), API listy w `dbqm45/di-identity#51` i menu
+  w konsoli pdi ([plan redesignu](plan-redesign-suity.md), 6.2, „Menu aplikacji”). P1–P4 są na serwerze od
   2026-12-11 (`dbqm45/di-deploy#28`, workflow Deploy na `9c70a9c`).
 
 **Adres główny i strona dla odwiedzających.** Od `dbqm45/di-deploy#18` adres samej suity (`ROOT_DOMAIN`, dla

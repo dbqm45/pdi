@@ -23,7 +23,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from pdi import console, console_assets, suite_connections, suite_login
+from pdi import console, console_assets, suite_apps, suite_connections, suite_login
 from pdi.dispatch import DispatchConfig
 from pdi.inbox import Inbox
 from pdi.registry import Registry
@@ -224,6 +224,7 @@ class Console:
         store: Path | None = None,
         suite_home: str | None = None,
         dispatch: DispatchConfig | None = None,
+        apps: suite_apps.SuiteApps | None = None,
     ) -> None:
         deps = console.Deps(registry, checkout=None, dispatch=dispatch)
         monkeypatch.setattr(deps.inbox, "_check_pr", lambda item: None)
@@ -231,7 +232,7 @@ class Console:
         self.public_url = public_url
         self.server = console.make_server(
             deps, token=OLD_TOKEN, port=0, suite=suite_login.SuiteLogin(CONFIG, http=fake, store=store),
-            public_url=public_url, suite_home=suite_home,
+            public_url=public_url, suite_home=suite_home, apps=apps,
         )  # fmt: skip
         self.port = self.server.server_port
         self.site = public_url or f"http://127.0.0.1:{self.port}"
@@ -568,9 +569,9 @@ def test_the_suite_pages_use_only_classes_the_stylesheet_has(
     sheet = console_assets.ASSETS[console_assets.STYLESHEET[len(console_assets.PREFIX) :]].body.decode("utf-8")
     known = set(re.findall(r"\.(-?[A-Za-z_][\w-]*)", sheet))
     used: set[str] = set()
-    for dispatch in (GITHUB, None):
+    for dispatch, apps in ((GITHUB, None), (None, None), (None, StubApps(APPS))):
         for home in (HOME, None):
-            app = Console(registry, FakeIssuer(), monkeypatch, suite_home=home, dispatch=dispatch)
+            app = Console(registry, FakeIssuer(), monkeypatch, suite_home=home, dispatch=dispatch, apps=apps)
             try:
                 for value in re.findall(r'class="([^"]*)"', _page_of(app, ["admin"])):
                     used.update(value.split())
@@ -578,6 +579,118 @@ def test_the_suite_pages_use_only_classes_the_stylesheet_has(
                 app.close()
     assert used - known == set()
     assert {"dis-topbar__right", "dis-iconbtn", "dis-sidebar__head", "dis-sidebar__more", "dis-snav--tool"} <= used
+    assert {"dis-menu-pop", "dis-switcher", "dis-swtile", "is-current", "is-locked", "dis-mark-tile--lg"} <= used
+
+
+# --- przełącznik jako menu aplikacji osoby (kontrakt 0.38.0, krok 3 menu W5) ---
+
+SUB = "6f1c2b9e-3a4d-4e5f-8a7b-9c0d1e2f3a4b"
+APPS = (
+    suite_apps.App(app="di-admin", name="Admin Console", url="https://identity.example.test/admin", access=True),
+    suite_apps.App(app="di-release", name="DI Release", url="https://release.example.test/", access=True),
+    suite_apps.App(app="di-decision", name="DI Decision", url="https://decide.example.test/", access=True),
+    suite_apps.App(app="di-definition", name="DI Definition", url="https://definition.example.test/", access=False),
+    suite_apps.App(app="di-channels", name="DI Channels", url=None, access=True),
+    suite_apps.App(app="di-new", name='New <b>"App"</b>', url="https://new.example.test/?a=1&b=2", access=True),
+)
+
+
+class StubApps(suite_apps.SuiteApps):
+    """Lista bez usługi tożsamości (moduł ma własne testy w tests/test_suite_apps.py); zapisuje, o kogo pytano."""
+
+    def __init__(self, answer: tuple[suite_apps.App, ...] | None) -> None:
+        self.answer = answer
+        self.asked: list[str] = []
+
+    def for_person(self, sub: str) -> tuple[suite_apps.App, ...] | None:
+        self.asked.append(sub)
+        return self.answer
+
+
+def _menu_page(registry: Registry, monkeypatch: pytest.MonkeyPatch, apps: StubApps, roles: list[str]) -> str:
+    app = Console(registry, FakeIssuer(), monkeypatch, suite_home=HOME, apps=apps)
+    try:
+        app.fake.claims = _person(roles, sub=SUB)
+        _, _, session = app.sign_in()
+        status, _, page, _ = app.request("GET", "/inbox", cookie=session)
+        assert status == 200
+        return page
+    finally:
+        app.close()
+
+
+@pytest.mark.parametrize("roles", [["admin"], ["editor"], ["viewer"]])
+def test_the_grid_opens_the_persons_applications_from_the_identity_service(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch, roles: list[str]
+) -> None:
+    apps = StubApps(APPS)
+    page = _menu_page(registry, monkeypatch, apps, roles)
+
+    assert apps.asked == [SUB]
+    menu = page.split('<div class="dis-topbar__right">')[1].split("</details>")[0]
+    assert menu.startswith(
+        '<details class="dis-menu-pop"><summary class="dis-iconbtn" aria-label="DI Suite applications" '
+        'title="DI Suite applications"><svg'
+    )
+    assert SWITCHER not in page  # menu zamiast linku do strony startowej
+    assert '<span class="dis-switcher__title">DI Suite</span><span class="dis-muted">acme</span>' in menu
+    mine, more = menu.split('<div class="dis-switcher__label">Your apps</div>')[1].split(
+        '<div class="dis-switcher__label">More in the suite</div>'
+    )
+    # bieżąca aplikacja bez linku, pozostałe z rolą i adresem jako linki, w kolejności z usługi tożsamości
+    assert mine.index("Admin Console") < mine.index("DI Release") < mine.index("DI Decision") < mine.index("New ")
+    assert '<span class="dis-swtile is-current" aria-current="page">' in mine
+    current = mine.split('aria-current="page">')[1].split("</span></span>")[0]
+    assert f'<img src="{console_assets.MARKS["di-decision"]}" alt="">' in current and "DI Decision" in current
+    assert (
+        '<a class="dis-swtile" href="https://release.example.test/" rel="noopener noreferrer">'
+        '<span class="dis-mark-tile dis-mark-tile--lg" aria-hidden="true">'
+        f'<img src="{console_assets.MARKS["di-release"]}"'
+    ) in mine
+    assert 'href="https://decide.example.test/"' not in menu
+    # aplikacja bez znaku w konsoli: inicjały; nazwa i adres z odpowiedzi są escapowane
+    assert '<span class="dis-mark-tile dis-mark-tile--lg" aria-hidden="true">N&lt;</span>' in mine
+    assert 'href="https://new.example.test/?a=1&amp;b=2"' in mine and "New &lt;b&gt;&quot;App&quot;&lt;/b&gt;" in mine
+    assert "<b>" not in menu
+    # bez roli albo bez strony: przygaszone, bez linku
+    assert "definition.example.test" not in menu
+    assert '<span class="dis-swtile__label">DI Definition</span><span class="dis-swtile__note">No access</span>' in more
+    assert (
+        '<span class="dis-swtile__label">DI Channels</span><span class="dis-swtile__note">No page here</span>' in more
+    )
+    assert more.count('<span class="dis-swtile is-locked">') == 2 and "<a " not in more
+    assert "<script" not in page and "style=" not in page
+
+
+def test_without_the_list_the_grid_stays_a_link_to_the_suite(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = _menu_page(registry, monkeypatch, StubApps(None), ["editor"])
+
+    assert page.count(SWITCHER) == 1 and "dis-menu-pop" not in page and "dis-switcher" not in page
+
+
+def test_a_list_without_this_console_still_marks_di_decision_as_current(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    only_admin = (APPS[0],)
+    page = _menu_page(registry, monkeypatch, StubApps(only_admin), ["viewer"])
+
+    mine = page.split('<div class="dis-switcher__label">Your apps</div>')[1]
+    assert mine.index('aria-current="page"') < mine.index("Admin Console")
+    assert "More in the suite" not in page
+
+
+def test_without_the_suite_address_the_list_is_never_asked(registry: Registry, monkeypatch: pytest.MonkeyPatch) -> None:
+    apps = StubApps(APPS)
+    app = Console(registry, FakeIssuer(), monkeypatch, apps=apps)
+    try:
+        app.fake.claims = _person(["admin"], sub=SUB)
+        _, _, session = app.sign_in()
+        _, _, page, _ = app.request("GET", "/inbox", cookie=session)
+    finally:
+        app.close()
+    assert apps.asked == [] and "dis-switcher" not in page and "DI Suite applications" not in page
 
 
 def test_the_local_console_has_no_switcher_and_no_connected_section(registry: Registry) -> None:
@@ -624,8 +737,12 @@ def test_main_reads_the_suite_address_and_the_github_settings(monkeypatch: pytes
     env = {"PDI_SUITE_HOME_URL": f"{HOME}/", "PDI_DISPATCH_REPO": "acme/product", "PDI_GITHUB_TOKEN": "ghp-test"}
     built = _main_with(monkeypatch, tmp_path, **SUITE_ENV, **env)
     assert built["exit"] == 0 and built["suite_home"] == HOME
+    assert isinstance(built["apps"], suite_apps.SuiteApps)
+    assert built["apps"].url == "https://identity.example.test/api/suite/applications"
+    assert built["apps"].config.client_id == "di-decision" and built["apps"].config.organization == "acme"
     assert (built["deps"].dispatch.repo, built["deps"].dispatch.token) == ("acme/product", "ghp-test")
-    assert _main_with(monkeypatch, tmp_path, **SUITE_ENV)["suite_home"] is None
+    without = _main_with(monkeypatch, tmp_path, **SUITE_ENV)
+    assert without["suite_home"] is None and without["apps"] is None
 
 
 def test_main_refuses_a_bad_suite_address_and_ignores_it_locally(

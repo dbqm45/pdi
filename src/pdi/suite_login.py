@@ -90,9 +90,11 @@ class Http(Protocol):
 class UrllibHttp:
     """Prawdziwe żądania do wystawcy: JSON, limit czasu i rozmiaru, bez przekierowań do innych hostów."""
 
+    timeout: float = TIMEOUT_SECONDS
+
     def _read(self, req: urllib.request.Request) -> Any:
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_SECONDS) as resp:  # noqa: S310 — adres wystawcy z konfiguracji
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310 — adres wystawcy z konfiguracji
                 body = resp.read(MAX_RESPONSE + 1)
         except urllib.error.HTTPError as e:
             raise SuiteSignInError(f"{urllib.parse.urlsplit(req.full_url).path}: HTTP {e.code}") from e
@@ -243,6 +245,10 @@ class SuiteClient:
                 raise SuiteSignInError(f"metadane wystawcy bez {key}")
         self._discovery = (meta, self.now())
         return meta
+
+    def token_endpoint(self) -> str:
+        """Adres tokenów wystawcy z jego metadanych (np. dla tokenu konta usługowego konsoli)."""
+        return str(self._discover()["token_endpoint"])
 
     def start(self) -> tuple[str, Checks]:
         meta = self._discover()

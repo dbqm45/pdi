@@ -25,6 +25,8 @@ SCHEMA_NAMES = (
     "connections_summary",
     "operating_model",
     "service_catalog",
+    "channels_settings",
+    "applications",
 )
 # Schematy plików zestawu wzorcowego kształtu historyjki (dla testów tf i ci_for_sdlc, nie dla wymiany danych).
 FIXTURE_SCHEMAS = {
