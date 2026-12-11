@@ -2,8 +2,9 @@
 
 Lokalnie (`sdlc up`, `PDI_DISPATCH_CHECKOUT`) — `git ls-tree`/`cat-file`/`diff` w klonie produktu, jak dotąd. Konsola
 jako usługa (DA4 krok 2, docs/plan-da4-konsola-uslugi.md) nie ma klonu: czyta te same gałęzie fazy z API GitHuba
-(Contents API, Git Blobs, Compare) repozytorium `PDI_DISPATCH_REPO`, tokenem `PDI_GITHUB_READ_TOKEN` (wystarczy
-odczyt treści), a bez niego `PDI_GITHUB_TOKEN`. Białą listę nazw, limit rozmiaru i odrzucanie symlinków robi
+(Contents API, Git Blobs, Compare) repozytorium `PDI_DISPATCH_REPO`: tokenem aplikacji GitHub DI Decision
+(`pdi.github_app`, tylko odczyt treści i PR-ów tego repozytorium), a bez niej `PDI_GITHUB_READ_TOKEN` albo
+`PDI_GITHUB_TOKEN`. Białą listę nazw, limit rozmiaru i odrzucanie symlinków robi
 konsola dla obu źródeł tak samo; tutaj tylko odczyt. Token nigdy nie trafia do wyniku ani do komunikatu błędu.
 """
 
@@ -19,6 +20,9 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
+
+from pdi import github_app
+from pdi.github_app import Credential, GitHubAppError
 
 PHASES_NEWEST_FIRST = ("delivery", "design", "architecture", "requirements", "intent")
 REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
@@ -93,20 +97,31 @@ class LocalGit:
 class GitHubFiles:
     """Te same gałęzie z API GitHuba (konsola jako usługa, bez klonu)."""
 
-    def __init__(self, repo: str, token: str, *, get: Get | None = None) -> None:
+    def __init__(self, repo: str, token: str | Credential, *, get: Get | None = None) -> None:
         if not REPO.match(repo):
             raise ValueError("PDI_DISPATCH_REPO musi mieć postać właściciel/repo.")
         self.repo = repo
-        self.token = token
+        self.credential = (
+            token if isinstance(token, Credential) else Credential(repo, github_app.READ_PERMISSIONS, static=token)
+        )
         self.get = get or _get
         self._sizes: dict[str, int] = {}
 
     def _call(self, path: str, accept: str = "application/vnd.github+json") -> tuple[int, bytes]:
-        headers = {"accept": accept, "authorization": f"Bearer {self.token}", "x-github-api-version": "2022-11-28"}
+        url = f"{API}/repos/{self.repo}/{path}"
         try:
-            return self.get(f"{API}/repos/{self.repo}/{path}", headers)
+            status, body = self.get(url, self._headers(accept, self.credential.get()))
+            if status == 401 and self.credential.renewable:  # token z pamięci mógł zostać odwołany: jeden nowy
+                status, body = self.get(url, self._headers(accept, self.credential.get(fresh=True)))
+            return status, body
+        except GitHubAppError:
+            return 0, b""
         except (OSError, ValueError):
             return 0, b""  # treść wyjątku może nieść nagłówki — nie przepisujemy jej
+
+    @staticmethod
+    def _headers(accept: str, token: str) -> dict[str, str]:
+        return {"accept": accept, "authorization": f"Bearer {token}", "x-github-api-version": "2022-11-28"}
 
     def refs(self, change: str) -> list[str]:
         return [*_phase_refs(change), "main"]
@@ -163,10 +178,16 @@ class GitHubFiles:
 
 
 def from_env(env: Mapping[str, str], *, checkout: Path | None, git: Git) -> ChangeFiles | None:
-    """Lokalny klon, gdy jest; inaczej GitHub z `PDI_DISPATCH_REPO` i tokenem; bez obu — None (ślad bez plików)."""
+    """Lokalny klon, gdy jest; inaczej GitHub z `PDI_DISPATCH_REPO` i aplikacją albo tokenem; bez nich — None."""
     if checkout is not None:
         return LocalGit(checkout, git)
     repo = (env.get("PDI_DISPATCH_REPO") or "").strip()
+    try:
+        app = github_app.from_env(env)
+    except ValueError:
+        app = None  # zły klucz aplikacji: konsola zostaje przy tokenie, a błąd pokazuje uruchomienie fazy
+    if repo and app is not None:
+        return GitHubFiles(repo, Credential(repo, github_app.READ_PERMISSIONS, app=app))
     token = (env.get("PDI_GITHUB_READ_TOKEN") or env.get("PDI_GITHUB_TOKEN") or "").strip()
     if repo and token:
         return GitHubFiles(repo, token)

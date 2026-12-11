@@ -105,7 +105,8 @@ instaluje ją przyciskiem w aplikacji, z konsolą przez krok 4.
 ## 6. Decyzje właściciela
 
 1. **Wariant:** (a) wspólna aplikacja „DI Suite”, (b) aplikacja na produkt z „połącz raz” w konsoli, (c) usługa
-   wydająca tokeny. Rekomendacja: **(b)**; (c) odpada z DS2.
+   wydająca tokeny. Rekomendacja: **(b)**; (c) odpada z DS2. **Decyzja 2026-12-11: (b)** (DS4 w
+   [`decyzje.md`](decyzje.md)); krok 1 rozpoczęty tego dnia.
 2. **Kolejność:** krok 1 (DI Decision bez tokenów osobistych) przed krokiem 4, bo usuwa największe ryzyko bez czekania
    na konsolę. Rekomendacja: **tak**.
 3. **Krok 4 teraz czy później:** decyzja z 2026-12-01 odłożyła „połącz raz” do czasu, gdy będzie wiadomo, ile

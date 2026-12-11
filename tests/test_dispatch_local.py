@@ -649,6 +649,7 @@ def test_start_passes_reported_day_and_keeps_problem_only_in_env(checkout: Path,
 def test_background_env_has_no_pdi_tokens(checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PDI_GITHUB_TOKEN", TOKEN)
     monkeypatch.setenv("PDI_SHIPSCOPE_TOKEN", TOKEN)
+    monkeypatch.setenv("PDI_GITHUB_APP_PRIVATE_KEY", TOKEN)
     monkeypatch.setenv("PDI_SHIPSCOPE_SIGNING_SECRET", TOKEN)
     monkeypatch.setenv("PDI_TF_SIGNING_SECRET", "tf-sekret")
     monkeypatch.setenv("PDI_EVENTS_URL", "http://127.0.0.1:8787")

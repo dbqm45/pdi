@@ -1,0 +1,14 @@
+{
+  "name": "DI Decision",
+  "url": "https://github.com/dbqm45/pdi",
+  "description": "DI Decision starts tf phases after a gate decision and reads the change files and pull requests of one product repository.",
+  "public": false,
+  "hook_attributes": { "url": "https://example.invalid/", "active": false },
+  "default_permissions": {
+    "actions": "write",
+    "contents": "read",
+    "pull_requests": "read",
+    "metadata": "read"
+  },
+  "default_events": []
+}

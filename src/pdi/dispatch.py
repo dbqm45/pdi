@@ -4,7 +4,8 @@ Na produkcji pdi nie uruchamia agentów u siebie (dokument 13, R4): stan jest w 
 Jedyny wyjątek to `PDI_DISPATCH=local` (decyzja DL1, rozwój i próby): wtedy pdi wykonuje te same kroki co szablon
 fazy w lokalnym klonie repo produktu (`PDI_DISPATCH_CHECKOUT`, `pdi.dispatch_local`). Bez `PDI_DISPATCH` zachowanie
 jest takie jak przed L2. Błąd nie cofa decyzji — zapisuje się w stanie zmiany, a `retry_dispatch` ponawia. Token
-nigdy nie trafia do wyniku.
+nigdy nie trafia do wyniku. Token to krótki token instalacji aplikacji GitHub DI Decision (`pdi.github_app`, tylko
+`actions: write` w `PDI_DISPATCH_REPO`), a bez niej token osobisty `PDI_GITHUB_TOKEN`.
 """
 
 from __future__ import annotations
@@ -19,7 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from pdi import dispatch_local
+from pdi import dispatch_local, github_app
+from pdi.github_app import Credential, GitHubApp, GitHubAppError
 
 Post = Callable[[str, dict[str, str], bytes], int]
 API = "https://api.github.com"
@@ -45,13 +47,36 @@ class DispatchConfig:
     # PDI_DISPATCH: brak — workflow_dispatch (Actions); "local" — przebieg w klonie PDI_DISPATCH_CHECKOUT (DL1).
     mode: str | None = None
     checkout: str | None = None
+    # Aplikacja GitHub DI Decision (PDI_GITHUB_APP_ID, PDI_GITHUB_APP_PRIVATE_KEY); ma pierwszeństwo przed tokenem.
+    app: GitHubApp | None = field(default=None, repr=False, compare=False)
+    # Błąd ustawień aplikacji (np. zły klucz): faza nie rusza, a konsola suity widzi błąd zamiast cichego tokenu.
+    app_error: str | None = None
 
     @property
     def local(self) -> bool:
         return self.mode == "local"
 
+    @property
+    def connected(self) -> bool:
+        """Czy pdi ma czym rozmawiać z GitHubem: aplikację albo token osobisty."""
+        return self.app is not None or bool(self.token)
+
+    def credential(self, repo: str, permissions: dict[str, str]) -> Credential | None:
+        """Token dla `repo`: z aplikacji (zawężony do `permissions`), inaczej `PDI_GITHUB_TOKEN`, inaczej `None`."""
+        if self.app is not None:
+            return Credential(repo, permissions, app=self.app)
+        if self.token:
+            return Credential(repo, permissions, static=self.token)
+        return None
+
     @classmethod
     def from_env(cls) -> DispatchConfig:
+        app: GitHubApp | None = None
+        app_error: str | None = None
+        try:
+            app = github_app.from_env(os.environ)
+        except ValueError as e:
+            app_error = str(e)
         return cls(
             repo=os.environ.get("PDI_DISPATCH_REPO") or None,
             workflow=os.environ.get("PDI_DISPATCH_WORKFLOW") or "sdlc-phase.yml",
@@ -60,6 +85,8 @@ class DispatchConfig:
             budget_usd=os.environ.get("PDI_PHASE_BUDGET_USD") or None,
             mode=os.environ.get("PDI_DISPATCH") or None,
             checkout=os.environ.get("PDI_DISPATCH_CHECKOUT") or None,
+            app=app,
+            app_error=app_error,
         )
 
 
@@ -128,8 +155,11 @@ def dispatch_phase(
         return {**result, "error": "PDI_DISPATCH_WORKFLOW musi być nazwą pliku .yml albo .yaml."}
     if not _REF.match(config.ref):
         return {**result, "error": "PDI_DISPATCH_REF nie jest poprawną nazwą gałęzi."}
-    if not config.token:
-        return {**result, "error": "Brak PDI_GITHUB_TOKEN — faza nie została uruchomiona."}
+    if config.app_error:
+        return {**result, "error": config.app_error}
+    credential = config.credential(config.repo, github_app.DISPATCH_PERMISSIONS)
+    if credential is None:
+        return {**result, "error": "Brak PDI_GITHUB_TOKEN ani aplikacji GitHub — faza nie została uruchomiona."}
 
     inputs = {
         "change": change,
@@ -154,14 +184,15 @@ def dispatch_phase(
     if artifact_sha256:
         inputs["artifact_sha256"] = artifact_sha256
     url = f"{API}/repos/{config.repo}/actions/workflows/{config.workflow}/dispatches"
-    headers = {
-        "authorization": f"Bearer {config.token}",
-        "accept": "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-        "content-type": "application/json",
-    }
+
+    def send(body: dict[str, str]) -> int:
+        status = _send(post or _post, url, _headers(credential.get()), config.ref, body)
+        if status == 401 and credential.renewable:  # token z pamięci mógł zostać odwołany: jeden nowy
+            status = _send(post or _post, url, _headers(credential.get(fresh=True)), config.ref, body)
+        return status
+
     try:
-        status = _send(post or _post, url, headers, config.ref, inputs)
+        status = send(inputs)
         # Starszy szablon odrzuca nieznane wejścia (422): najpierw bez skrótu artefaktu (szablon sprzed 0.21.0), potem
         # bez wejść Z1 (szablon sprzed Z1) — faza rusza, a ostrzeżenie mówi, czego zabrakło.
         dropped: tuple[str, ...] = ()
@@ -169,7 +200,7 @@ def dispatch_phase(
             if status != 422 or not set(stage) & set(inputs) or set(stage) <= set(dropped):
                 continue
             dropped = stage
-            status = _send(post or _post, url, headers, config.ref, {k: v for k, v in inputs.items() if k not in stage})
+            status = send({k: v for k, v in inputs.items() if k not in stage})
         if dropped and 200 <= status < 300:
             missing = [k for k in dropped if k in inputs]
             what = "bez decyzji zmiany" if set(Z1_INPUTS) & set(missing) else "bez skrótu zatwierdzonego artefaktu"
@@ -179,12 +210,23 @@ def dispatch_phase(
                 "warning": f"{config.workflow} w {config.repo} nie zna wejść {', '.join(missing)} (starszy szablon) — "
                 f"faza ruszyła {what}; zaktualizuj szablon: phase_run.py workflow install --force.",
             }
+    except GitHubAppError as e:
+        return {**result, "error": str(e)}
     except OSError:
         # Treść wyjątku może zawierać nagłówki albo adres z tokenem — nie przepisujemy jej.
         return {**result, "error": "Nie udało się nawiązać połączenia z GitHubem."}
     if not 200 <= status < 300:
         return {**result, "error": f"GitHub odpowiedział {status} na workflow_dispatch."}
     return {**result, "status": "sent"}
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {
+        "authorization": f"Bearer {token}",
+        "accept": "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+    }
 
 
 def _send(post: Post, url: str, headers: dict[str, str], ref: str, inputs: dict[str, str]) -> int:
