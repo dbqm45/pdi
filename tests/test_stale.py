@@ -114,7 +114,7 @@ def test_st06_console_shows_stale_problems_with_two_buttons(reg: Registry, clock
     server, url = _serve(console.Deps(reg, checkout=None))
     try:
         page = _get(f"{url}/problems?t={TOKEN}")[1].decode()
-        assert "Zgłoszenia porzucone" in page and "/problems/PRB-1/stale" in page
+        assert "Stale reports" in page and "/problems/PRB-1/stale" in page
         form = {"t": TOKEN, "statement": "PRB-1 wraca.", "why": "Nowe dane.", "outcome": "revalidate"}
         status, body = _post(f"{url}/problems/PRB-1/stale?t={TOKEN}", form)
         assert status == 200, body

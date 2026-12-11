@@ -87,8 +87,10 @@ class Site:
         return f"{self.base}{path}{'' if bare else self.query}"
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def browser() -> Iterator[Browser]:
+    """Przeglądarka na czas tego modułu, nie sesji: synchroniczny Playwright trzyma w wątku pętlę asyncio, a przy niej
+    testy asynchroniczne reszty zestawu (`asyncio.run`) nie ruszają."""
     with sync_playwright() as p:
         path = os.environ.get("CHROMIUM_PATH")
         chromium = p.chromium.launch(executable_path=path) if path else p.chromium.launch()

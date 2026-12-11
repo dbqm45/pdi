@@ -65,6 +65,22 @@ def test_every_page_stands_in_the_shell_with_its_menu_item_marked(site: str) -> 
         assert '<div class="dis-sidebar__label">Team</div>' in page
 
 
+def test_the_pages_are_in_english(registry: Registry) -> None:
+    # Zasada 6 planu redesignu (krok P3). Rejestr jest pusty, więc na stronie są tylko słowa konsoli: dane i
+    # komunikaty modułów domeny zostają po polsku i tu ich nie ma.
+    server, url = _serve(console.Deps(registry, checkout=None))
+    try:
+        for path in (*PAGES, "/", "/no-such-page"):
+            _, body, _ = _get(f"{url}{path}?t={TOKEN}")
+            page = body.decode("utf-8")
+            assert '<html lang="en">' in page, path
+            assert not re.findall(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]\w*", page), path
+        _, body, _ = _get(f"{url}/inbox")
+        assert '<html lang="en">' in body.decode("utf-8") and not re.findall(r"[ąćęłńóśźż]", body.decode("utf-8"))
+    finally:
+        server.shutdown()
+
+
 def test_the_shell_says_local_and_shows_no_person_without_the_suite(site: str) -> None:
     page = _get(f"{site}/inbox?t={TOKEN}")[1].decode("utf-8")
 

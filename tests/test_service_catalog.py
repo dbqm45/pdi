@@ -172,17 +172,17 @@ def test_sc08_the_gate_card_and_the_change_page_show_the_owner(inbox: Inbox, reg
     page = console._trace_body(console.Deps(registry, checkout=None), "CHG-12", "tok")
 
     for html in (card, page):
-        assert "Właściciel usługi (katalog usług):" in html
+        assert "Service owner (service catalog):" in html
         assert "<li>charging-app: Anna (zastępca: Marek)</li>" in html
         assert "informacja, nie uprawnienie" in html
 
 
 def test_sc09_no_catalog_shows_nothing_and_an_unknown_owner_says_why(inbox: Inbox, registry: Registry) -> None:
     inbox.receive(gate_event(change="CHG-12"))
-    assert "Właściciel usługi" not in _card(registry)
+    assert "Service owner" not in _card(registry)
 
     write_catalog(registry, EXAMPLE)
-    assert "Właściciel usługi: nieznany — pdi nie zna repozytorium zmiany" in _card(registry)
+    assert "Service owner: unknown (pdi nie zna repozytorium zmiany" in _card(registry)
 
 
 def test_sc10_names_from_the_catalog_are_escaped(inbox: Inbox, registry: Registry) -> None:

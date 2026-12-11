@@ -164,8 +164,8 @@ def test_the_gate_card_and_the_change_page_warn(console_registry: Registry, chec
     page = console._trace_body(deps, "CHG-1", "tok")
 
     for html in (card, page):
-        assert "Plan wybiera opcję B „SQLite per tenant”, którą odrzuciła decyzja zmiany:" in html
-        assert f"<code>{decision['id']}</code>" in html and "odrzuciła „SQLite per tenant”" in html
+        assert "The plan chooses option B “SQLite per tenant”, which a decision of this change rejected:" in html
+        assert f"<code>{decision['id']}</code>" in html and "rejected “SQLite per tenant”" in html
 
 
 def test_no_warning_when_the_plan_follows_the_decision(console_registry: Registry, checkout: Path) -> None:

@@ -65,7 +65,7 @@ kontrakt 0.35.0: osoba zalogowana w `qa login`; z CI pola nie ma), raport i odci
 bramki, gotowości ani uruchamiania faz (decyzja właściciela 2026-12-01; blokowanie później, po danych).
 
 **„Choice” planu wobec decyzji zmiany.** Z klonem produktu (`PDI_DISPATCH_CHECKOUT`) konsola czyta `plan.md` zmiany z
-gałęzi fazy (jak panel „Pliki”) i porównuje opcję z wiersza `**Choice:** Option X` w `## Options considered` (nazwa z
+gałęzi fazy (jak panel „Change files”) i porównuje opcję z wiersza `**Choice:** Option X` w `## Options considered` (nazwa z
 nagłówka `### Option X — <nazwa>`) z odrzuconymi opcjami decyzji zmiany w mocy (`options[].chosen: false`,
 `links.chg`). Gdy plan wybiera odrzuconą opcję, karta bramki i strona śladu zmiany pokazują ostrzeżenie z decyzją
 (`pdi.plan_choice`). Dziennik decyzji w repo tf nie trzyma odrzuconych opcji, więc tf tego nie sprawdzi
@@ -255,7 +255,7 @@ każdym `feature.released` i raz dziennie z `pdi-forecast` dostarczona zmiana do
 
 ### Kolejka a jakość (G7)
 
-Strona „Przepływ” w konsoli i narzędzie MCP `flow_quality` (odczyt) zestawiają tydzień po tygodniu (8 tygodni ISO,
+Strona „Flow” w konsoli i narzędzie MCP `flow_quality` (odczyt) zestawiają tydzień po tygodniu (8 tygodni ISO,
 UTC) wskaźniki wyprzedzające z pdi z opóźnionymi:
 - **z pdi:** prośby o bramkę, decyzje, mediana czekania i kolejka bramek na koniec tygodnia; nowe zgłoszenia (PRB);
 - **z ShipScope** (`/metrics`): udane i nieudane wdrożenia na PROD, rollbacki i CFR = (nieudane + rollbacki) /
@@ -572,9 +572,11 @@ Resztę robi sam:
 - rejestruje serwery MCP `pdi` i `shipscope` w Claude Code.
 
 Konsola pdi w przeglądarce (Z3-lokalnie, DZ14) żyje na `http://127.0.0.1:8788/` (port z `PDI_CONSOLE_PORT`); otwiera się
-jednym `sdlc open` razem z tokenem sesji w URL. Trzy pasy („Zaprojektuj i zbuduj”, „Oceń i wydaj”, „Wdróż, obserwuj,
-ulepszaj”), ślad zmiany z panelem „Pliki” i bocznym postępem na żywo z `run.progress` (DZ18), skrzynka z przyciskami
-decyzji. Decyzje o pozycjach skrzynki i triaż są tylko w konsoli (agent ich nie podejmuje przez MCP).
+jednym `sdlc open` razem z tokenem sesji w URL. Trzy pasy („Design and build”, „Review and release”, „Deploy, observe,
+improve”), ślad zmiany z panelem „Change files” i bocznym postępem na żywo z `run.progress` (DZ18), skrzynka z
+przyciskami decyzji. Decyzje o pozycjach skrzynki i triaż są tylko w konsoli (agent ich nie podejmuje przez MCP).
+Interfejs konsoli jest po angielsku (`lang="en"`, zasada suity); po polsku zostają komunikaty CLI, komunikaty modułów
+domeny, które konsola tylko pokazuje, i dane z rejestru.
 Wygląd jest wspólny dla suity: tokeny, klasy `dis-*`, czcionka Inter i znak aplikacji to przypięta kopia `design/` z
 [dbqm45/di-contract](https://github.com/dbqm45/di-contract) w `src/pdi/console_assets/design/`
 (`tools/design-pin.json`, aktualizacja: `python3 tools/sync_design.py sync`; nie edytować kopii tutaj), własny układ

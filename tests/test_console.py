@@ -174,8 +174,8 @@ def test_board_lists_each_change_in_its_lane(registry: Registry) -> None:
 @pytest.mark.parametrize(
     ("waiting", "expected"),
     [
-        pytest.param(["design-review"], "czeka na bramkę design-review", id="bramka-otwarta"),
-        pytest.param([], "bramka design-review rozstrzygnięta", id="bramka-rozstrzygnieta"),
+        pytest.param(["design-review"], "waiting for gate design-review", id="bramka-otwarta"),
+        pytest.param([], "gate design-review decided", id="bramka-rozstrzygnieta"),
     ],
 )
 def test_board_card_separates_phase_from_progress(registry: Registry, waiting: list[str], expected: str) -> None:
@@ -300,7 +300,7 @@ def test_decide_refused_when_item_changed_since_load(registry: Registry) -> None
             {"t": TOKEN, "loaded_at": "2020-01-01T00:00:00Z", "statement": "x", "why": "x", "outcome": "approved"},
         )
         assert status == 409
-        assert b"zmieni" in body
+        assert b"The item changed" in body
     finally:
         server.shutdown()
 
@@ -569,7 +569,7 @@ def test_problem_reports_page_lists_problems_waiting_for_triage(registry: Regist
         _, body, _ = _get(f"{url}/problems?t={TOKEN}")
         page = body.decode()
         assert "PRB-1" in page and "Nie widać, na którym środowisku jest strona" in page
-        assert "/problems/PRB-1/triage" in page and "accept (załóż CHG)" in page
+        assert "/problems/PRB-1/triage" in page and "accept (open a CHG)" in page
         assert "/problems/PRB-2/triage" not in page  # już po triażu
         inbox_page = _get(f"{url}/inbox?t={TOKEN}")[1].decode()
         assert "/problems/PRB-1/triage" not in inbox_page  # zgłoszenia mają własną stronę (D1)
@@ -682,7 +682,7 @@ def test_files_come_from_the_phase_branch_not_the_working_tree(registry: Registr
     try:
         _, body, _ = _get(f"{url}/trace/CHG-1?t={TOKEN}")
         page = body.decode()
-        files = page.split("Pliki zmiany", 1)[1]
+        files = page.split("Change files", 1)[1]
         assert "intent.md" in files and "requirements.md" in files and "plan.md" in files
         assert "design.md" not in files and "release.yaml" not in files  # nie ma ich na żadnej gałęzi zmiany
         assert "pdi/CHG-1-intent" in files  # skąd plik i który commit
@@ -754,10 +754,10 @@ def test_board_card_and_trace_show_the_pr_loop(registry: Registry) -> None:
     try:
         _, body, _ = _get(f"{url}/board?t={TOKEN}")
         card = body.decode("utf-8").split('<span class="dis-tag">CHG-4</span>')[1].split("</li>")[0]
-        assert "PR #44: green (runda 2/2)" in card
+        assert "PR #44: green (round 2/2)" in card
         _, body, _ = _get(f"{url}/trace/CHG-4?t={TOKEN}")
         page = body.decode("utf-8")
-        assert "<h2>Pętla PR</h2>" in page and "<td>R1</td>" in page and "<td>red</td>" in page
+        assert "<h2>PR loop</h2>" in page and "<td>R1</td>" in page and "<td>red</td>" in page
         assert "checki zielone, uwagi zamknięte" in page
     finally:
         server.shutdown()
@@ -783,7 +783,7 @@ def test_ready_pr_in_inbox_closes_with_reviewed(registry: Registry) -> None:
                 "outcome": "reviewed",
             },
         )
-        assert status == 200 and "Pozycja zamknięta" in body.decode("utf-8")
+        assert status == 200 and "Item closed" in body.decode("utf-8")
         assert deps.inbox.get(item["id"])["status"] == "decided"
     finally:
         server.shutdown()
@@ -865,11 +865,11 @@ def test_now_puts_each_run_in_its_column(registry: Registry) -> None:
     in_progress, awaiting, review, done = (_column(page, n) for n in (1, 2, 3, 4))
     assert "CHG-12" in in_progress and "Started by: Ola" in in_progress and "TSK-57" in in_progress
     assert "uruchamia &lt;testy&gt; cięcia" in in_progress and "<testy>" not in page
-    assert "koszt: 1.20 USD z 10.00" in in_progress and "zmiana karty: 5 min temu" in in_progress
-    assert "Started by: Kuba" in awaiting and "czeka na decyzję na bramce" in awaiting
-    assert "CHG-30" in awaiting and "zdecyduj w skrzynce" in awaiting
+    assert "cost: 1.20 USD of 10.00" in in_progress and "card changed: 5 min ago" in in_progress
+    assert "Started by: Kuba" in awaiting and "waiting for a decision at the gate" in awaiting
+    assert "CHG-30" in awaiting and "decide in the inbox" in awaiting
     assert "PR #88" in review and "approved" in review
-    assert "failed" in done and "zmiana karty: 27 h temu" in done
+    assert "failed" in done and "card changed: 27 h ago" in done
     assert page.count('class="dis-card dd-card"') == 5  # r-old (21 dni) jest poza tablicą
 
 
@@ -894,7 +894,7 @@ def test_now_requires_token_and_works_without_runs(registry: Registry) -> None:
         status, body, _ = _get(f"{url}/now?t={TOKEN}")
     finally:
         server.shutdown()
-    assert status == 200 and body.decode("utf-8").count("<small>nic</small>") == 4
+    assert status == 200 and body.decode("utf-8").count("<small>nothing</small>") == 4
 
 
 # --- DV4: „Przepływ” — gdzie zmiana czeka ---
@@ -928,14 +928,14 @@ def test_flow_page_shows_where_changes_wait(registry: Registry) -> None:
         page = body.decode("utf-8")
     finally:
         server.shutdown()
-    assert status == 200 and "<h1>Przepływ</h1>" in page
-    waiting = page.split("Gdzie zmiana czeka", 1)[1].split("</table>", 1)[0]
+    assert status == 200 and "<h1>Flow</h1>" in page
+    waiting = page.split("Where changes wait", 1)[1].split("</table>", 1)[0]
     assert "CHG-41" in waiting and "B2" in waiting and "24.0 h" in waiting
-    per_gate = page.split("Bramki", 1)[1].split("</table>", 1)[0]
+    per_gate = page.split("<h2>Gates</h2>", 1)[1].split("</table>", 1)[0]
     assert "B1" in per_gate and "4.0 h" in per_gate
-    assert "<th>Zatrzymała</th>" in per_gate and "<td>0 z 1</td>" in per_gate
+    assert "<th>Stopped</th>" in per_gate and "<td>0 of 1</td>" in per_gate
     assert "<th>p90</th>" in per_gate  # 9 na 10 decyzji szybciej niż ta wartość
-    assert "czekanie" in page and "praca" in page
+    assert "<th>waiting</th>" in page and "<th>work</th>" in page
 
 
 def test_flow_page_without_changes_says_so(registry: Registry) -> None:
@@ -944,7 +944,7 @@ def test_flow_page_without_changes_says_so(registry: Registry) -> None:
         status, body, _ = _get(f"{url}/flow?t={TOKEN}")
     finally:
         server.shutdown()
-    assert status == 200 and "nic nie czeka" in body.decode("utf-8")
+    assert status == 200 and "nothing waits" in body.decode("utf-8")
 
 
 def test_flow_page_puts_the_gate_queue_next_to_release_quality(registry: Registry) -> None:
@@ -955,9 +955,9 @@ def test_flow_page_puts_the_gate_queue_next_to_release_quality(registry: Registr
     finally:
         server.shutdown()
     page = body.decode("utf-8")
-    assert status == 200 and "<h2>Kolejka a jakość</h2>" in page
-    section = page.split("Kolejka a jakość", 1)[1].split("</table>", 1)[0]
-    assert "<th>Kolejka na koniec</th>" in section and "<th>CFR</th>" in section and "<th>Nowe PRB</th>" in section
+    assert status == 200 and "<h2>Queue and quality</h2>" in page
+    section = page.split("Queue and quality", 1)[1].split("</table>", 1)[0]
+    assert "<th>Queue at the end</th>" in section and "<th>CFR</th>" in section and "<th>New PRB</th>" in section
     assert section.count("<tr><td>") == 8
     assert "PDI_SHIPSCOPE_URL" in page  # dlaczego kolumn ShipScope nie ma
 
@@ -982,7 +982,7 @@ def test_inbox_card_shows_the_change_risk(registry: Registry) -> None:
         page = body.decode("utf-8")
     finally:
         server.shutdown()
-    assert status == 200 and "ryzyko: wysokie" in page
+    assert status == 200 and "risk: high" in page
     assert "src/auth/&lt;login&gt;.py" in page and "<login>" not in page and "authentication" in page
 
 
@@ -1005,8 +1005,8 @@ def test_flow_page_shows_the_risk_of_the_waiting_gate(registry: Registry) -> Non
         page = body.decode("utf-8")
     finally:
         server.shutdown()
-    waiting = page.split("Gdzie zmiana czeka", 1)[1].split("</table>", 1)[0]
-    assert "<th>Ryzyko</th>" in waiting and "wysokie" in waiting
+    waiting = page.split("Where changes wait", 1)[1].split("</table>", 1)[0]
+    assert "<th>Risk</th>" in waiting and "high" in waiting
 
 
 # --- kontrakt 0.21.0: zgoda przypięta do wersji artefaktu (artifact_sha256 z gate.requested) ---
@@ -1043,9 +1043,9 @@ def test_approval_of_a_changed_artifact_is_refused(registry: Registry, checkout:
         page = _get(f"{url}/inbox?t={TOKEN}")[1].decode("utf-8")
     finally:
         server.shutdown()
-    assert status == 409 and "zmienił się po wysłaniu prośby" in body.decode("utf-8")
+    assert status == 409 and "changed after the request was sent" in body.decode("utf-8")
     assert Inbox(registry).get("evt-pin")["status"] == "open"
-    assert "artefakt: " in page and "abc1234" in page
+    assert "artifact: " in page and "abc1234" in page
 
 
 def test_approval_of_the_same_artifact_carries_its_hash_back(registry: Registry, checkout: Path) -> None:
@@ -1082,13 +1082,13 @@ def test_agents_kill_switch_from_the_inbox(registry: Registry) -> None:
     server, url = _serve(console.Deps(registry, checkout=None))
     try:
         status, body, _ = _get(f"{url}/inbox?t={TOKEN}")
-        assert status == 200 and b"Wstrzymaj agent" in body
+        assert status == 200 and b"Pause all agents" in body
         assert _post(f"{url}/agents/pause?t={TOKEN}", {"t": TOKEN, "reason": ""})[0] == 400
         assert _post(f"{url}/agents/pause?t={TOKEN}", {"t": TOKEN, "reason": "koszt modelu"})[0] == 200
         state = agents_pause.status(registry)
         assert state["paused"] is True and state["reason"] == "koszt modelu"
         status, body, _ = _get(f"{url}/inbox?t={TOKEN}")
-        assert b"wstrzymani" in body and "Wznów".encode() in body
+        assert b"paused" in body and b"Resume the agents" in body
         assert _post(f"{url}/agents/resume?t={TOKEN}", {"t": TOKEN})[0] == 200
         assert agents_pause.status(registry)["paused"] is False
         assert _post(f"{url}/agents/pause?t=wrong", {"t": "wrong", "reason": "x"})[0] == 404
