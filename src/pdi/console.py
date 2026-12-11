@@ -18,7 +18,11 @@ Bezpieczeństwo:
   ciasteczku HttpOnly, SameSite=Lax; bez sesji każda strona przekierowuje na `/login`, a token w adresie nic nie
   otwiera. POST wymaga sesji z rolą `editor`/`admin` (DI Decision) i nagłówka Origin albo Referer z tej konsoli;
   `decided_by` = nazwa osoby z tokenu. `/logout` kończy sesję.
-- CSP bez `script-src 'unsafe-inline'`; jedyny JS to statyczny plik z nonce.
+- Bez skryptu i bez stylu w treści strony: CSP `default-src 'none'; style-src 'self'; font-src 'self';
+  img-src 'self'` (bez `'unsafe-inline'`, bez `nonce`). Wygląd suity (docs/plan-redesign-suity.md, 6.2): jeden arkusz
+  z przypiętej kopii `design/` (tokeny i wspólne klasy `dis-*`, `tools/design-pin.json`) i własnego `console.css`,
+  czcionka Inter i znak aplikacji — wszystko spod `/assets/` z białej listy (`pdi.console_assets`), ze skrótem treści
+  w nazwie, dostępne bez tokenu i sesji, bo strony błędów i logowania też ich potrzebują. Nic z obcego serwera.
 - POST tylko `application/x-www-form-urlencoded`; `Origin` i `Referer` ograniczone do adresu konsoli
   (`http://127.0.0.1:<port>`).
 - Konsola jako usługa (DA4, docs/plan-da4-konsola-uslugi.md): z `PDI_CONSOLE_PUBLIC_URL` (sam adres https za proxy)
@@ -52,7 +56,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -67,6 +71,7 @@ from pdi import (
     agents_pause,
     autonomy,
     change_files,
+    console_assets,
     consult,
     delays,
     di_quality,
@@ -169,61 +174,6 @@ import re  # noqa: E402
 _SECRETISH = re.compile(r"(^|/)(\.env$|.*(KEY|TOKEN|SECRET|PASSWORD|RSA|ED25519).*)", re.IGNORECASE)
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
-_STYLE = """
-body{margin:0;background:#F4F6F9;color:#15202b;font:16px/1.4 system-ui,"IBM Plex Sans",sans-serif}
-a{color:#2846B5;text-decoration:none}
-a:hover{text-decoration:underline}
-header{display:flex;align-items:baseline;gap:18px;padding:12px 24px;background:#fff;border-bottom:1px solid #DDE3EA}
-header .brand{font-weight:600;color:#2846B5;font-family:"IBM Plex Mono",ui-monospace,monospace}
-header nav a{margin-right:12px;color:#444}
-main{padding:16px 24px;max-width:1240px;margin:0 auto}
-h1{margin:0 0 12px;font-size:22px}
-h2{margin:20px 0 10px;font-size:17px}
-.lanes{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
-.lanes.now{grid-template-columns:repeat(4,1fr)}
-.lane.n2 h3{background:#FFF0D2}
-.lane.n3 h3{background:#F3EEF9}
-.lane.n4 h3{background:#E6F3EA}
-.card .who{font-size:12px;color:#15202b}
-.card .fresh{font-size:11px;color:#5B6878}
-.filters a{margin-right:10px}
-.filters a.on{font-weight:600}
-@media (max-width:900px){.lanes,.lanes.now{grid-template-columns:1fr}}
-.lane{background:#fff;border-radius:10px;border:1px solid #DDE3EA;overflow:hidden}
-.lane h3{margin:0;padding:10px 14px;font-size:14px;color:#15202b;background:#EAF0FB}
-.lane.l2 h3{background:#F3EEF9}
-.lane.l3 h3{background:#E6F3EA}
-.lane ul{list-style:none;margin:0;padding:8px}
-.card{padding:8px 10px;border-radius:8px;border:1px solid #E1E5EC;margin:6px 0;background:#fafbfd}
-.card .chg{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600}
-.card .phase{color:#5B6878;font-size:12px;margin-left:4px}
-.card .wait{color:#A1271D;font-size:12px}
-.pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;background:#EEF1F5;color:#444}
-.pill.open{background:#FFF0D2;color:#7A4700}
-.pill.decided{background:#DDF2E5;color:#17663A}
-table{border-collapse:collapse;width:100%}
-th,td{padding:6px 10px;border-bottom:1px solid #EDF0F3;text-align:left;vertical-align:top}
-th{background:#F7F9FC;font-weight:600}
-pre{background:#0b0c0e;color:#eceef1;padding:10px;border-radius:8px;overflow:auto;
-  font:12px/1.4 "IBM Plex Mono",ui-monospace,monospace}
-form .row{margin:12px 0}
-form label{display:block;font-weight:600;margin-bottom:4px}
-form textarea,form input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:8px;
-  border:1px solid #BBC0C7;border-radius:6px}
-form textarea{min-height:5em}
-button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid #2846B5;
-  background:#2846B5;color:#fff;cursor:pointer}
-button.alt{background:#fff;color:#2846B5}
-button.warn{background:#fff;color:#A1271D;border-color:#A1271D}
-.side{position:sticky;top:0;background:#fff;border:1px solid #DDE3EA;border-radius:8px;
-  padding:10px 12px;margin-left:16px;min-width:260px}
-.grid{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:flex-start}
-small{color:#5B6878}
-.err{color:#A1271D;font-weight:600}
-.tests{border-left:3px solid #DDE3EA;padding-left:8px;margin:6px 0}
-.ok{color:#17663A}
-"""
-
 
 class Refused(ValueError):
     """Krótka odmowa — status HTTP wybiera caller."""
@@ -240,6 +190,11 @@ def _sanitize_text(value: Any, limit: int = 2000) -> str:
     if len(cleaned) > limit:
         cleaned = cleaned[: limit - 1] + "…"
     return cleaned
+
+
+def _status_title(status: int) -> str:
+    """Tytuł strony, która jest samą odpowiedzią (błąd, odmowa): kod HTTP."""
+    return str(status)
 
 
 def _token_ok(token: str, given: str) -> bool:
@@ -337,39 +292,145 @@ def _git_run(argv: list[str], cwd: Path) -> tuple[int, str]:
 # --- odczyt (strony) ---
 
 
-def _nav(token: str) -> str:
-    """Menu z tokenem w każdym linku (bez tokenu strony zwracają 404); bez tokenu — samo menu bez linków."""
-    if not token:
-        return "<nav></nav>"
-    t = _escape(token)
-    pages = (
-        ("now", "Now"),
-        ("discuss", "Discuss"),
-        ("board", "Tablica"),
-        ("inbox", "Skrzynka"),
-        ("decisions", "Decyzje"),
-        ("autonomy", "Autonomia"),
-        ("operating-model", "Operating model"),
-        ("flow", "Przepływ"),
-        ("drafts", "Drafts"),
-    )
-    return "<nav>" + "".join(f'<a href="/{path}?t={t}">{label}</a>' for path, label in pages) + "</nav>"
+# Menu konsoli (docs/plan-redesign-suity.md, 6.2, decyzja D1): praca decydenta, potem zespół. Adresy bez zmian.
+MENU = (
+    ("inbox", "/inbox", "Gate inbox"),
+    ("problems", "/problems", "Problem reports"),
+    ("decisions", "/decisions", "Decision log"),
+    ("board", "/board", "Change trace"),
+    ("autonomy", "/autonomy", "Autonomy"),
+)
+TEAM_MENU = (
+    ("now", "/now", "Now"),
+    ("discuss", "/discuss", "Discuss"),
+    ("drafts", "/drafts", "Drafts"),
+    ("flow", "/flow", "Flow"),
+    ("operating-model", "/operating-model", "Operating model"),
+)
+_MENU_OF_PATH = {"": "board", "trace": "board", "agents": "inbox"}
+_MENU_KEYS = {key for key, _, _ in (*MENU, *TEAM_MENU)}
 
 
-def _render_page(title: str, body: str, *, nonce: str, token: str = "") -> str:
-    """Wrapuje `body` w szkielet HTML ze stałym CSP. Bez inline-JS: jedyny JS ma `script-src 'self' 'nonce-<los>'`.
+def _menu_key(path: str) -> str:
+    """Pozycja menu, do której należy adres: pierwszy człon ścieżki; ślad zmiany to „Change trace”."""
+    first = path.strip("/").split("/", 1)[0]
+    key = _MENU_OF_PATH.get(first, first)
+    return key if key in _MENU_KEYS else ""
 
-    `token` trafia tylko do linków menu stron, na które wszedł ktoś z poprawnym tokenem (nie do stron błędów)."""
+
+@dataclass(frozen=True)
+class Chrome:
+    """Powłoka strony (D1, D3): pozycja menu, organizacja u góry, osoba z rolą na dole.
+
+    `token` trafia do linków menu w trybie lokalnym (bez niego strony zwracają 404); z sesją suity menu go nie
+    potrzebuje. `organization` to organizacja suity
+    (`PDI_SUITE_ORGANIZATION`) albo „Local”; `person` i `role` tylko z sesji suity. `read_only` (rola viewer) chowa
+    formularze decyzji klasą na `<body>`. `counts`: liczba przy pozycji menu (otwarte pozycje, zgłoszenia do triażu)."""
+
+    token: str = ""
+    active: str = ""
+    organization: str = "Local"
+    person: str = ""
+    role: str = ""
+    read_only: bool = False
+    counts: Mapping[str, int] = field(default_factory=dict)
+
+
+def _initials(name: str) -> str:
+    words = [w for w in re.split(r"[\s._-]+", name) if w]
+    return "".join(w[0] for w in words[:2]).upper() or "?"
+
+
+def _pill(state: str, text: str) -> str:
+    """Stan jako StatusPill suity: ikona i słowo. `text` to surowy tekst (escape tutaj)."""
+    return console_assets.pill(state, text)
+
+
+def _menu_html(chrome: Chrome) -> str:
+    q = f"?t={_escape(chrome.token)}" if chrome.token else ""
+
+    def group(label: str, items: tuple[tuple[str, str, str], ...]) -> str:
+        links = []
+        for key, path, name in items:
+            on = key == chrome.active
+            count = chrome.counts.get(key)
+            badge = f'<span class="dis-count">{int(count)}</span>' if count else ""
+            current = ' class="dis-snav is-active" aria-current="page"' if on else ' class="dis-snav"'
+            links.append(
+                f'<a{current} href="{path}{q}">{console_assets.icon(key)}'
+                f'<span class="dis-snav__label">{name}</span>{badge}</a>'
+            )
+        return (
+            f'<nav class="dis-sidebar__group" aria-label="{label}"><div class="dis-sidebar__label">{label}</div>'
+            f"{''.join(links)}</nav>"
+        )
+
+    user = ""
+    if chrome.person:
+        user = (
+            '<div class="dis-sidebar__user">'
+            f'<span class="dis-avatar dis-avatar--me" aria-hidden="true">{_escape(_initials(chrome.person))}</span>'
+            f'<span class="dis-sidebar__user-text"><span class="dis-sidebar__user-name">{_escape(chrome.person)}</span>'
+            f'<span class="dis-sidebar__user-role">{_escape(chrome.role)}</span></span>'
+            '<form class="dd-shell-form" method="post" action="/logout">'
+            '<button class="dis-btn dis-btn--ghost dis-btn--sm" type="submit">Sign out</button></form></div>'
+        )
     return (
+        '<aside class="dis-sidebar"><input type="checkbox" id="dd-menu" class="dis-menu-toggle">'
+        '<div class="dis-sidebar__app"><span class="dis-mark-tile" aria-hidden="true">'
+        f'<img src="{console_assets.MARK}" alt=""></span>'
+        '<span class="dis-sidebar__app-text"><span class="dis-sidebar__app-name">DI Decision</span>'
+        '<span class="dis-sidebar__app-code">Decisions and gates</span></span>'
+        f'<label for="dd-menu" class="dis-iconbtn dis-menu-button" title="Menu">{console_assets.icon("menu")}'
+        '<span class="dis-sr">Menu</span></label></div>'
+        '<div class="dis-menu">'
+        '<div class="dis-ws"><span class="dis-ws__text">'
+        f'<span class="dis-ws__name">{_escape(chrome.organization)}</span>'
+        f'<span class="dis-ws__org">{"Organization" if chrome.person else "This computer"}</span></span></div>'
+        f"{group('Decisions', MENU)}"
+        '<div class="dis-sidebar__rule"></div>'
+        f"{group('Team', TEAM_MENU)}"
+        f'<div class="dis-sidebar__spacer"></div>{user}</div></aside>'
+    )
+
+
+READ_ONLY_NOTE = "Masz rolę viewer w DI Decision: decyzje podejmuje editor albo admin."
+# Każda tabela strony to Table suity w pudełku, które na wąskim ekranie przewija się samo (także z klawiatury).
+_TABLE_OPEN = '<div class="dis-scroll" tabindex="0"><table class="dis-table">'
+_TABLE_CLOSE = "</table></div>"
+
+
+def _render_page(title: str, body: str, chrome: Chrome | None = None) -> str:
+    """Wrapuje `body` w stronę w wyglądzie suity: jeden arkusz stylów spod `/assets/`, bez skryptu i bez stylu w treści.
+
+    Z `chrome` strona stoi w powłoce (menu, organizacja, osoba); bez niego — sama karta, dla odpowiedzi, które idą
+    do kogoś bez poprawnego tokenu albo sesji (menu nie ma wtedy dokąd prowadzić)."""
+    body = body.replace("<table>", _TABLE_OPEN).replace("</table>", _TABLE_CLOSE)
+    head = (
         '<!doctype html><html lang="pl"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{_escape(title)} — pdi</title>"
-        f"<style>{_STYLE}</style>"
-        "</head><body>"
-        f'<header><span class="brand">pdi</span> <strong>Konsola</strong>'
-        f"{_nav(token)}"
-        "</header>"
-        f"<main>{body}</main></body></html>"
+        f"<title>{_escape(title)} — DI Decision</title>"
+        f'<link rel="stylesheet" href="{console_assets.STYLESHEET}">'
+        f'<link rel="icon" type="image/svg+xml" href="{console_assets.MARK}">'
+        "</head>"
+    )
+    if chrome is None:
+        return (
+            f'{head}<body class="dis-app"><main class="dis-solo"><div class="dis-pop">'
+            f'<div class="dis-card dis-card--pad-lg dd-content dd-solo">{body}</div></div></main></body></html>'
+        )
+    note = (
+        f'<div class="dis-banner"><div class="dis-banner__text">{READ_ONLY_NOTE}</div></div>'
+        if chrome.read_only
+        else ""
+    )
+    return (
+        f'{head}<body class="dis-app{" dd-read-only" if chrome.read_only else ""}"><div class="dis-shell">'
+        f"{_menu_html(chrome)}"
+        '<main class="dis-main"><div class="dis-page"><header class="dis-topbar">'
+        '<nav class="dis-crumbs" aria-label="Breadcrumb">DI Decision<span class="dis-crumbs__sep">/</span>'
+        f'<span class="dis-crumbs__here" aria-current="page">{_escape(title)}</span></nav></header>'
+        f'<div class="dis-content dd-content">{note}{body}</div></div></main></div></body></html>'
     )
 
 
@@ -400,30 +461,32 @@ def _board_body(deps: Deps, token: str) -> str:
             wait_line = ""
             if waits:
                 labels = ", ".join(_escape(w.get("summary") or w["id"])[:60] for w in waits)
-                wait_line = f'<div class="wait">czeka na Ciebie: {labels}</div>'
+                wait_line = f'<div class="dd-wait">czeka na Ciebie: {labels}</div>'
             progress = dispatch.get("last_progress") or {}
             progress_line = ""
             if isinstance(progress, dict) and progress.get("message"):
                 cost = progress.get("cost_usd")
                 cost_label = f" · {cost:.2f} USD" if isinstance(cost, (int, float)) else ""
                 text = _escape(_progress_text(progress, waiting))
-                progress_line = f'<div class="progress"><small>{text}{cost_label}</small></div>'
+                progress_line = f'<div class="dd-progress"><small>{text}{cost_label}</small></div>'
             link = f"/trace/{chg}?t={_escape(token)}"
             progress_line += _pr_loop_line(state.get("pr_loop"))
             cards.append(
-                f'<li><div class="card">'
-                f'<a href="{link}"><span class="chg">{chg}</span></a>'
-                f'<span class="phase">{phase_label}</span>'
+                f'<li><div class="dis-card dd-card">'
+                f'<a href="{link}"><span class="dis-tag">{chg}</span></a>'
+                f'<span class="dd-phase">{phase_label}</span>'
                 f"{wait_line}{progress_line}"
                 "</div></li>"
             )
-        return "<ul>" + ("".join(cards) if cards else "<li><small>brak zmian</small></li>") + "</ul>"
+        return '<ul class="dd-cards">' + ("".join(cards) if cards else "<li><small>brak zmian</small></li>") + "</ul>"
 
     lanes_html = "".join(
-        f'<div class="lane l{lane}"><h3>{lane}. {LANE_LABELS[lane]}</h3>{_cards(lane)}</div>' for lane in (1, 2, 3)
+        f'<div class="dis-frame dd-lane" data-lane="{lane}"><div class="dis-frame__head">'
+        f'<h3 class="dis-frame__title">{lane}. {LANE_LABELS[lane]}</h3></div>{_cards(lane)}</div>'
+        for lane in (1, 2, 3)
     )
     summary = f"<p><strong>Zmiany:</strong> {len(changes)} · <strong>Czeka na Ciebie:</strong> {len(inbox_open)}</p>"
-    return f"<h1>Tablica</h1>{summary}<section class='lanes'>{lanes_html}</section>"
+    return f'<h1>Tablica</h1>{summary}<section class="dd-lanes">{lanes_html}</section>'
 
 
 NOW_COLUMNS = {1: "In progress", 2: "Awaiting decision", 3: "In review", 4: "Done"}
@@ -473,16 +536,16 @@ def _run_card(run: dict[str, Any], column: int, now: datetime, token: str) -> st
     robot = " (automat)" if who.get("kind") == "automation" else ""
     change = run.get("change")
     title = (
-        f'<a href="/trace/{_escape(change)}?t={_escape(token)}"><span class="chg">{_escape(change)}</span></a>'
+        f'<a href="/trace/{_escape(change)}?t={_escape(token)}"><span class="dis-tag">{_escape(change)}</span></a>'
         if change
-        else '<span class="chg">sesja</span>'
+        else '<span class="dis-tag">sesja</span>'
     )
     bits = [_escape(x) for x in (run.get("task"), run.get("phase"), run.get("agent")) if x]
-    lines = [f'<div class="who">Started by: {name}{robot}</div>']
+    lines = [f'<div class="dd-who">Started by: {name}{robot}</div>']
     if column == 1 and run.get("activity"):
         lines.append(f"<div><small>{_escape(_sanitize_text(run['activity'], 200))}</small></div>")
     if column == 2:
-        lines.append('<div class="wait">czeka na decyzję na bramce</div>')
+        lines.append('<div class="dd-wait">czeka na decyzję na bramce</div>')
     cost = run.get("cost_usd")
     budget = run.get("budget_usd")
     if isinstance(cost, (int, float)):
@@ -495,12 +558,12 @@ def _run_card(run: dict[str, Any], column: int, now: datetime, token: str) -> st
         label = _escape(" · ".join(str(p) for p in parts)) + (f" · {_escape(rev)}" if rev else "")
         lines.append(f"<div><small>{_escape(_pr_label_of(review.get('url')))} {label}</small></div>")
     if column == 4 and run.get("status") != "done":
-        lines.append(f'<div class="err"><small>{_escape(run.get("status"))}</small></div>')
+        lines.append(f'<div class="dd-err">{_escape(run.get("status"))}</div>')
     fresh = _ago(run.get("updated_at"), now)
     if fresh:
-        lines.append(f'<div class="fresh">zmiana karty: {fresh}</div>')
-    head = title + (f' <span class="phase">{" · ".join(bits)}</span>' if bits else "")
-    return f'<li><div class="card">{head}{"".join(lines)}</div></li>'
+        lines.append(f'<div class="dd-fresh">zmiana karty: {fresh}</div>')
+    head = title + (f' <span class="dd-phase">{" · ".join(bits)}</span>' if bits else "")
+    return f'<li><div class="dis-card dd-card">{head}{"".join(lines)}</div></li>'
 
 
 def _item_card(item: dict[str, Any], now: datetime, token: str, team: dict[str, Any] | None = None) -> str:
@@ -508,19 +571,19 @@ def _item_card(item: dict[str, Any], now: datetime, token: str, team: dict[str, 
 
     `team`: konsultacja „Ask team” (T4) widziana bez odpowiedzi innych — „With team · N/M” albo wynik po zamknięciu."""
     change = item.get("change")
-    head = f'<span class="chg">{_escape(change)}</span> ' if change else ""
-    gate = f'<span class="phase">{_escape(item.get("gate") or item.get("kind") or "")}</span>'
+    head = f'<span class="dis-tag">{_escape(change)}</span> ' if change else ""
+    gate = f'<span class="dd-phase">{_escape(item.get("gate") or item.get("kind") or "")}</span>'
     summary = _escape(_sanitize_text(item.get("summary") or item["id"], 200))
     link = f'<a href="/inbox/{_escape(item["id"])}?t={_escape(token)}">zdecyduj w skrzynce</a>'
     fresh = _ago(item.get("received_at"), now)
-    tail = f'<div class="fresh">czeka od: {fresh}</div>' if fresh else ""
+    tail = f'<div class="dd-fresh">czeka od: {fresh}</div>' if fresh else ""
     notices = item.get("deadline_notices") or {}
     if item.get("needs_review"):
-        tail += '<div class="fresh"><b>do przeglądu</b> (4 × termin)</div>'
+        tail += '<div class="dd-fresh"><b>do przeglądu</b> (4 × termin)</div>'
     elif item.get("paused_at"):
-        tail += '<div class="fresh"><b>wstrzymana</b> (2 × termin)</div>'
+        tail += '<div class="dd-fresh"><b>wstrzymana</b> (2 × termin)</div>'
     elif "overdue" in notices:
-        tail += '<div class="fresh"><b>po terminie</b></div>'
+        tail += '<div class="dd-fresh"><b>po terminie</b></div>'
     if team is not None:
         if team["status"] == "open":
             label = f"With team · {team['answered']}/{team['asked']} · closes {team['closes_at']}"
@@ -528,8 +591,11 @@ def _item_card(item: dict[str, Any], now: datetime, token: str, team: dict[str, 
             label = f"Team agrees: {team['result']['option']}"
         else:
             label = "To discuss" if team["result"]["kind"] == "discuss" else "Nobody answered"
-        tail += f'<div class="fresh"><b>{_escape(label)}</b></div>'
-    return f'<li><div class="card">{head}{gate}<div><small>{summary}</small></div><div>{link}</div>{tail}</div></li>'
+        tail += f'<div class="dd-fresh"><b>{_escape(label)}</b></div>'
+    return (
+        f'<li><div class="dis-card dd-card">{head}{gate}<div><small>{summary}</small></div><div>{link}</div>{tail}'
+        "</div></li>"
+    )
 
 
 def _now_body(deps: Deps, token: str, who: str, now: datetime) -> str:
@@ -557,22 +623,24 @@ def _now_body(deps: Deps, token: str, who: str, now: datetime) -> str:
             _item_card(i, now, token, deps.consults.view(i["id"], "")) for i in deps.inbox.items(status="open")
         ] + columns[2]
     t = _escape(token)
-    links = [f'<a href="/now?t={t}"{" class=on" if not who else ""}>wszyscy</a>']
+    links = [f'<a class="dis-tab{"" if who else " is-active"}" href="/now?t={t}">wszyscy</a>']
     links += [
-        f'<a href="/now?t={t}&amp;who={_escape(quote(p))}"{" class=on" if p == who else ""}>{_escape(p)}</a>'
+        f'<a class="dis-tab{" is-active" if p == who else ""}" href="/now?t={t}&amp;who={_escape(quote(p))}">'
+        f"{_escape(p)}</a>"
         for p in people
     ]
     counts = " · ".join(f"<strong>{label}:</strong> {len(columns[n])}" for n, label in NOW_COLUMNS.items())
     lanes = "".join(
-        f'<div class="lane n{n}"><h3>{label}</h3><ul>'
+        f'<div class="dis-frame dd-lane" data-column="{n}"><div class="dis-frame__head">'
+        f'<h3 class="dis-frame__title">{label}</h3></div><ul class="dd-cards">'
         + ("".join(columns[n]) if columns[n] else "<li><small>nic</small></li>")
         + "</ul></div>"
         for n, label in NOW_COLUMNS.items()
     )
     return (
         f"<h1>Now</h1><p>{counts}</p>"
-        f'<p class="filters"><small>Started by:</small> {"".join(links)}</p>'
-        f"<section class='lanes now'>{lanes}</section>"
+        f'<p><small>Started by:</small></p><nav class="dis-tabs" aria-label="Started by">{"".join(links)}</nav>'
+        f'<section class="dd-lanes dd-lanes--now">{lanes}</section>'
         f"<p><small>Przebiegi agentów zgłasza fabryka (tf); „Done” pokazuje ostatnie {NOW_DONE_DAYS} dni.</small></p>"
     )
 
@@ -599,7 +667,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         status = _escape(node.get("status") or "")
         kind = _escape(node.get("kind"))
         steps.append(
-            f"<tr><td><span class='pill'>{kind}</span></td>"
+            f'<tr><td><span class="dis-tag">{kind}</span></td>'
             f"<td>{_escape(label)}</td>"
             f"<td><small>{status}</small></td></tr>"
         )
@@ -611,7 +679,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         f"<h1>Ślad zmiany {_escape(change)}</h1>"
         f"<p><strong>Pas {lane} z 3</strong> · {LANE_LABELS[lane]} · teraz: "
         f"{_escape(dispatch.get('phase') or waiting or state.get('status') or '—')}</p>"
-        "<div class='grid'><div>"
+        '<div class="dd-split"><div>'
         f"<h2>Kroki</h2>{steps_html}"
         f"<h2>Pliki zmiany</h2>{files}"
         f"{_owners_html(deps, change)}"
@@ -619,7 +687,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         f"{_choice_html(deps, change)}"
         f"{_pr_loop_table(state.get('pr_loop'))}"
         "</div>"
-        f"<aside class='side'>{progress_html}</aside>"
+        f'<aside class="dis-card dd-side">{progress_html}</aside>'
         "</div>"
     )
 
@@ -635,7 +703,7 @@ def _pr_loop_line(loop: Any) -> str:
         number = re.search(r"/pull/([0-9]+)", str(url))
         label = f"PR #{number.group(1)}" if number else "PR"
         parts.append(f"{label}: {entry.get('status')} (runda {entry.get('round')}/{entry.get('max_rounds')})")
-    return f'<div class="progress"><small>{_escape(" · ".join(parts))}</small></div>' if parts else ""
+    return f'<div class="dd-progress"><small>{_escape(" · ".join(parts))}</small></div>' if parts else ""
 
 
 def _pr_loop_table(loop: Any) -> str:
@@ -805,7 +873,7 @@ def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
         )
         select = f'<select name="hours">{hours}</select>'
         return (
-            f'<form class="ask" method="post" action="/inbox/{iid}/ask"><details><summary>Ask team</summary>'
+            f'<form class="dd-ask" method="post" action="/inbox/{iid}/ask"><details><summary>Ask team</summary>'
             f"<p>{boxes}</p><p><label>Closes in {select}</label> "
             '<button type="submit">Ask</button> <small>Answers stay hidden from everyone, you too, until it closes. '
             "The team advises; you decide.</small></p></details></form>"
@@ -815,7 +883,7 @@ def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     if view["status"] == "open":
         counts = f"{view['answered']}/{view['asked']}"
         head = (
-            f'<p class="pill open">With team · {counts} · closes {_escape(view["closes_at"])}</p>'
+            f"<p>{_pill('progress', 'With team · ' + counts + ' · closes ' + str(view['closes_at']))}</p>"
             f"<p><small>Asked by {_escape(view['decider'])}: {_escape(', '.join(view['asked_names']))}</small></p>"
             + (
                 f"<p><small>Not reachable in Slack: {_escape(', '.join(view['unreachable']))}</small></p>"
@@ -832,7 +900,7 @@ def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
                 for o in (*view["options"], consult.TALK_LIVE)
             )
             mine = (
-                f'<form class="ask" method="post" action="/inbox/{iid}/answer"><p><strong>Asked of you</strong> '
+                f'<form class="dd-ask" method="post" action="/inbox/{iid}/answer"><p><strong>Asked of you</strong> '
                 f'{radios}</p><p><input type="text" name="reason" maxlength="{consult.MAX_REASON}" required '
                 f'placeholder="One sentence: why" value="{_escape(current.get("reason") or "")}"> '
                 '<button type="submit">Answer</button></p></form>'
@@ -840,17 +908,17 @@ def _ask_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
         close = ""
         if viewer.sub == view["decider_sub"]:
             close = (
-                f'<form class="ask" method="post" action="/inbox/{iid}/close-ask">'
+                f'<form class="dd-ask" method="post" action="/inbox/{iid}/close-ask">'
                 '<button type="submit">Close the question now</button></form>'
             )
         return head + effects_html + mine + close
     result = view["result"]
     if result["kind"] == "agree":
-        verdict = f'<p class="pill open">Team agrees: {_escape(result["option"])}</p>'
+        verdict = f"<p>{_pill('ok', 'Team agrees: ' + str(result['option']))}</p>"
     elif result["kind"] == "discuss":
-        verdict = '<p class="pill warn">To discuss</p>'
+        verdict = f"<p>{_pill('waiting', 'To discuss')}</p>"
     else:
-        verdict = '<p class="pill">Nobody answered</p>'
+        verdict = f"<p>{_pill('neutral', 'Nobody answered')}</p>"
     rows = "".join(
         f"<li>{_escape(a['name'])}: <strong>{_escape(a['option'] or '—')}</strong>"
         f"{' — ' + _escape(a['reason']) if a['reason'] else ''}</li>"
@@ -864,7 +932,7 @@ def _decides_here_html(deps: Deps, item: dict[str, Any]) -> str:
     try:
         model = operating_model.load(deps.registry)
     except operating_model.InvalidModel:
-        return "<p class='warn'><small>The operating model file is invalid: nobody decides until fixed.</small></p>"
+        return '<p class="dd-warn">The operating model file is invalid: nobody decides until fixed.</p>'
     if model is None:
         return ""
     rule = operating_model.rule_for(model, item)
@@ -882,18 +950,19 @@ def _escalate_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     e = deps.escalations.view(item["id"])
     if e is not None and not e.get("returned_at"):
         by, to = _escape(e["by"]["name"]), _escape(e["to"]["name"])
+        raw_by, raw_to = str(e["by"]["name"]), str(e["to"]["name"])
         if e["to"]["sub"] == viewer.sub:
             question = f"<p><small>Question: {_escape(e['question'])}</small></p>" if e.get("question") else ""
             return (
-                f'<p class="pill warn">{by} escalated this to you</p>'
+                f"<p>{_pill('waiting', raw_by + ' escalated this to you')}</p>"
                 f"<p><small>Why: {_escape(e['reason'])}</small></p>{question}"
-                f'<form class="ask" method="post" action="/inbox/{iid}/give-back">'
+                f'<form class="dd-ask" method="post" action="/inbox/{iid}/give-back">'
                 "<details><summary>Give it back</summary>"
                 f'<p><input type="text" name="note" maxlength="{limit}" required placeholder="Why you give it back">'
                 ' <button type="submit">Give back</button></p></details></form>'
             )
         return (
-            f'<p class="pill warn">Escalated to {to} · since {_escape(e["at"])}</p>'
+            f"<p>{_pill('waiting', 'Escalated to ' + raw_to + ' · since ' + str(e['at']))}</p>"
             f"<p><small>By {by}: {_escape(e['reason'])}. Only {to} decides now.</small></p>"
         )
     note = _decides_here_html(deps, item)
@@ -913,7 +982,8 @@ def _escalate_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     hint = " Protected decision: only admins." if admin_only else ""
     picker = "<p><label>To " + '<select name="to">' + options + "</select></label></p>"
     return note + (
-        f'<form class="ask" method="post" action="/inbox/{iid}/escalate"><details><summary>Escalate</summary>{picker}'
+        f'<form class="dd-ask" method="post" action="/inbox/{iid}/escalate"><details><summary>Escalate</summary>'
+        f"{picker}"
         f'<p><input type="text" name="reason" maxlength="{limit}" required '
         'placeholder="Why the team should not decide this alone"></p>'
         f'<p><input type="text" name="question" maxlength="{limit}" placeholder="Question for them (optional)"></p>'
@@ -989,7 +1059,7 @@ def _discuss_body(deps: Deps, viewer: Any, now: datetime, token: str = "") -> st
             q = f"?t={_escape(token)}" if token else ""
             hidden = f'<input type="hidden" name="t" value="{_escape(token)}">' if token else ""
             move = " ".join(
-                f'<form class="inline" method="post" action="/discuss/{iid}/{d}{q}">{hidden}'
+                f'<form class="dd-inline" method="post" action="/discuss/{iid}/{d}{q}">{hidden}'
                 f'<button type="submit">{arrow}</button></form>'
                 for d, arrow in (("up", "↑"), ("down", "↓"))
             )
@@ -1000,15 +1070,15 @@ def _discuss_body(deps: Deps, viewer: Any, now: datetime, token: str = "") -> st
                 f'<form method="post" action="/inbox/{iid}/decide{q}">{hidden}'
                 '<input type="hidden" name="via" value="agenda">'
                 f'<input type="hidden" name="loaded_at" value="{_escape(e["received_at"])}">'
-                '<div class="row"><label>Treść decyzji (statement)</label>'
-                '<textarea name="statement" required maxlength="800"></textarea></div>'
-                '<div class="row"><label>Dlaczego (why)</label>'
-                '<textarea name="why" required maxlength="2000"></textarea></div>'
-                f'<div class="row">{buttons}</div></form>'
+                '<label class="dis-field"><span class="dis-label">Treść decyzji (statement)</span>'
+                '<textarea name="statement" required maxlength="800"></textarea></label>'
+                '<label class="dis-field"><span class="dis-label">Dlaczego (why)</span>'
+                '<textarea name="why" required maxlength="2000"></textarea></label>'
+                f'<div class="dd-actions">{buttons}</div></form>'
             )
         cards.append(
-            f'<section class="card"><h2>{n}. {_escape(_sanitize_text(e["summary"], 200))} '
-            f'<span class="pill">{where or _escape(e["kind"])}</span> {move}</h2>'
+            f'<section class="dis-card dd-item"><h2>{n}. {_escape(_sanitize_text(e["summary"], 200))} '
+            f'<span class="dis-tag">{where or _escape(e["kind"])}</span> {move}</h2>'
             f"<p><small>Why now: {_escape('; '.join(e['reasons']))} · asked by {_escape(e['decider'])}</small></p>"
             f"<ul>{answers}</ul>"
             + (f"<p><small>Agent on the options:</small></p><ul>{effects}</ul>" if effects else "")
@@ -1021,7 +1091,8 @@ def _discuss_body(deps: Deps, viewer: Any, now: datetime, token: str = "") -> st
     )
     export = (
         "<details><summary>Markdown for the invitation or notes</summary>"
-        f'<textarea readonly rows="12" style="width:100%">{_escape(md)}</textarea></details>'
+        '<textarea class="dd-wide" readonly rows="12" aria-label="Agenda as Markdown">'
+        f"{_escape(md)}</textarea></details>"
     )
     hint = "<p><small>Ordered by what each item blocks; the decider may move them.</small></p>"
     room = ""
@@ -1029,7 +1100,7 @@ def _discuss_body(deps: Deps, viewer: Any, now: datetime, token: str = "") -> st
     if link:
         # Pokój na żywo z głosowaniem: sprintdeck (plan-pokoj-sprintdeck.md); decyzja dalej tutaj.
         room = (
-            f'<p><a class="button" href="{_escape(link)}" target="_blank" rel="noopener noreferrer">'
+            f'<p><a class="dis-btn" href="{_escape(link)}" target="_blank" rel="noopener noreferrer">'
             "Open a room in sprintdeck</a> <small>One item per topic, the Risk deck, you as the host; "
             "the link is valid for 50 minutes. Decide here after the session.</small></p>"
         )
@@ -1056,11 +1127,11 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             statement_default = f"{_sanitize_text(item.get('summary'), limit=600)}: {option} (the team agrees)"
             why_default = "; ".join(f"{a['name']}: {a['reason']}" for a in team["answers"] if a["reason"])
         rows.append(
-            f'<section class="card">'
+            f'<section class="dis-card dd-item">'
             f'<h2><a href="{link}">{_escape(item["id"])}</a> '
-            f'<span class="pill">pas {lane}</span> '
-            f'<span class="pill">{_escape(item["kind"])}</span> '
-            f'<span class="pill open">czeka</span></h2>'
+            f'<span class="dis-tag">pas {lane}</span> '
+            f'<span class="dis-tag">{_escape(item["kind"])}</span> '
+            f"{_pill('waiting', 'czeka')}</h2>"
             f"<p><strong>{_escape(item.get('summary'))}</strong></p>"
             f"{_risk_html(item)}{_pin_html(item)}{_owners_html(deps, item.get('change'))}{_item_tests_html(deps, item)}"
             f"{_choice_html(deps, item.get('change')) if item['kind'] == 'gate' else ''}"
@@ -1069,16 +1140,25 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             f'<input type="hidden" name="t" value="{_escape(token)}">'
             f'<input type="hidden" name="loaded_at" value="{_escape(item["received_at"])}">'
             f"{q_html}"
-            '<div class="row"><label>Treść decyzji (statement)</label>'
-            f'<textarea name="statement" required maxlength="800">{_escape(statement_default)}</textarea></div>'
-            '<div class="row"><label>Dlaczego (why)</label>'
-            f'<textarea name="why" required maxlength="2000">{_escape(why_default[:2000])}</textarea></div>'
+            '<label class="dis-field"><span class="dis-label">Treść decyzji (statement)</span>'
+            f'<textarea name="statement" required maxlength="800">{_escape(statement_default)}</textarea></label>'
+            '<label class="dis-field"><span class="dis-label">Dlaczego (why)</span>'
+            f'<textarea name="why" required maxlength="2000">{_escape(why_default[:2000])}</textarea></label>'
             f"{action_buttons}"
             "</form></section>"
         )
-    triage = _triage_cards(deps, token) + _stale_cards(deps, token)
     body = "".join(rows) if rows else "<p><small>brak pozycji bramek i ocen</small></p>"
-    return f"<h1>Skrzynka</h1>{_agents_html(deps, token)}{triage}{body}"
+    return f"<h1>Skrzynka</h1>{_agents_html(deps, token)}{body}"
+
+
+def _problems_body(deps: Deps, token: str) -> str:
+    """Zgłoszenia (D1): triaż i zgłoszenia porzucone na własnej stronie, poza skrzynką bramek."""
+    cards = _triage_cards(deps, token) + _stale_cards(deps, token)
+    return "<h1>Problem reports</h1>" + (cards or "<p><small>No report waits for triage or a review.</small></p>")
+
+
+def _triage_waiting(deps: Deps) -> int:
+    return sum(1 for p in deps.inbox.problems.all() if p.get("status") in TRIAGE_OPEN)
 
 
 def _agents_html(deps: Deps, token: str) -> str:
@@ -1087,16 +1167,18 @@ def _agents_html(deps: Deps, token: str) -> str:
     hidden = f'<input type="hidden" name="t" value="{_escape(token)}">'
     if state["paused"]:
         return (
-            '<section class="card"><h2>Agenci <span class="pill">wstrzymani</span></h2>'
+            f'<section class="dis-card dd-item"><h2>Agenci {_pill("waiting", "wstrzymani")}</h2>'
             f"<p>Od {_escape(state['since'])}, {_escape(state['by'])}: {_escape(state['reason'])}. "
             "Fabryka nie zaczyna faz, a trwające przerywają przy następnym narzędziu.</p>"
             f'<form method="post" action="/agents/resume?t={_escape(token)}">{hidden}'
             '<button type="submit">Wznów agentów</button></form></section>'
         )
     return (
-        '<details class="card"><summary>Agenci działają — wstrzymaj wszystkich (zły model, wyciek, koszt)</summary>'
+        '<details class="dis-card dd-item">'
+        "<summary>Agenci działają — wstrzymaj wszystkich (zły model, wyciek, koszt)</summary>"
         f'<form method="post" action="/agents/pause?t={_escape(token)}">{hidden}'
-        '<div class="row"><label>Powód</label><input name="reason" required maxlength="500"></div>'
+        '<label class="dis-field"><span class="dis-label">Powód</span>'
+        '<input name="reason" required maxlength="500"></label>'
         '<button type="submit">Wstrzymaj agentów organizacji</button></form></details>'
     )
 
@@ -1129,18 +1211,18 @@ def _stale_cards(deps: Deps, token: str) -> str:
     for r in rows:
         pid = _escape(r["problem"])
         cards.append(
-            f'<section class="card"><h2>{pid} <span class="pill">porzucone</span> '
-            f'<span class="pill open">{_escape(r["days"])} dni</span></h2>'
+            f'<section class="dis-card dd-item"><h2>{pid} {_pill("neutral", "porzucone")} '
+            f'<span class="dis-tag">{_escape(r["days"])} dni</span></h2>'
             f"<p><strong>{_escape(r['title'])}</strong></p><p>{_escape(r['reason'])}. Rekomendacja: "
             f"{_escape(labels[r['recommendation']])}.</p>"
             f'<form method="post" action="/problems/{pid}/stale?t={t}">'
             f'<input type="hidden" name="t" value="{t}">'
-            '<div class="row"><label>Treść decyzji (statement)</label>'
-            '<textarea name="statement" required maxlength="800"></textarea></div>'
-            '<div class="row"><label>Dlaczego (why)</label>'
-            '<textarea name="why" required maxlength="2000"></textarea></div>'
-            '<div class="row">'
-            '<button class="warn" name="outcome" value="close">zamknij</button> '
+            '<label class="dis-field"><span class="dis-label">Treść decyzji (statement)</span>'
+            '<textarea name="statement" required maxlength="800"></textarea></label>'
+            '<label class="dis-field"><span class="dis-label">Dlaczego (why)</span>'
+            '<textarea name="why" required maxlength="2000"></textarea></label>'
+            '<div class="dd-actions">'
+            '<button class="dis-btn--danger" name="outcome" value="close">zamknij</button> '
             '<button name="outcome" value="revalidate">zwaliduj ponownie</button>'
             "</div></form></section>"
         )
@@ -1164,29 +1246,31 @@ def _triage_cards(deps: Deps, token: str) -> str:
             if p.get(key)
         )
         cards.append(
-            f'<section class="card"><h2>{pid} <span class="pill">triaż</span> '
-            f'<span class="pill open">czeka</span></h2>'
+            f'<section class="dis-card dd-item"><h2>{pid} <span class="dis-tag">triaż</span> '
+            f"{_pill('waiting', 'czeka')}</h2>"
             f"<p><strong>{_escape(p.get('title'))}</strong></p><ul>{facts}</ul>"
             f'<form method="post" action="/problems/{pid}/triage?t={t}">'
             f'<input type="hidden" name="t" value="{t}">'
-            '<div class="row"><label>Treść decyzji (statement)</label>'
-            '<textarea name="statement" required maxlength="800"></textarea></div>'
-            '<div class="row"><label>Dlaczego (why)</label>'
-            '<textarea name="why" required maxlength="2000"></textarea></div>'
-            f'<div class="row"><label>Powód odrzucenia (tylko przy reject)</label>'
-            f'<select name="rejection_reason"><option value="">—</option>{reasons}</select></div>'
-            '<div class="row"><label>Bez kodu: rodzaj i co zrobić (tylko przy powodzie „bez kodu”)</label>'
-            f'<select name="no_code_kind"><option value="">—</option>{kinds}</select>'
-            '<textarea name="no_code_how" maxlength="2000"></textarea></div>'
-            '<div class="row"><label>Warunek powrotu (tylko przy park), np. „3 nowe zgłoszenia”</label>'
-            '<input type="text" name="return_when" maxlength="200"></div>'
-            '<div class="row"><label>Oryginał (tylko przy duplicate), np. PRB-1</label>'
-            '<input type="text" name="duplicate_of" maxlength="20" pattern="PRB-[0-9]{1,9}"></div>'
-            '<div class="row">'
+            '<label class="dis-field"><span class="dis-label">Treść decyzji (statement)</span>'
+            '<textarea name="statement" required maxlength="800"></textarea></label>'
+            '<label class="dis-field"><span class="dis-label">Dlaczego (why)</span>'
+            '<textarea name="why" required maxlength="2000"></textarea></label>'
+            f'<label class="dis-field"><span class="dis-label">Powód odrzucenia (tylko przy reject)</span>'
+            f'<select name="rejection_reason"><option value="">—</option>{reasons}</select></label>'
+            '<div class="dis-field"><label class="dis-field"><span class="dis-label">Bez kodu: rodzaj i co zrobić '
+            "(tylko przy powodzie „bez kodu”)</span>"
+            f'<select name="no_code_kind"><option value="">—</option>{kinds}</select></label>'
+            '<textarea name="no_code_how" maxlength="2000" aria-label="Bez kodu: co zrobić"></textarea></div>'
+            '<label class="dis-field"><span class="dis-label">Warunek powrotu (tylko przy park), '
+            "np. „3 nowe zgłoszenia”</span>"
+            '<input type="text" name="return_when" maxlength="200"></label>'
+            '<label class="dis-field"><span class="dis-label">Oryginał (tylko przy duplicate), np. PRB-1</span>'
+            '<input type="text" name="duplicate_of" maxlength="20" pattern="PRB-[0-9]{1,9}"></label>'
+            '<div class="dd-actions">'
             '<button name="outcome" value="accepted">accept (załóż CHG)</button> '
-            '<button class="alt" name="outcome" value="parked">park</button> '
-            '<button class="alt" name="outcome" value="duplicate">duplicate</button> '
-            '<button class="warn" name="outcome" value="rejected">reject</button>'
+            '<button name="outcome" value="parked">park</button> '
+            '<button name="outcome" value="duplicate">duplicate</button> '
+            '<button class="dis-btn--danger" name="outcome" value="rejected">reject</button>'
             "</div></form></section>"
         )
     return "<h2>Zgłoszenia do triażu</h2>" + "".join(cards)
@@ -1196,37 +1280,37 @@ def _action_buttons_for(kind: str) -> str:
     """Zestaw przycisków decyzji per rodzaj pozycji (`Inbox.decide`; agent nie decyduje o pozycjach przez MCP)."""
     if kind == "gate":
         return (
-            '<div class="row">'
+            '<div class="dd-actions">'
             '<button name="outcome" value="approved">approve</button> '
-            '<button class="alt" name="outcome" value="changes_requested">changes requested</button> '
-            '<button class="warn" name="outcome" value="rejected">reject</button>'
+            '<button name="outcome" value="changes_requested">changes requested</button> '
+            '<button class="dis-btn--danger" name="outcome" value="rejected">reject</button>'
             "</div>"
         )
     if kind == "impact_review":
         return (
-            '<div class="row">'
+            '<div class="dd-actions">'
             '<button name="outcome" value="met">met</button> '
-            '<button class="alt" name="outcome" value="not_met">not met</button> '
-            '<button class="warn" name="outcome" value="unknown">unknown</button>'
+            '<button name="outcome" value="not_met">not met</button> '
+            '<button class="dis-btn--danger" name="outcome" value="unknown">unknown</button>'
             "</div>"
         )
     if kind == "problem":
         return (
-            '<div class="row">'
+            '<div class="dd-actions">'
             '<button name="outcome" value="accepted">accept (załóż CHG)</button> '
-            '<button class="warn" name="outcome" value="rejected">reject</button>'
+            '<button class="dis-btn--danger" name="outcome" value="rejected">reject</button>'
             "</div>"
         )
     if kind == "pr_ready":
-        return '<div class="row"><button name="outcome" value="reviewed">przejrzane</button></div>'
+        return '<div class="dd-actions"><button name="outcome" value="reviewed">przejrzane</button></div>'
     if kind in ("autonomy", "capture", "process"):
         return (
-            '<div class="row">'
+            '<div class="dd-actions">'
             '<button name="outcome" value="approved">approve</button> '
-            '<button class="warn" name="outcome" value="rejected">reject</button>'
+            '<button class="dis-btn--danger" name="outcome" value="rejected">reject</button>'
             "</div>"
         )
-    return '<div class="row"><button name="outcome" value="approved">approve</button></div>'
+    return '<div class="dd-actions"><button name="outcome" value="approved">approve</button></div>'
 
 
 def _render_questions(item_id: str, questions: list[Any]) -> str:
@@ -1252,13 +1336,13 @@ def _render_questions(item_id: str, questions: list[Any]) -> str:
             if q.get("other"):
                 options_html += (
                     f'<label><input type="radio" name="answer_{i}" value="__other__" required> inne:</label> '
-                    f'<input type="text" name="answer_{i}_other" maxlength="800">'
+                    f'<input type="text" name="answer_{i}_other" maxlength="800" aria-label="inne">'
                 )
-            rows.append(f'<div class="row"><label>{text}</label>{options_html}</div>')
+            rows.append(f'<fieldset class="dis-fieldset"><legend>{text}</legend>{options_html}</fieldset>')
         else:
             rows.append(
-                f'<div class="row"><label>{_escape(q)}</label>'
-                f'<input type="text" name="answer_{i}" maxlength="800" required></div>'
+                f'<label class="dis-field"><span class="dis-label">{_escape(q)}</span>'
+                f'<input type="text" name="answer_{i}" maxlength="800" required></label>'
             )
     return "".join(rows)
 
@@ -1301,7 +1385,7 @@ def _draft_body(deps: Deps, draft_id: str, token: str, *, decides: bool) -> str:
             "<small>The reason goes back to the agent for a better draft.</small></form>"
         )
     elif status == "pending":
-        actions = "<p class='read-only'>Only an editor or admin in DI Decision approves decisions.</p>"
+        actions = "<p><small>Only an editor or admin in DI Decision approves decisions.</small></p>"
     supersedes = entry.get("supersedes")
     extra = ""
     if supersedes:
@@ -1326,7 +1410,7 @@ def _decisions_body(deps: Deps, token: str) -> str:
         links = d.get("links") or {}
         chg = _escape(links.get("chg") or "")
         rows.append(
-            f'<tr><td><span class="pill">{_escape(d["id"])}</span></td>'
+            f'<tr><td><span class="dis-tag">{_escape(d["id"])}</span></td>'
             f"<td>{_escape(d.get('decision_type'))}</td>"
             f"<td>{_escape(_sanitize_text(d.get('statement'), limit=160))}</td>"
             f"<td>{chg}</td>"
@@ -1369,7 +1453,7 @@ def _operating_model_body(deps: Deps, token: str, viewer: Any, *, edit: str | No
     except operating_model.InvalidModel as e:
         return (
             "<h1>Operating model</h1>"
-            f"<p class='warn'>{_escape(str(e))}</p><p><small>Until the file is fixed nobody can decide items "
+            f'<p class="dd-warn">{_escape(str(e))}</p><p><small>Until the file is fixed nobody can decide items '
             "(<code>pdi-records operating-model check</code>).</small></p>"
         )
     admin = viewer is not None and viewer.admin and operating_model.editable(deps.registry)
@@ -1386,7 +1470,7 @@ def _operating_model_body(deps: Deps, token: str, viewer: Any, *, edit: str | No
             return ""
         return (
             f'<td><a href="/operating-model?type={_escape(dtype)}">Edit</a> '
-            '<form class="inline" method="post" action="/operating-model/rule/remove">'
+            '<form class="dd-inline" method="post" action="/operating-model/rule/remove">'
             f'<input type="hidden" name="type" value="{_escape(dtype)}">{_om_base(model)}'
             '<button type="submit">Remove</button></form></td>'
         )
@@ -1411,7 +1495,7 @@ def _operating_model_body(deps: Deps, token: str, viewer: Any, *, edit: str | No
         f"<li>{_escape(a['person']['name'])}: {_escape(a['from'])} – {_escape(a['to'])}"
         f"{' · ' + _escape(a['note']) if a.get('note') else ''} <small>(recorded by {_escape(a['by']['name'])})</small>"
         + (
-            f'<form class="inline" method="post" action="/operating-model/absences/{_escape(a["id"])}/cancel">'
+            f'<form class="dd-inline" method="post" action="/operating-model/absences/{_escape(a["id"])}/cancel">'
             '<button type="submit">Cancel</button></form>'
             if viewer is not None and (viewer.sub == a["person"]["sub"] or viewer.admin)
             else ""
@@ -1652,20 +1736,19 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
     who = _tests_started_by(r.get("started_by"))
     if who:
         parts.append(who)
-    css = "decided" if outcome == "passed" else "open"
-    out = [f'<p><span class="pill {css}">testy: {_escape(label)}</span> {" · ".join(parts)}</p>']
+    out = [f"<p>{_pill('ok' if outcome == 'passed' else 'problem', 'testy: ' + label)} {' · '.join(parts)}</p>"]
     if artifact_commit:
         if di_quality.same_commit(commit, artifact_commit):
             out.append("<p><small>ten sam commit co artefakt bramki</small></p>")
         else:
             out.append(
-                f'<p class="err">Inny commit niż artefakt bramki ({_escape(str(artifact_commit)[:12])}): '
+                f'<p class="dd-err">Inny commit niż artefakt bramki ({_escape(str(artifact_commit)[:12])}): '
                 "ten wynik nie dotyczy wersji, o którą prosi bramka.</p>"
             )
     mocked = [_escape(_sanitize_text(m, limit=200)) for m in (r.get("mocked") or [])[:50]]
     if mocked:
         out.append(
-            f'<p class="err">Atrapy zamiast: {", ".join(mocked)} — ten wynik nic nie mówi o tych zależnościach.</p>'
+            f'<p class="dd-err">Atrapy zamiast: {", ".join(mocked)} — ten wynik nic nie mówi o tych zależnościach.</p>'
         )
     failures = [f for f in (r.get("failures") or []) if isinstance(f, dict)]
     if failures:
@@ -1686,7 +1769,7 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
         tail_parts.append(f'<a href="{_escape(report)}" target="_blank" rel="noopener noreferrer">raport</a>')
     tail_parts.append(f"przebieg {_escape(r.get('execution_id'))}")
     out.append(f"<p><small>{' · '.join(tail_parts)}</small></p>")
-    return f'<div class="tests">{"".join(out)}</div>'
+    return f'<div class="dd-tests">{"".join(out)}</div>'
 
 
 _STARTED_BY_KIND = {"automation": " (automat)", "agent": " (agent)"}
@@ -1708,7 +1791,7 @@ def _tests_section(results: list[dict[str, Any]], artifact_commit: Any, *, shown
     if artifact_commit and not any(di_quality.same_commit((r.get("subject") or {}).get("commit"), artifact_commit)
                                    for r in results):  # fmt: skip
         note += (
-            f'<p class="err">Brak wyniku testów dla commita artefaktu bramki ({_escape(str(artifact_commit)[:12])})'
+            f'<p class="dd-err">Brak wyniku testów dla commita artefaktu bramki ({_escape(str(artifact_commit)[:12])})'
             " — poniższe dotyczą innych commitów.</p>"
         )
     return note + body
@@ -1723,11 +1806,11 @@ def _owners_html(deps: Deps, change: Any) -> str:
     if found.get("missing") == "organizacja nie ma katalogu usług":
         return ""
     if not found["services"]:
-        return f'<p class="owners"><small>Właściciel usługi: nieznany — {_escape(found["missing"])}.</small></p>'
+        return f'<p class="dd-owners"><small>Właściciel usługi: nieznany — {_escape(found["missing"])}.</small></p>'
     lines = [_sanitize_text(service_catalog.owner_line(r), limit=300) for r in found["services"][:10]]
     rows = "".join(f"<li>{_escape(line)}</li>" for line in lines)
     return (
-        f'<div class="owners"><p>Właściciel usługi (katalog usług):</p><ul>{rows}</ul>'
+        f'<div class="dd-owners"><p>Właściciel usługi (katalog usług):</p><ul>{rows}</ul>'
         f"<p><small>{_escape(service_catalog.NOTE)}</small></p></div>"
     )
 
@@ -1766,7 +1849,7 @@ def _choice_html(deps: Deps, change: Any) -> str:
         for c in found[:10]
     )
     return (
-        f'<div class="err"><p>Plan wybiera opcję {_escape(choice.label)} '
+        f'<div class="dd-err"><p>Plan wybiera opcję {_escape(choice.label)} '
         f"„{_escape(_sanitize_text(choice.name, limit=200))}”, którą odrzuciła decyzja zmiany:</p><ul>{rows}</ul>"
         "<p><small>Wybór w plan.md (Options considered) przeczy decyzji w mocy: zmień wybór albo zaproponuj "
         "zastąpienie decyzji z nowym powodem. Porównanie po nazwie opcji — sprawdź, czy to ta sama opcja.</small></p>"
@@ -1788,6 +1871,7 @@ def _change_tests_html(deps: Deps, change: str, state: dict[str, Any]) -> str:
 
 
 _RISK_LABEL = {"low": "niskie", "medium": "średnie", "high": "wysokie"}
+_RISK_PILL = {"low": "neutral", "medium": "waiting", "high": "problem"}
 
 
 def _risk_html(item: dict[str, Any]) -> str:
@@ -1801,7 +1885,7 @@ def _risk_html(item: dict[str, Any]) -> str:
         if isinstance(i, dict)
     )
     return (
-        f'<p><span class="pill">ryzyko: {_RISK_LABEL[risk["level"]]}</span> '
+        f"<p>{_pill(_RISK_PILL[risk['level']], 'ryzyko: ' + _RISK_LABEL[risk['level']])} "
         "<small>ocena doradcza (tf risk), bramki bez zmian</small></p>" + (f"<ul>{rows}</ul>" if rows else "")
     )
 
@@ -2012,27 +2096,47 @@ def make_server(
 
     Z `public_url` (konsola jako usługa, tylko z `suite`) adres powrotu, `Origin`/`Referer` i `Host` są tym adresem,
     a ciasteczka mają `Secure`."""
-    nonce = secrets.token_urlsafe(16)
     if public_url is not None and suite is None:
         raise ValueError("publiczny adres konsoli tylko z logowaniem przez suitę")
     if suite is not None:
         token = SUITE_LINK_TOKEN
     cookie_attrs = "HttpOnly; SameSite=Lax" + ("; Secure" if public_url else "")
+    suite_organization = suite.config.organization if suite is not None else ""
     public_host = urlsplit(public_url).netloc if public_url else None
 
     def _csp() -> str:
+        # Bez skryptu i bez stylu w treści strony: arkusz, czcionka i znak tylko spod /assets/ (D2).
         return (
-            "default-src 'none'; "
-            "style-src 'self' 'unsafe-inline'; "
-            f"script-src 'self' 'nonce-{nonce}'; "
-            "connect-src 'self'; "
-            "img-src 'self' data:; "
-            "form-action 'self'; "
-            "base-uri 'none'"
+            "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; "
+            "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
         )
 
     class Handler(BaseHTTPRequestHandler):
         session: suite_login.Session | None = None
+        token_ok = False  # tryb lokalny: żądanie niosło poprawny token (w adresie albo w polu formularza)
+
+        def _chrome(self) -> Chrome | None:
+            """Powłoka dla osoby, która weszła (sesja suity albo token); dla pozostałych strona bez menu."""
+            if suite is not None and self.session is None:
+                return None
+            if suite is None and not self.token_ok:
+                return None
+            counts: dict[str, int] = {}
+            try:
+                counts = {"inbox": len(deps.inbox.items(status="open")), "problems": _triage_waiting(deps)}
+            except (OSError, ValueError, LookupError):
+                counts = {}  # liczniki to dodatek: strona (także strona błędu) ma się pokazać bez nich
+            active = _menu_key(urlsplit(self.path).path)
+            if self.session is None:
+                return Chrome(token=token, active=active, counts=counts)
+            role = "Admin" if self.session.admin else "Editor" if self.session.access == "decide" else "Viewer"
+            return Chrome(
+                active=active, counts=counts, organization=suite_organization,
+                person=self.session.name, role=role, read_only=self.session.access != "decide",
+            )  # fmt: skip
+
+        def _page(self, title: str, body: str) -> str:
+            return _render_page(title, body, self._chrome())
 
         def _cookie(self, name: str) -> str:
             jar: SimpleCookie = SimpleCookie()
@@ -2140,17 +2244,24 @@ def make_server(
             url = urlsplit(self.path)
             params = {k: v[-1] for k, v in parse_qs(url.query).items() if v}
             given = params.get("t", "")
+            if url.path.startswith(console_assets.PREFIX):
+                # Arkusz, czcionka i znak: bez tokenu i sesji (strona logowania i strony błędów też ich potrzebują).
+                found = console_assets.asset(url.path)
+                if found is None:
+                    return self._html(404, "<h1>404</h1>")
+                return self._raw(200, found.body, found.content_type, cache="public, max-age=31536000, immutable")
             if suite is not None:
                 if self._suite_get(url.path, params):
                     return None
             elif not _token_ok(token, given):
                 return self._html(404, "<h1>404</h1><p>Brak takiej strony.</p>")
+            self.token_ok = suite is None
 
             path = url.path
             try:
                 if path == "/now":
                     body = _now_body(deps, token, params.get("who", ""), clock())
-                    return self._html(200, _render_page("Now", body, nonce=nonce, token=token))
+                    return self._html(200, self._page("Now", body))
                 if path == "/discuss/results" and suite is not None:
                     # Wyniki pokoju sprintdecka: podgląd; zapis dopiero formularzem z tej strony (POST).
                     try:
@@ -2168,33 +2279,29 @@ def make_server(
                     preview = _room_results_preview(
                         deps, results, decides=decides, d=params.get("d", ""), s=params.get("s", "")
                     )
-                    return self._html(200, _render_page("Results from sprintdeck", preview, nonce=nonce, token=token))
+                    return self._html(200, self._page("Results from sprintdeck", preview))
                 if path == "/discuss":
                     body = _discuss_body(deps, self.session, clock(), token if suite is None else "")
-                    return self._html(200, _render_page("Discuss with team", body, nonce=nonce, token=token))
+                    return self._html(200, self._page("Discuss with team", body))
                 if path == "/" or path == "/board":
-                    return self._html(200, _render_page("Tablica", _board_body(deps, token), nonce=nonce, token=token))
+                    return self._html(200, self._page("Tablica", _board_body(deps, token)))
                 if path == "/inbox":
-                    return self._html(
-                        200, _render_page("Skrzynka", _inbox_body(deps, token, self.session), nonce=nonce, token=token)
-                    )
+                    return self._html(200, self._page("Skrzynka", _inbox_body(deps, token, self.session)))
+                if path == "/problems":
+                    return self._html(200, self._page("Problem reports", _problems_body(deps, token)))
                 if path == "/decisions":
-                    return self._html(
-                        200, _render_page("Decyzje", _decisions_body(deps, token), nonce=nonce, token=token)
-                    )
+                    return self._html(200, self._page("Decyzje", _decisions_body(deps, token)))
                 if path == "/autonomy":
-                    return self._html(
-                        200, _render_page("Autonomia", _autonomy_body(deps, token), nonce=nonce, token=token)
-                    )
+                    return self._html(200, self._page("Autonomia", _autonomy_body(deps, token)))
                 if path == "/operating-model":
                     body = _operating_model_body(deps, token, self.session, edit=params.get("type"))
-                    return self._html(200, _render_page("Operating model", body, nonce=nonce, token=token))
+                    return self._html(200, self._page("Operating model", body))
                 if path == "/flow":
                     body = _flow_body(deps, token, clock())
-                    return self._html(200, _render_page("Przepływ", body, nonce=nonce, token=token))
+                    return self._html(200, self._page("Przepływ", body))
                 if path == "/drafts":
-                    return self._html(200, _render_page("Drafts", _drafts_body(deps, token if suite is None else ""),
-                                                        nonce=nonce, token=token))  # fmt: skip
+                    body = _drafts_body(deps, token if suite is None else "")
+                    return self._html(200, self._page("Drafts", body))
                 draft_page = re.match(r"^/drafts/(DRF-[0-9]{1,9})$", path)
                 if draft_page is not None:
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
@@ -2202,7 +2309,7 @@ def make_server(
                         body = _draft_body(deps, draft_page.group(1), token if suite is None else "", decides=decides)
                     except drafts.DraftNotFound:
                         return self._html(404, "<h1>404</h1><p>No such draft.</p>")
-                    return self._html(200, _render_page(draft_page.group(1), body, nonce=nonce, token=token))
+                    return self._html(200, self._page(draft_page.group(1), body))
                 if path.startswith("/trace/"):
                     return self._trace_route(path, params, token)
                 if path == "/sse/progress":
@@ -2222,9 +2329,7 @@ def make_server(
             if not re.match(r"^CHG-[0-9]+$", change):
                 return self._html(404, "<h1>404</h1>")
             if len(parts) == 3:
-                return self._html(
-                    200, _render_page(f"Ślad {change}", _trace_body(deps, change, token), nonce=nonce, token=token)
-                )
+                return self._html(200, self._page(f"Ślad {change}", _trace_body(deps, change, token)))
             action = parts[3]
             if action == "file":
                 if deps.files is None:
@@ -2371,6 +2476,7 @@ def make_server(
 
             if suite is None and not _token_ok(token, one("t")):
                 return self._html(404, "<h1>404</h1>")
+            self.token_ok = suite is None
             if agents_action is not None:
                 try:
                     if agents_action.group(1) == "pause":
@@ -2497,9 +2603,9 @@ def make_server(
                     f"{_escape(result['decision']['statement'])}</p>"
                 )
             if warning:
-                info += f"<p class='warn'>{_escape(warning)}</p>"
+                info += f'<p class="dd-warn">{_escape(warning)}</p>'
             info += f'<p><a href="{back}">wróć do skrzynki</a></p>'
-            return self._html(200, _render_page("Decyzja zapisana", info, nonce=nonce, token=token))
+            return self._html(200, self._page("Decyzja zapisana", info))
 
         def _triage_authority(self, problem_id: str, draft: Decision) -> Decision | None:
             """N1: triaż zgłoszenia (typ `triage`) według operating modelu: szkic z `authority` albo odpowiedź
@@ -2605,7 +2711,7 @@ def make_server(
                 return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
             t = f"?t={_escape(one('t'))}" if suite is None else ""
             info += f'<p><a href="/drafts{t}">all drafts</a></p>'
-            return self._html(200, _render_page("Draft", info, nonce=nonce, token=token))
+            return self._html(200, self._page("Draft", info))
 
         def _stale(self, problem_id: str, one: Callable[[str], str]) -> None:
             """DV6: decyzja o porzuconym zgłoszeniu — ten sam `ProblemStore.review_stale` co MCP."""
@@ -2700,8 +2806,8 @@ def make_server(
             )
             if change:
                 info += f'<p>Zmiana <a href="/trace/{_escape(change)}?t={_escape(token)}">{_escape(change)}</a>.</p>'
-            info += f'<p><a href="/inbox?t={_escape(token)}">wróć do skrzynki</a></p>'
-            return self._html(200, _render_page("Decyzja zapisana", info, nonce=nonce, token=token))
+            info += f'<p><a href="/problems?t={_escape(token)}">wróć do zgłoszeń</a></p>'
+            return self._html(200, self._page("Decyzja zapisana", info))
 
         def _team(self, item_id: str, action: str, fields: Mapping[str, list[str]], one: Callable[[str], str]) -> None:
             """„Ask team” (T4): `ask` i `close-ask` — decydent, `answer` — zapytany; potem z powrotem do skrzynki."""
@@ -2773,22 +2879,7 @@ def make_server(
             return None
 
         def _html(self, status: int, body: str) -> None:
-            page = body if body.startswith("<!doctype") else _render_page("pdi", body, nonce=nonce)
-            if self.session is not None:
-                # Kto jest zalogowany (tryb suity) i wylogowanie — formularz bez skryptu, ten sam Origin co reszta.
-                level = "decyduje" if self.session.access == "decide" else "tylko odczyt"
-                who = (
-                    f'<div class="who">{_escape(self.session.name)} · {level} '
-                    '<form method="post" action="/logout" style="display:inline">'
-                    '<button type="submit">Wyloguj</button></form></div>'
-                )
-                if self.session.access != "decide":
-                    # Rola viewer: przyciski decyzji schowane (serwer i tak odmawia, 403), z wyjaśnieniem.
-                    who += (
-                        '<p class="read-only">Masz rolę viewer w DI Decision: decyzje podejmuje editor albo admin.</p>'
-                        "<style>form[action*='/decide'],form[action*='/triage'],form[action*='/stale']{display:none}</style>"
-                    )
-                page = page.replace("<main>", f"<main>{who}", 1)
+            page = body if body.startswith("<!doctype") else self._page(_status_title(status), body)
             data = page.encode("utf-8")
             self.send_response(status)
             self.send_header("content-type", "text/html; charset=utf-8")
@@ -2800,10 +2891,12 @@ def make_server(
             self.end_headers()
             self.wfile.write(data)
 
-        def _raw(self, status: int, data: bytes, content_type: str) -> None:
+        def _raw(self, status: int, data: bytes, content_type: str, *, cache: str = "") -> None:
             self.send_response(status)
             self.send_header("content-type", content_type)
             self.send_header("content-length", str(len(data)))
+            if cache:
+                self.send_header("cache-control", cache)
             self.send_header("content-security-policy", _csp())
             self.send_header("x-frame-options", "DENY")
             self.send_header("referrer-policy", "same-origin")

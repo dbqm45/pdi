@@ -255,6 +255,21 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 - **Ryzyka:** `console.py` jest duży, a testy sprawdzają teksty i znaczniki: P1 zmienia znaczniki, P3 teksty.
   Konsola lokalna musi wyglądać tak samo bez internetu. Rola `viewer` chowa dziś formularze drugim blokiem
   `<style>`; po zaostrzeniu CSP musi to robić klasa na `<body>`.
+- **P1 (2026-12-10, `dbqm45/pdi#302`).** Pin `f4b0306` (`tools/design-pin.json`, `tools/sync_design.py`, krok w CI),
+  kopia w `src/pdi/console_assets/design/` (tokeny, `components.css`, Inter, ikony, znak `di-decision`). `/assets/` z
+  białej listy: arkusz (tokeny, wspólne klasy, `console.css`), dwa pliki czcionki i znak, każdy ze skrótem treści w
+  nazwie i `Cache-Control: immutable`, bez tokenu i sesji. CSP: `default-src 'none'; style-src 'self'; font-src
+  'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`; w stronach nie ma `<style>`,
+  `style=` ani skryptu. Powłoka `dis-*` z dwiema grupami menu (D1) i licznikami, organizacja i osoba z rolą (D3; w
+  trybie lokalnym „Local”), menu składane na telefonie. Strona `/problems` (triaż i zgłoszenia porzucone) wyjęta ze
+  skrzynki. Stany jako `dis-pill` (ikona i słowo), klucze i rodzaje jako `dis-tag`, karty `dis-card`, pasy tablic
+  jako `dis-frame`, filtry jako `dis-tab`, tabele jako `dis-table` w `dis-scroll`; pola formularzy mają etykiety
+  związane z kontrolką. Odpowiedź dla kogoś bez tokenu albo sesji to sama karta (`dis-solo`), bez menu. Adresy, role
+  i reguły zapisu bez zmian.
+- **Zostaje po P1.** Teksty stron są jeszcze mieszane (P3; menu i nowa strona są już po angielsku, `lang` zmieni P3).
+  Na listach żaden przycisk nie jest czarny: główny przycisk dostanie strona bramki (D4, P4), bo karta na liście
+  ma kilka równorzędnych decyzji. Link „zdecyduj w skrzynce” z tablicy Now prowadzi pod `/inbox/<id>`, którego
+  konsola nie ma (było tak przed P1; P4 skieruje go na stronę bramki). Przełącznik aplikacji i Connected: P5.
 
 ### 6.3 DI Release (ShipScope)
 
@@ -346,7 +361,7 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
 | 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
-| 3 | pdi | P1–P5 | 2 (sprawdzony arkusz), D1–D4 |
+| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302` | 2 (sprawdzony arkusz), D1–D4 |
 | 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
 | 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
 | 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |
@@ -391,6 +406,7 @@ Kroki 4–7 nie zależą od siebie i mogą iść równolegle: krok 2 potwierdzi�
 - `suite.yaml` w `di-contract` podawał di-identity 0.1.31 przy wdrożonym 0.1.37. Zapis 0.1.38 jest w
   `dbqm45/di-contract#87`, a tag do wdrożenia w `dbqm45/di-deploy#27`.
 - `docs/index.html` w ShipScope ma `lang="pl"` przy angielskim interfejsie (wejdzie w S2).
-- Opis modułu `src/pdi/console.py` mówi o statycznym pliku JS z `nonce`, którego konsola nie ma (wejdzie w P1).
+- Opis modułu `src/pdi/console.py` mówił o statycznym pliku JS z `nonce`, którego konsola nie ma: poprawione w P1
+  (`dbqm45/pdi#302`).
 - W DI Definition produkcyjne CSP blokuje import czcionki z Google, więc aplikacja pokazuje dziś czcionkę zastępczą
   (zniknie w Q1).

@@ -22,6 +22,9 @@ jobs:
       - name: contract/ is the pinned copy of dbqm45/di-contract
         if: matrix.python == '3.13'
         run: python3 tools/sync_contract.py check
+      - name: src/pdi/console_assets/design/ is the pinned copy of the suite's look
+        if: matrix.python == '3.13'
+        run: python3 tools/sync_design.py check
       - run: uv run pytest
       - run: uv run ruff check src tests
       - run: uv run ruff format --check src tests
