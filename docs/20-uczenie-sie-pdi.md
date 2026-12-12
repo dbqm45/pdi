@@ -1,6 +1,6 @@
 # Trwałe uczenie się pdi — lekcje zamiast douczania modelu
 
-Data: 2026-12-12 · Status: **propozycja do dyskusji**, nic nie jest przyjęte ani zbudowane · Powiązane:
+Data: 2026-12-12 · Status: **propozycja do dyskusji; odpowiedzi na pytania z §8 przyjęte 2026-12-12 (DM4–DM7)**, nic nie jest zbudowane · Powiązane:
 [pdi jako agent](18-pdi-jako-agent.md), [pamięć decyzji suity](19-pamiec-decyzji-suity.md) (DM1–DM3),
 [licznik akceptacji (A3)](plan-a3-licznik-akceptacji.md), [bramki do uproszczenia (DV1)](plan-dv1-bramki-do-uproszczenia.md),
 [ocena skutku (F5)](plan-f5-ocena-skutku.md), [operating model](16-operating-model.md).
@@ -142,16 +142,17 @@ Preferencje organizacji (§5.2 p. 4) przy okazji, gdy pojawi się konkretna potr
 
 ## 8. Otwarte pytania z rekomendacjami
 
-Wszystkie cztery **[do decyzji]**; poniżej rekomendacja i powód.
+Wszystkie cztery rekomendacje przyjęte przez właściciela 2026-12-12 jako DM4–DM7 ([decyzje](decyzje.md)).
+Poniżej rekomendacja i powód.
 
-**1. Osobny zapis czy decyzja typu `agent.lesson`?** Rekomendacja: **decyzja typu `agent.lesson`.**
+**1. Osobny zapis czy decyzja typu `agent.lesson`?** Przyjęte (DM4): **decyzja typu `agent.lesson`.**
 Lekcja jest decyzją („agent od teraz robi X, bo Y”), więc dostaje za darmo wszystko, co decyzja już ma: skrzynkę,
 `authority`, `review_by`, `invalidated_if` w założeniach, `supersedes`, walidator, wyszukiwanie i ślad audytu. Osobny
 zapis oznaczałby drugi cykl życia do zbudowania i utrzymania, a jedna osoba utrzymuje suitę. Zgodne z DM1: jeden
 model zamiast wielu. Do zrobienia w kontrakcie: zakres lekcji (typy decyzji, których dotyczy) obok `applies_to`
 (dziś ścieżki i komponenty), a wyszukiwanie decyzji domyślnie bez lekcji, żeby nie zaśmiecały wyników.
 
-**2. Kto zatwierdza lekcje?** Rekomendacja: `agent.lesson` jako **typ chroniony** w operating modelu (nigdy poniżej
+**2. Kto zatwierdza lekcje?** Przyjęte (DM5): `agent.lesson` jako **typ chroniony** w operating modelu (nigdy poniżej
 poziomu 3, DA2), a zatwierdza:
 - lekcję dotyczącą jednego typu decyzji — decydent tego typu (§5.3);
 - pozostałe (preferencje, proces, kalibracja) — **właściciel konta agenta** (DI4).
@@ -160,11 +161,11 @@ Dlaczego typ chroniony: inaczej agent mógłby w przyszłości sam zatwierdzać 
 kontroli. Dlaczego właściciel agenta: DI4 już robi z niego osobę odpowiedzialną za agenta, a lekcje zmieniają
 zachowanie agenta. Nie trzeba nowej roli.
 
-**3. Domyślny termin przeglądu?** Rekomendacja: **90 dni**, z możliwością zmiany dla typu w operating modelu (jak
+**3. Domyślny termin przeglądu?** Przyjęte (DM6): **90 dni**, z możliwością zmiany dla typu w operating modelu (jak
 terminy dziś). Ten sam rytm co przegląd konta agenta (DI4), więc oba przeglądy mogą iść razem: właściciel raz na
 kwartał patrzy na konto agenta i jego lekcje. Lekcja nieużyta przez 90 dni jest proponowana do wycofania.
 
-**4. Czy zewnętrzni asystenci widzą lekcje?** Rekomendacja: **tak, z tymi samymi uprawnieniami co decyzje**, zawsze
+**4. Czy zewnętrzni asystenci widzą lekcje?** Przyjęte (DM7): **tak, z tymi samymi uprawnieniami co decyzje**, zawsze
 ze źródłem. Gdyby lekcje znał tylko agent pdi, Rovo czy Copilot odpowiadałyby inaczej niż pdi w tej samej sprawie,
 czyli w organizacji byłyby dwie prawdy, a DM2 ma tego unikać. Wrażliwość rozwiązuje odpowiedź na pytanie 1: lekcja
 jest decyzją, więc obowiązują ją te same uprawnienia co decyzje, bez osobnych reguł. Organizacja może wyłączyć
