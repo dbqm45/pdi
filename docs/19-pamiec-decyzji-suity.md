@@ -1,6 +1,6 @@
 # pdi jako pamięć decyzji suity (Decision Memory)
 
-Data: 2026-12-12 · Status: **kierunek przyjęty 2026-12-12 (DM1): pamięć decyzji, nie ogólna pamięć firmy**;
+Data: 2026-12-12 · Status: **kierunek przyjęty 2026-12-12 (DM1): pamięć decyzji, nie ogólna pamięć firmy; dostęp z dowolnego asystenta i kanału (DM2, DM3)**;
 architektura i kroki to propozycja do dyskusji · Powiązane: [pdi jako agent](18-pdi-jako-agent.md),
 [analiza konkurencji](10-analiza-konkurencji.md), [propozycja wartości](11-propozycja-wartosci.md),
 [wyszukiwarka decyzji suity (D4)](plan-d4-wyszukiwanie-suity.md), [tożsamość suity](17-tozsamosc-suity.md).
@@ -94,6 +94,55 @@ nie obowiązują, to jest powód, żeby wrócić do tematu, a nie powód, żeby 
 > (12 listopada) — pozostajemy przy obecnym mechanizmie; zastąpiona przez DEC-57. Między nimi: propozycja z
 > 25 listopada (nie decyzja).
 
+### 5.3. pdi do włączenia wszędzie (DM2, DM3)
+
+Przyjęte 2026-12-12: **pdi nie wybiera pierwszego asystenta ani drugiego kanału.** Różne organizacje mają różne
+narzędzia, więc pdi musi dać się włączyć w dowolnym miejscu. Rdzeń pdi nie wie, kto go pyta ani z jakiego kanału
+przyszła informacja.
+
+**Asystenci: otwarte standardy zamiast konektora do konkretnego dostawcy (DM2).** pdi wystawia trzy wejścia:
+
+| Wejście | Dla kogo | Stan |
+|---|---|---|
+| zdalny MCP z OAuth suity | każdy asystent albo agent, który obsługuje MCP | działa lokalnie ([plan](plan-mcp-zdalny.md)); publicznie po hostingu |
+| HTTP API z opisem OpenAPI | asystenci i automaty bez MCP (akcje, wtyczki, własne integracje) | `/api/v1/inbox`, `/decisions/changes`, `/context` są (`read_api.py`); brakuje wyszukiwania decyzji i opisu OpenAPI |
+| zdarzenia kontraktu (podpisane webhooki) | aplikacje, które same wysyłają decyzje i zgłoszenia albo chcą o nich wiedzieć | wejście jest (`pdi-receiver`); wyjście częściowo (`outbox/`) |
+
+Każde wejście ma te same zasady: token osoby (albo agenta z właścicielem, DI4), uprawnienia osoby, a nie asystenta,
+odpowiedź ze źródłem i statusem. Sprawdzian: pdi działa z co najmniej dwoma różnymi asystentami bez kodu pisanego
+pod któregokolwiek z nich.
+
+**Kanały: adaptery wokół jednego rdzenia (DM3).** Każdy kanał (Slack, Teams, Jira, Confluence, GitHub, GitLab…) to
+adapter, który robi dwie rzeczy:
+
+1. **tłumaczy wydarzenia ze źródła na zdarzenia kontraktu:** szkic decyzji z cytatem (`decision.recorded`),
+   zgłoszenie (`problem.reported`);
+2. **pokazuje odpowiedzi pdi na miejscu:** ostrzeżenie, przypomnienie, przycisk zatwierdzenia, link do decyzji.
+
+DI Channels (Slack) jest pierwszym adapterem i wzorcem dla kolejnych. Kolejne powstają w kolejności, której
+potrzebuje pierwszy klient, a nie według z góry ustalonej listy. Żeby to działało, potrzebny jest **kontrakt
+adaptera**, czyli minimum, które każdy adapter musi dostarczyć:
+
+- tożsamość osoby powiązaną z `sub` z suity (bez tego nie ma `authority` ani uprawnień);
+- link do miejsca w źródle;
+- uprawnienia ze źródła: kto może zobaczyć cytat (prywatny kanał, zamknięty projekt);
+- znacznik, że wiadomość jest „nie do zapisu”.
+
+### 5.4. Komentarz w PR: ostrzegać czy blokować
+
+Otwarte. **Rekomendacja:** domyślnie tylko ostrzeżenie. Blokada (wymagany check) jako ustawienie organizacji w
+operating modelu, nie jako zachowanie pdi:
+
+- organizacja włącza ją tylko dla wybranych decyzji, np. z `reversibility: one_way` albo jawnie oznaczonych jako
+  wymuszane;
+- dopiero gdy alarmy w PR są trafne, np. co najmniej 90% w ostatnich 30 (wartość do ustalenia, jak w DA2);
+- zablokowany PR odblokowuje człowiek na dwa sposoby: nowa decyzja zastępuje starą albo jawne „świadomie
+  odchodzę od DEC-n”, zapisane jako decyzja z uzasadnieniem.
+
+Dlaczego tak: fałszywa blokada kosztuje dużo (ludzie wyłączają narzędzie, które przeszkadza w pracy), a fałszywe
+ostrzeżenie mało. Różne firmy mają różną tolerancję, więc decyzja należy do organizacji. Pdi dostarcza tylko danych
+o trafności, na których można ją oprzeć.
+
 ## 6. Proponowana kolejność
 
 1. **Decision Intelligence na tym, co jest.** Odpowiedzi `find_decisions` zawsze ze stanem aktualnym i łańcuchem
@@ -101,11 +150,12 @@ nie obowiązują, to jest powód, żeby wrócić do tematu, a nie powód, żeby 
    W dużej części już zrobione (D4, `applies_to`).
 2. **Strażnik założeń** (dokument 18, krok 1).
 3. **Komentarz w PR przy konflikcie z `applies_to`.** Przez aplikację GitHub produktu (DS4, DS4a), tylko odczyt
-   plików PR i jeden komentarz; bez blokowania merge'a na start.
-4. **pdi jako źródło dla zewnętrznych asystentów.** Zdalny serwer MCP ([plan](plan-mcp-zdalny.md)) z tokenem
-   organizacji i uprawnieniami osoby; opis dla administratorów Rovo i Copilota, jak podłączyć pdi.
-5. **Konektory do miejsc, gdzie zapadają decyzje:** Jira i Confluence (ADR-y, komentarze z ustaleniami), z
-   szkicem decyzji z cytatem w skrzynce, jak `/decisions-from` dla Slacka.
+   plików PR i jeden komentarz; tylko ostrzeżenie (§5.4).
+4. **pdi do włączenia wszędzie (§5.3).** Zdalny MCP publicznie; wyszukiwanie decyzji w HTTP API i opis OpenAPI;
+   jedna ogólna instrukcja podłączenia dla administratorów, bez instrukcji pod konkretnego dostawcę. Sprawdzian: dwa
+   różne asystenty bez kodu pod żadnego z nich.
+5. **Kontrakt adaptera kanału (§5.3)** opisany na przykładzie DI Channels; kolejne adaptery według potrzeb
+   pierwszego klienta.
 
 ## 7. Wymagania SaaS
 
@@ -130,9 +180,11 @@ DA4). Dla pamięci decyzji to oznacza:
 
 ## 9. Otwarte pytania
 
-- **[do decyzji]** Który zewnętrzny asystent jest pierwszy do sprawdzenia (Rovo, M365 Copilot, Glean)? Od tego
-  zależy, który konektor i który opis podłączenia powstaną najpierw.
-- **[do decyzji]** Czy komentarz w PR ma kiedyś blokować merge (wymagany check), czy zawsze tylko ostrzegać?
-- **[do decyzji]** Jira i Confluence czy Teams jako drugi kanał po Slacku?
+- ~~Który zewnętrzny asystent pierwszy?~~ Rozstrzygnięte 2026-12-12 (DM2): żaden wybrany; pdi przez otwarte
+  standardy (§5.3).
+- ~~Jira i Confluence czy Teams jako drugi kanał?~~ Rozstrzygnięte 2026-12-12 (DM3): kanały jako adaptery,
+  kolejność według potrzeb klienta (§5.3).
+- **[do decyzji]** Czy komentarz w PR ma kiedyś blokować merge? Rekomendacja w §5.4: domyślnie ostrzeżenie,
+  blokada jako ustawienie organizacji po danych o trafności.
 - Czy wyszukiwanie semantyczne (pgvector) jest potrzebne, czy wystarczy obecne wyszukiwanie po polach z D4?
   Sprawdzić na zapytaniach z walidacji na sobie, zanim powstanie indeks.
