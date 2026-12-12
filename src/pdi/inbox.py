@@ -636,6 +636,7 @@ class Inbox:
             decision=decision,
             open_pairs={(i["decision"], i["assumption"]["statement"]): i["id"] for i in open_items},
             recent_for_decider=self._guardian_recent(str((decision or {}).get("decided_by") or "")),
+            stopped=guardian.stop_reason(guardian.items(self.registry), guardian.read_log(self.registry)),
         )
         assert entry is not None and decision is not None  # noqa: S101 — sprawdzone w check_proposal
         at = _iso(self.registry.now())
@@ -692,6 +693,17 @@ class Inbox:
         ]
         warning = self.registry.commit(touched, f"guardian {signal_id} → {decision}: dismissed")
         return {"route": "dismissed", **({"warning": warning} if warning else {})}
+
+    def guardian_resume(self, reason: str) -> dict[str, Any]:
+        """Wznowienie strażnika po przeglądzie metody (DM9): wpis `resumed` w logu; kryterium zatrzymania liczy
+        od tej chwili. Tylko człowiek (`pdi-records guardian resume`), nie narzędzie MCP."""
+        reason = " ".join(str(reason or "").split())
+        if not reason:
+            raise ValueError("Wznowienie strażnika wymaga powodu (co zmieniono w metodzie).")
+        at = _iso(self.registry.now())
+        path = guardian.append_log(self.registry, {"at": at, "route": "resumed", "reason": reason[:300]})
+        warning = self.registry.commit([path], "guardian: wznowiony")
+        return {"resumed_at": at, **({"warning": warning} if warning else {})}
 
     def _guardian_recent(self, decider: str) -> int:
         """Pozycje strażnika wysłane decydentowi w ostatnim tygodniu (budżet DM9)."""

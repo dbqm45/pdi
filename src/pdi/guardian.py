@@ -25,7 +25,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Iterable
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, TypeAlias
 
@@ -52,6 +54,14 @@ MAX_REASONING = 1000
 LEVELS = (0, 1, 2, 3)
 ROUTES = {0: "log", 1: "digest", 2: "inbox", 3: "inbox"}
 MAX_CANDIDATES = 10
+# Miary i kryterium zatrzymania (plan §Miary, DM9) — zapisane przed pierwszym uruchomieniem, nie zmieniane po fakcie.
+WINDOW = 30  # trafność i szum z ostatnich 30 ocenionych pozycji
+TARGET_ACCURACY = 0.60
+TARGET_NOISE = 0.25
+STOP_AFTER = 30
+STOP_ACCURACY = 0.40
+STOP_NOISE = 0.40
+NOISE = ("inaccurate", "irrelevant")
 SIGNAL_EVENTS = ("metric.breached", "tests.completed")
 PASSED = "passed"
 # Siła powiązania: mniejsza liczba — silniejsze.
@@ -239,9 +249,11 @@ def watch(registry: Registry, signal: Signal) -> Path | None:
         return None
     signal = _with_change_repos(registry, signal)
     found = candidates(signal, registry.decisions(), catalog=_catalog(registry))
-    if not found:
-        return None
-    entry = {"signal": signal, "candidates": found, "queued_at": registry.now().strftime("%Y-%m-%dT%H:%M:%SZ")}
+    if not found:  # do miary „odsetek sygnałów z kandydatami”: sam wpis w logu, bez kolejki
+        return append_log(
+            registry, {"at": _stamp(registry.now()), "signal_source": signal["id"], "route": "no_candidates"}
+        )
+    entry = {"signal": signal, "candidates": found, "queued_at": _stamp(registry.now())}
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with path.open("x", encoding="utf-8") as f:
@@ -250,6 +262,10 @@ def watch(registry: Registry, signal: Signal) -> Path | None:
     except FileExistsError:
         return None
     return path
+
+
+def _stamp(at: datetime) -> str:
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def pending(registry: Registry) -> list[dict[str, Any]]:
@@ -268,8 +284,93 @@ def pending_report(registry: Registry) -> dict[str, Any]:
     return {
         "count": len(signals),
         "oldest_queued_at": signals[0]["queued_at"] if signals else None,
+        "stopped": stop_reason(items(registry), read_log(registry)),
         "signals": signals,
     }
+
+
+# --- miary i kryterium zatrzymania (krok 6; plan §Miary, DM9) ---
+
+
+def items(registry: Registry) -> list[dict[str, Any]]:
+    """Wszystkie pozycje strażnika w skrzynce (otwarte i zamknięte)."""
+    from pdi.inbox import Inbox  # skrzynka importuje ten moduł
+
+    return [i for i in Inbox(registry).items(status=None) if i.get("kind") == KIND]
+
+
+def _share(part: int, whole: int) -> float | None:
+    return round(part / whole, 3) if whole else None
+
+
+def _rated(found: list[dict[str, Any]], since: str = "") -> list[dict[str, Any]]:
+    """Zamknięte pozycje strażnika z oceną trafności, od najstarszego zamknięcia."""
+    rated = [
+        i
+        for i in found
+        if i.get("kind") == KIND and i.get("accuracy") in ACCURACY and str(i.get("decided_at") or "") > since
+    ]
+    return sorted(rated, key=lambda i: (str(i.get("decided_at")), str(i["id"])))
+
+
+def _resumed_at(log: list[dict[str, Any]]) -> str:
+    return max((str(line.get("at") or "") for line in log if line.get("route") == "resumed"), default="")
+
+
+def stop_reason(found: list[dict[str, Any]], log: list[dict[str, Any]]) -> str | None:
+    """Kryterium zatrzymania (DM9): po 30 ocenionych pozycjach od ostatniego wznowienia trafność poniżej 40% albo szum
+    powyżej 40% → tryb tylko-log; powód albo None. Wznowienie (`resumed` w logu) zaczyna liczenie od nowa."""
+    rated = _rated(found, _resumed_at(log))
+    if len(rated) < STOP_AFTER:
+        return None
+    last = Counter(str(i["accuracy"]) for i in rated[-STOP_AFTER:])
+    accuracy = last["accurate"] / STOP_AFTER
+    noise = sum(last[a] for a in NOISE) / STOP_AFTER
+    broken = []
+    if accuracy < STOP_ACCURACY:
+        broken.append(f"trafność {accuracy:.0%} < {STOP_ACCURACY:.0%}")
+    if noise > STOP_NOISE:
+        broken.append(f"szum {noise:.0%} > {STOP_NOISE:.0%}")
+    if not broken:
+        return None
+    return f"po {STOP_AFTER} ocenionych pozycjach: " + ", ".join(broken) + " — tryb tylko-log do przeglądu metody"
+
+
+def measures(found: list[dict[str, Any]], log: list[dict[str, Any]], *, now: datetime, queued: int) -> dict[str, Any]:
+    """Miary strażnika (plan §Miary): trafność, szum i „już wiedziałem” z ostatnich `WINDOW` ocenionych pozycji;
+    obciążenie — pozycje na decydenta z ostatnich 7 dni; odsetek sygnałów z kandydatami; stan zatrzymania."""
+    mine = [i for i in found if i.get("kind") == KIND]
+    window = _rated(mine)[-WINDOW:]
+    counts = Counter(str(i["accuracy"]) for i in window)
+    since = _stamp(now - timedelta(days=WEEK_DAYS))
+    load = Counter(str(i.get("decider") or "?") for i in mine if str(i.get("received_at") or "") >= since)
+    heaviest = max(load.values(), default=0)
+    without = sum(1 for line in log if line.get("route") == "no_candidates")
+    return {
+        "window": WINDOW,
+        "rated": len(window),
+        "closed_total": sum(1 for i in mine if i.get("status") != "open"),
+        "open": sum(1 for i in mine if i.get("status") == "open"),
+        "counts": {a: counts[a] for a in ACCURACY},
+        "accuracy": _share(counts["accurate"], len(window)),
+        "noise": _share(sum(counts[a] for a in NOISE), len(window)),
+        "already_known": _share(counts["already_known"], counts["accurate"] + counts["already_known"]),
+        "load": {"days": WEEK_DAYS, "per_decider": dict(load), "max": heaviest, "warn": heaviest > WEEKLY_BUDGET},
+        "signals": {
+            "with_candidates": queued,
+            "without_candidates": without,
+            "share": _share(queued, queued + without),
+        },
+        "targets": {"accuracy": TARGET_ACCURACY, "noise": TARGET_NOISE, "load": WEEKLY_BUDGET},
+        "stopped": stop_reason(mine, log),
+    }
+
+
+def report(registry: Registry, *, now: datetime) -> dict[str, Any]:
+    """`measures` z rejestru: pozycje skrzynki, log strażnika i liczba sygnałów, które trafiły do kolejki."""
+    folder = registry.root / PENDING_DIR
+    queued = sum(1 for _ in folder.glob("*.json")) if folder.is_dir() else 0
+    return measures(items(registry), read_log(registry), now=now, queued=queued)
 
 
 NEXT_STEP = {
@@ -379,13 +480,15 @@ def check_proposal(
     decision: dict[str, Any] | None,
     open_pairs: dict[tuple[str, str], str] | None = None,
     recent_for_decider: int = 0,
+    stopped: str | None = None,
 ) -> dict[str, Any]:
     """Sprawdza propozycję „podstawa decyzji unieważniona” i wyznacza jej drogę.
 
     `entry` — wpis kolejki dla `signal_source` (None, gdy go nie ma); `decision` — aktualny wpis rejestru (None,
     gdy decyzji nie ma);
     `open_pairs` — otwarte pozycje strażnika (decyzja, założenie) → ID pozycji; `recent_for_decider` — ile pozycji
-    poziomu 2–3 strażnik wysłał decydentowi w ostatnim tygodniu. Droga: `inbox` (poziom 2–3), `digest` (poziom 1
+    poziomu 2–3 strażnik wysłał decydentowi w ostatnim tygodniu; `stopped` — powód trybu tylko-log (DM9), wtedy
+    każda propozycja idzie do logu z poziomem 0. Droga: `inbox` (poziom 2–3), `digest` (poziom 1
     albo wyczerpany budżet), `log` (poziom 0), `attach` (para już otwarta — sygnał dochodzi jako dowód).
     """
     problems = _field_problems(proposal)
@@ -451,7 +554,10 @@ def check_proposal(
     if deviation is not None:
         checked["deviation"] = deviation
     pair = (decision["id"], assumption["statement"])
-    if open_pairs and pair in open_pairs and level >= 1:
+    if stopped:
+        checked["route"], checked["attention_level"] = "log", 0
+        notes.append(f"strażnik w trybie tylko-log: {stopped}")
+    elif open_pairs and pair in open_pairs and level >= 1:
         checked["route"], checked["attach_to"] = "attach", open_pairs[pair]
     return checked
 

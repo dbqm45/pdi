@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **kroki 1–5 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–6 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola, miary; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -170,8 +170,16 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    suity (`decider_id`). Właściciele i zastępcy usług zmiany decyzji dostają pozycję w skrócie „In your services”
    (N5, poziom informowany, wiersz z `kind`). Zamknięta pozycja zachowuje przeglądaną decyzję w
    `reviewed_decision` (pole `decision` dostaje id przeglądu) — do miar z kroku 6.
-6. **Miary** — w `pdi-stats`: trafność strażnika (§Miary), liczba pozycji na decydenta na tydzień, odsetek
-   sygnałów z kandydatami.
+6. **Zrobione 2026-12-12.** **Miary** — w `pdi-stats`: trafność strażnika (§Miary), liczba pozycji na decydenta na
+   tydzień, odsetek sygnałów z kandydatami.
+   Szczegóły z budowy: `guardian.measures` / `guardian.report` liczą trafność, szum i „już wiedziałem” z ostatnich
+   30 ocenionych pozycji (szum też z tego okna, nie ze wszystkich), obciążenie z ostatnich 7 dni na decydenta
+   (ostrzeżenie powyżej budżetu 3) i odsetek sygnałów z kandydatami — sygnał bez kandydatów zostawia w logu wpis
+   `no_candidates`. Kryterium zatrzymania (DM9) działa samo: po 30 ocenionych pozycjach trafność < 40% albo szum
+   > 40% kieruje każdą propozycję do logu z poziomem 0 (z dopiskiem), a `guardian_pending` i `pdi-stats` pokazują
+   powód. Wznowienie tylko przez człowieka: `pdi-records guardian resume --reason …` (wpis `resumed` w logu;
+   liczenie zaczyna się od nowa); narzędzia MCP do wznowienia nie ma. `pdi-records guardian measures` daje miary
+   jako JSON.
 7. **Na żywo** — przypadek z testu v2 (aneks z przewoźnikiem → decyzja o progu darmowej dostawy) odtworzony jako
    decyzja z założeniem nośnym i sygnał PRB; strażnik ma go wykryć na poziomie 3, a wynik testu A/B z v2 — najwyżej
    na poziomie 1.

@@ -278,8 +278,10 @@ def test_g20_watch_queues_a_signal_with_candidates_once(registry: Registry, make
 def test_g21_a_signal_without_candidates_is_not_queued(registry: Registry, make_draft: Draft) -> None:
     record(registry, make_draft, links={"chg": "CHG-99"})
 
-    assert guardian.watch(registry, metric_signal(change="CHG-12")) is None
+    path = guardian.watch(registry, metric_signal(change="CHG-12"))
+    assert path == registry.root / guardian.LOG_FILE, "only a log line, counted in the measures (step 6)"
     assert queued(registry) == []
+    assert guardian.read_log(registry)[0]["route"] == "no_candidates"
 
 
 def test_g22_queue_file_name_is_safe_for_any_signal_id(registry: Registry, make_draft: Draft) -> None:
@@ -313,7 +315,7 @@ def test_g23_change_repos_from_tf_runs_reach_services(registry: Registry, make_d
     )
     dec = record(registry, make_draft, dependencies=["charging-app"])
 
-    assert guardian.watch(registry, metric_signal(change="CHG-13", metric="other")) is None
+    assert guardian.watch(registry, metric_signal(change="CHG-13", metric="other")) == registry.root / guardian.LOG_FILE
     assert guardian.watch(registry, metric_signal(change="CHG-12", metric="other")) is not None
     [entry] = queued(registry)
     assert entry["candidates"][0]["decision"] == dec and entry["candidates"][0]["via"] == ["service:charging-app"]

@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, escalate, forecast
+from pdi import autonomy, escalate, forecast, guardian
 from pdi.changes import ChangeStore
 from pdi.inbox import Inbox
 from pdi.registry import GENERAL_PROJECT_DIR, Registry
@@ -31,6 +31,7 @@ def summarize(registry: Registry) -> dict[str, Any]:
         "forecasts": forecast.calibration(ChangeStore(registry).all(status=None)),
         "captures": _captures(registry, decisions),
         "decide_channel": decide_channel(registry),
+        "guardian": guardian.report(registry, now=datetime.now(UTC)),  # jak `decide_channel`: zegar ścienny
     }
 
 
@@ -70,6 +71,27 @@ def decide_channel(registry: Registry, *, now: datetime | None = None, days: int
         "share": share,
         "warn": share is not None and share > CLEANLINESS_WARN_SHARE,
     }
+
+
+def _pct(share: float | None) -> str:
+    return "—" if share is None else f"{share:.0%}"
+
+
+def _guardian_lines(g: dict[str, Any]) -> list[str]:
+    """Strażnik założeń (plan §Miary, DM9): trafność, szum, „już wiedziałem”, obciążenie i sygnały z kandydatami."""
+    t, load, sig = g["targets"], g["load"], g["signals"]
+    heavy = f" — powyżej {t['load']}: budżet do sprawdzenia" if load["warn"] else ""
+    lines = [
+        f"Strażnik założeń (ostatnie {g['rated']} z {g['window']} ocenionych, zamknięte {g['closed_total']}, "
+        f"otwarte {g['open']}): trafność {_pct(g['accuracy'])} (cel ≥ {t['accuracy']:.0%}), "
+        f"szum {_pct(g['noise'])} (cel ≤ {t['noise']:.0%}), już wiedziałem {_pct(g['already_known'])}",
+        f"  obciążenie ({load['days']} dni): najwięcej {load['max']} na decydenta {load['per_decider']}{heavy}",
+        f"  sygnały z kandydatami: {sig['with_candidates']} z {sig['with_candidates'] + sig['without_candidates']} "
+        f"({_pct(sig['share'])})",
+    ]
+    if g["stopped"]:
+        lines.append(f"  ZATRZYMANY: {g['stopped']} (wznowienie: pdi-records guardian resume --reason …)")
+    return lines
 
 
 def _captures(registry: Registry, decisions: list[dict[str, Any]]) -> dict[str, int]:
@@ -114,6 +136,8 @@ def main() -> None:
         f"Kanał „decydujesz” ({d['days']} dni, N5): wysłane {d['sent']}, zamknięte {d['closed']}, "
         f"bez decyzji zatwierdzającego {d['without_decision']} ({share}) {d['reasons']}{warn}"
     )
+    for line in _guardian_lines(s["guardian"]):
+        print(line)
     print("Autonomia (szkice AI bez poprawek w oknie):")
     for row in autonomy.report(registry):
         rec = row["recommendation"]
