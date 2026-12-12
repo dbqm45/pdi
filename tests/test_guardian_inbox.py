@@ -313,7 +313,8 @@ def test_gi30_the_console_lists_a_guardian_item_without_breaking(
     from pdi import console
 
     _, item = opened(inbox, make_draft, registry)
-    server = console.make_server(console.Deps(registry, checkout=None), token="tok", port=0)
+    token = "tok"  # noqa: S105 — token testowy
+    server = console.make_server(console.Deps(registry, checkout=None), token=token, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         for path in ("/inbox", "/"):
