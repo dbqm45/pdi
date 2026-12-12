@@ -1,0 +1,183 @@
+# Strażnik założeń (Guardian) — plan
+
+Stan: 2026-12-12, **propozycja**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
+`decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
+
+Miejsca oznaczone **[do decyzji]** wymagają odpowiedzi właściciela.
+
+## Cel
+
+Gdy nowa informacja z suity spełnia warunek `invalidated_if` założenia nośnego obowiązującej decyzji, decydent
+dostaje w skrzynce pozycję: która decyzja, które założenie, jaki sygnał, skąd i jak pilne. Decyduje człowiek: czy
+założenie nadal stoi, czy decyzję trzeba rozważyć ponownie. pdi samo niczego w decyzji nie zmienia.
+
+To jedyna przewaga pamięci decyzji wykazana w teście v2 ([raport](../eval/v2-pamiec-decyzji/wyniki/raport.md)):
+sygnał zależny od liczb w uzasadnieniu wykryły tylko warianty z pamięcią (3/3 wobec 0/3). Ten sam test pokazał
+ryzyko: pamięć bez kalibracji progu daje nadwrażliwość. Plan traktuje szum jako wymaganie równorzędne z wykrywaniem.
+
+## Co jest dziś
+
+- **Kontrakt:** `assumptions[]` z `statement`, `load_bearing`, `invalidated_if` (tekst); `dependencies[]`;
+  `success_metric`; `applies_to`; `links.chg`. Zdarzenie `decision.basis_invalidated` z `decision`, `assumption`,
+  `signal`, `signal_source`, `attention_level` (0–3).
+- **Sygnały, które pdi już przyjmuje:** `metric.breached` (tf; dziś tworzy pozycję `problem`), `tests.completed`
+  (DI Quality; zapis w `test-results/`), `problem.reported` i nowe PRB (DI Channels, intake), `readiness.changed`,
+  `feature.released`, `release.stage_changed`.
+- **Wzorzec propozycji w skrzynce:** `propose_process_changes` (DV1), `propose_autonomy_changes` (A3) — pdi wylicza,
+  tworzy pozycję, człowiek decyduje przez `Inbox.decide`.
+- **Wzorzec oceny przez model:** A5 (`propose_captures`) — model ocenia w sesji, pdi sprawdza (cytat musi być w
+  tekście) i dopiero wtedy tworzy pozycję. pdi samo nie wywołuje modelu.
+- **Nic nie porównuje sygnałów z założeniami.** `decision.basis_invalidated` nie jest nigdzie wysyłane.
+
+## Ustalenia (proponowane)
+
+### 1. Dwa etapy: pdi paruje, model ocenia, pdi sprawdza
+
+`invalidated_if` to tekst („gdy ruch z X przekroczy 5%”), więc o spełnieniu warunku musi rozstrzygnąć model. pdi
+zostaje deterministyczne, jak w A5:
+
+1. **Parowanie (pdi, bez modelu).** Przy każdym nowym sygnale pdi wybiera decyzje-kandydatów: obowiązujące
+   (`status: recorded`), z co najmniej jednym założeniem nośnym, powiązane z sygnałem przynajmniej jedną drogą:
+   - ta sama zmiana (`links.chg` decyzji = zmiana sygnału);
+   - ta sama usługa: usługa zmiany sygnału (katalog usług, AN4) w `dependencies` albo `applies_to.components`
+     decyzji;
+   - metryka: `metric.breached.payload.metric` = `success_metric.metric` decyzji albo występuje w tekście założenia;
+   - pliki: ścieżki z sygnału (gdy je niesie) pasują do `applies_to.paths`.
+
+   Para (sygnał, kandydaci) trafia do kolejki `guardian/pending/<id sygnału>.json`. Sygnał bez kandydatów nie
+   trafia nigdzie. Dzięki temu model ocenia kilka par, a nie cały rejestr.
+2. **Ocena (model, w sesji agenta).** Narzędzie MCP `guardian_pending` podaje sygnały z kandydatami (decyzja,
+   założenia nośne z `invalidated_if`, treść sygnału). Model ocenia każdą parę i wywołuje
+   `propose_basis_invalidated` tylko dla par, w których warunek jest spełniony albo bliski spełnienia, a pozostałe
+   zamyka `guardian_dismiss` z krótkim powodem (do pomiaru, nie do skrzynki).
+3. **Sprawdzenie (pdi).** `propose_basis_invalidated` przyjmuje: `decision`, `assumption` (dosłowny `statement`),
+   `signal_source` (ID sygnału z kolejki), `signal` (jedno zdanie), `quote` (fragment sygnału), `attention_level`,
+   `reasoning`. pdi odmawia, gdy: decyzja nie jest obowiązująca; założenie nie istnieje dosłownie albo nie jest
+   nośne; sygnału nie ma w kolejce; cytatu nie ma w treści sygnału; para jest już otwarta (deduplikacja).
+
+### 2. Poziomy uwagi i szum
+
+Według [dokumentu 05](05-attention-intelligence.md) i wniosków z testu v2:
+
+| Poziom | Kiedy (instrukcja dla modelu) | Co się dzieje |
+|---|---|---|
+| 3 | warunek `invalidated_if` spełniony wprost, z liczbą albo faktem w sygnale | pozycja w skrzynce, powiadomienie „decydujesz” od razu |
+| 2 | warunek prawdopodobnie spełniony albo spełniony częściowo | pozycja w skrzynce, w dziennym skrócie |
+| 1 | odchylenie w stronę warunku, ale poniżej progu | bez pozycji; w skrócie „In your services” dla informowanych |
+| 0 | sygnał dotyczy decyzji, ale nie założenia | tylko zapis w `guardian/log.jsonl` |
+
+Zasady przeciw szumowi:
+- **próg odchylenia:** odchylenie mniejsze niż próg względem wartości z założenia to najwyżej poziom 1 (wniosek
+  z testu v2); próg w kodzie (propozycja: 20%), dopóki operating model go nie przejmie;
+- **deduplikacja:** najwyżej jedna otwarta pozycja na parę (decyzja, założenie); kolejne sygnały dopisują się do niej
+  jako dodatkowe dowody;
+- **budżet:** najwyżej N pozycji poziomu 2–3 strażnika na decydenta na tydzień (propozycja: 3); nadmiar idzie do
+  skrótu z dopiskiem, że budżet się wyczerpał;
+- **zasada w instrukcji modelu:** „zbędne powiadomienie to błąd” (A+ z testu v2: 0 fałszywych alarmów).
+
+### 3. Pozycja w skrzynce i decyzja
+
+- Nowy rodzaj pozycji `kind: basis_invalidated`; adresat — decydent typu decyzji z operating modelu (N1), a bez
+  operating modelu — `decided_by` decyzji; właściciele usług z katalogu jako informowani (N5).
+- Karta w konsoli: decyzja (ustalenie, data, kto), założenie i jego `invalidated_if`, sygnał z cytatem i linkiem,
+  poziom, uzasadnienie modelu.
+- Wyniki (przyciskiem, jak każda decyzja):
+  - `holds` — założenie nadal stoi (z powodem);
+  - `reconsider` — decyzję trzeba rozważyć ponownie; pdi zakłada zgłoszenie (PRB) „ponownie rozważyć DEC-n” z
+    odnośnikiem; nowa decyzja, która zastąpi starą, idzie zwykłą drogą (`supersedes`).
+- Ocena trafności przy zamknięciu, obowiązkowa: **trafne / nietrafne / już wiedziałem / bez znaczenia** (dokument 12
+  §4.3). Bez niej nie ma kalibracji.
+- Decyzja trafia do rejestru z typem `decision.basis_review` (poziom 3, jak każdy nowy typ), sygnał i ocena modelu
+  jako dowody (`epistemic_status: ai_inference` dla oceny, `observation` dla sygnału).
+- Zdarzenie `decision.basis_invalidated` idzie do `outbox/` przy utworzeniu pozycji (poziom 2–3), dla tf
+  i DI Channels.
+
+### 4. Kto uruchamia ocenę
+
+pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (DI4) i właścicielem-człowiekiem:
+- lokalnie i na start: `pdi-records guardian pending` i hook startu sesji w tf (jak `inbox_sync.py`, L3) albo
+  ręczne `/guardian` w Claude Code;
+- docelowo: zaplanowana sesja agenta (np. co godzinę) na koncie agenta, z wyłącznikiem (AN6).
+
+**[do decyzji]** Czy na start wystarczy ocena w sesjach ludzi (hook w tf i komenda), czy od razu zaplanowana sesja
+agenta? Rekomendacja: najpierw komenda i hook — zero nowej infrastruktury, a pierwsze dane o trafności przyjdą
+z kilkunastu sygnałów.
+
+### 5. Zakres sygnałów w pierwszej wersji
+
+`metric.breached`, `tests.completed` (tylko wynik inny niż `passed`) i nowe PRB (z intake i z DI Channels). To trzy
+źródła wymienione w D-Z1 i dokumencie 12 §4.2, wszystkie już przychodzą do pdi. Później: `readiness.changed`,
+`release.stage_changed`, nowe decyzje (sprzeczność decyzji to osobny przypadek — `applies_to`, dokument 19).
+
+### 6. Kontrakt
+
+- `decision.basis_invalidated` — bez zmian (jest od 0.3.0).
+- Typ decyzji `decision.basis_review` w katalogu typów (`contract.json` → `autonomy`) — zmiana w
+  `dbqm45/di-contract` (podbicie minor), potem `tools/sync_contract.py sync`; nie edytować `contract/` tutaj.
+- Rodzaj pozycji skrzynki `basis_invalidated`, kolejka strażnika i ocena trafności to stan pdi, nie kontrakt.
+
+## Do decyzji
+
+1. **[do decyzji]** Kto uruchamia ocenę (§4). Rekomendacja: komenda i hook na start.
+2. **[do decyzji]** Próg odchylenia (propozycja 20%) i budżet tygodniowy (propozycja 3) — wartości startowe w
+   kodzie, zmieniane po danych.
+3. **[do decyzji]** Czy `reconsider` od razu zakłada PRB, czy tylko zapisuje decyzję i zostawia zgłoszenie
+   człowiekowi. Rekomendacja: zakłada PRB w statusie `new`, bo inaczej „do ponownego rozważenia” ginie.
+
+## Kroki (TDD: najpierw czerwony test)
+
+1. **Parowanie** — `src/pdi/guardian.py`: czysta funkcja `candidates(signal, decisions, catalog) -> list`; testy dla
+   każdej drogi powiązania i dla braku kandydatów. Kolejka `guardian/pending/` zapisywana przy przyjęciu sygnału
+   w `Inbox.receive` i przy nowym PRB w `ProblemStore`.
+2. **Sprawdzenie propozycji** — `guardian.check_proposal(...)` z każdą odmową z §1 p. 3; deduplikacja; próg
+   odchylenia i budżet.
+3. **Skrzynka** — `Inbox.propose_basis_invalidated`, `Inbox.guardian_dismiss`; `kind: basis_invalidated` w
+   `Inbox.decide` (wyniki `holds` / `reconsider`, ocena trafności, typ `decision.basis_review`); zdarzenie do
+   `outbox/`.
+4. **MCP i CLI** — narzędzia `guardian_pending`, `propose_basis_invalidated`, `guardian_dismiss` z instrukcją oceny
+   (poziomy, próg, „zbędne powiadomienie to błąd”, cytat obowiązkowy); `pdi-records guardian pending|log`.
+5. **Konsola** — karta pozycji z przyciskami i oceną trafności; adresaci według operating modelu; powiadomienia N5.
+6. **Miary** — w `pdi-stats`: trafność strażnika (§Miary), liczba pozycji na decydenta na tydzień, odsetek
+   sygnałów z kandydatami.
+7. **Na żywo** — przypadek z testu v2 (aneks z przewoźnikiem → decyzja o progu darmowej dostawy) odtworzony jako
+   decyzja z założeniem nośnym i sygnał PRB; strażnik ma go wykryć na poziomie 3, a wynik testu A/B z v2 — najwyżej
+   na poziomie 1.
+8. **Dokumentacja** — README, instrukcja użytkownika, `integrations/claude-code`, `TODO.md`, stan w dokumencie 18.
+
+## Pliki
+
+`src/pdi/guardian.py` (nowy), `src/pdi/inbox.py`, `src/pdi/problems.py`, `src/pdi/mcp_server.py`,
+`src/pdi/records.py`, `src/pdi/console.py`, `src/pdi/team_notify.py`, `src/pdi/stats.py`; testy:
+`tests/test_guardian.py` (nowy), `tests/test_inbox.py`, `tests/test_mcp_server.py`, `tests/test_console.py`.
+
+## Miary
+
+| Miara | Jak liczona | Cel startowy |
+|---|---|---|
+| Trafność | „trafne” / wszystkie zamknięte z oceną, ostatnie 30 | ≥ 60% |
+| Szum | „nietrafne” + „bez znaczenia” / wszystkie zamknięte | ≤ 25% |
+| Obciążenie | pozycje strażnika poziomu 2–3 na decydenta na tydzień | ≤ 3 |
+| Wartość ponad wiedzę zespołu | „już wiedziałem” / „trafne” + „już wiedziałem” | obserwować; wysoki odsetek znaczy, że strażnik powtarza to, co ludzie już widzą |
+
+**Kryterium zatrzymania:** jeśli po 30 zamkniętych pozycjach trafność jest poniżej 40% albo szum powyżej 40%,
+strażnik przechodzi w tryb tylko-log (poziom 0 dla wszystkiego) do przeglądu metody. Te wartości mają być zapisane
+przed pierwszym uruchomieniem, żeby nie zmieniać ich po fakcie (lekcja z testu v2).
+
+## Ryzyka
+
+| Ryzyko | Jak ograniczyć |
+|---|---|
+| Mało decyzji z założeniami nośnymi — strażnik nie ma czego pilnować | w kroku 6 policzyć odsetek decyzji z `load_bearing: true`; jeśli niski, persona tf przy B1 i szkice A5 mają pytać o założenia i `invalidated_if` |
+| `invalidated_if` za ogólne („gdy rynek się zmieni”) | instrukcja oceny: przy ogólnym warunku najwyżej poziom 1; licznik takich założeń jako sygnał do poprawy szkiców |
+| Nadwrażliwość przy cienkim marginesie decyzji (test v2) | próg odchylenia, budżet, ocena trafności, kryterium zatrzymania |
+| Model myli się co do spełnienia warunku | cytat obowiązkowy i sprawdzany; decyzję podejmuje człowiek; „nietrafne” wchodzi do miary |
+| Kolejka rośnie, gdy nikt nie uruchamia oceny | `pdi-records guardian pending` pokazuje wiek najstarszego sygnału; sygnał starszy niż 7 dni przechodzi do logu z poziomem 0 |
+
+## Poza zakresem
+
+- Sprzeczność nowej decyzji lub PR z obowiązującą decyzją (`applies_to`, komentarz w PR — dokument 19, krok 3).
+- Warunki strukturalne (`invalidated_if` jako metryka, operator i liczba) oceniane bez modelu — możliwe później, gdy
+  dane pokażą, ile warunków jest liczbowych.
+- Lekcje z ocen trafności strażnika ([dokument 20](20-uczenie-sie-pdi.md)) — po zebraniu danych.
+- `review_by` decyzji jako osobny sygnał (przypomnienie o przeglądzie) — prostsze, ale to inna funkcja.
