@@ -12,6 +12,8 @@ pdi tylko wybiera decyzje-kandydatów, żeby model oceniał kilka par, a nie ca�
   zmiany) w `dependencies` albo `applies_to.components`, metryka (`success_metric.metric` albo nazwa w tekście
   założenia nośnego), ścieżka pasująca do `applies_to.paths`, a dla zgłoszeń także ten sam `project`;
 - **kolejka** — `guardian/pending/<sygnał>.json` z sygnałem i kandydatami; sygnał bez kandydatów nie trafia nigdzie.
+  Wpis jest załatwiony (`done`), gdy model ocenił każdego kandydata (propozycja albo odrzucenie); zostaje w tym samym
+  pliku, a `pending` go pomija. Każda ocena modelu trafia też do `guardian/log.jsonl` (miary, krok 6 planu).
 
 Kolejność kandydatów: najsilniejsze powiązanie (zmiana, usługa, metryka, ścieżka, projekt), potem nowsza decyzja;
 najwyżej `MAX_CANDIDATES`. Plik kolejki zapisuje się bez commita — commit robi ten, kto przyjął sygnał, razem ze
@@ -34,6 +36,14 @@ Signal: TypeAlias = dict[str, Any]
 Candidate: TypeAlias = dict[str, Any]
 
 PENDING_DIR = Path("guardian") / "pending"
+LOG_FILE = Path("guardian") / "log.jsonl"
+KIND = "basis_invalidated"  # rodzaj pozycji skrzynki
+DECISION_TYPE = "decision.basis_review"
+OUTCOMES = ("holds", "reconsider")
+# Ocena trafności przy zamknięciu (dokument 12 §4.3): trafne, nietrafne, już wiedziałem, bez znaczenia.
+ACCURACY = ("accurate", "inaccurate", "already_known", "irrelevant")
+REPORTER = "pdi-guardian"
+WEEK_DAYS = 7
 # Wartości startowe (DM9): w kodzie, zmieniane po danych, docelowo w operating modelu.
 DEVIATION_THRESHOLD = 0.20
 WEEKLY_BUDGET = 3
@@ -248,7 +258,43 @@ def pending(registry: Registry) -> list[dict[str, Any]]:
     if not folder.is_dir():
         return []
     entries = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")]
+    entries = [e for e in entries if not e.get("done")]
     return sorted(entries, key=lambda e: (e["queued_at"], str(e["signal"]["id"])))
+
+
+def entry(registry: Registry, signal_id: str) -> dict[str, Any] | None:
+    """Wpis kolejki dla sygnału, także załatwiony; None, gdy sygnału nie było."""
+    path = registry.root / PENDING_DIR / _file_name(signal_id)
+    if not signal_id or not path.is_file():
+        return None
+    found: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    return found
+
+
+def mark_handled(registry: Registry, signal_id: str, decision: str, route: str, *, at: str) -> Path:
+    """Zapisuje ocenę kandydata; gdy każdy kandydat jest oceniony, wpis dostaje `done` i znika z `pending`."""
+    path = registry.root / PENDING_DIR / _file_name(signal_id)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.setdefault("handled", {})[decision] = route
+    if not data.get("done") and all(c["decision"] in data["handled"] for c in data["candidates"]):
+        data["done"] = at
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def append_log(registry: Registry, line: dict[str, Any]) -> Path:
+    path = registry.root / LOG_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    return path
+
+
+def read_log(registry: Registry) -> list[dict[str, Any]]:
+    path = registry.root / LOG_FILE
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
 # --- sprawdzenie propozycji modelu (krok 2; plan §1 p. 3 i §2) ---
@@ -312,13 +358,14 @@ def check_proposal(
     proposal: dict[str, Any],
     *,
     entry: dict[str, Any] | None,
-    decision: dict[str, Any],
+    decision: dict[str, Any] | None,
     open_pairs: dict[tuple[str, str], str] | None = None,
     recent_for_decider: int = 0,
 ) -> dict[str, Any]:
     """Sprawdza propozycję „podstawa decyzji unieważniona” i wyznacza jej drogę.
 
-    `entry` — wpis kolejki dla `signal_source` (None, gdy go nie ma); `decision` — aktualny wpis rejestru;
+    `entry` — wpis kolejki dla `signal_source` (None, gdy go nie ma); `decision` — aktualny wpis rejestru (None,
+    gdy decyzji nie ma);
     `open_pairs` — otwarte pozycje strażnika (decyzja, założenie) → ID pozycji; `recent_for_decider` — ile pozycji
     poziomu 2–3 strażnik wysłał decydentowi w ostatnim tygodniu. Droga: `inbox` (poziom 2–3), `digest` (poziom 1
     albo wyczerpany budżet), `log` (poziom 0), `attach` (para już otwarta — sygnał dochodzi jako dowód).
@@ -333,6 +380,8 @@ def check_proposal(
         raise ProposalRefused(
             f"signal_source {proposal['signal_source']} nie zgadza się z sygnałem z kolejki {signal['id']}"
         )
+    if decision is None:
+        raise ProposalRefused(f"w rejestrze nie ma decyzji {proposal['decision']}")
     if proposal["decision"] != decision["id"]:
         raise ProposalRefused(f"decision {proposal['decision']} nie zgadza się z wpisem rejestru {decision['id']}")
     if decision["id"] not in {c["decision"] for c in entry["candidates"]}:
@@ -387,3 +436,139 @@ def check_proposal(
     if open_pairs and pair in open_pairs and level >= 1:
         checked["route"], checked["attach_to"] = "attach", open_pairs[pair]
     return checked
+
+
+def check_dismissal(entry: dict[str, Any] | None, signal_id: str, decision: str, reason: str) -> None:
+    """Model odrzuca parę sygnał–decyzja: sygnał musi być w kolejce, decyzja jego kandydatem, a powód podany."""
+    if not str(reason or "").strip():
+        raise ProposalRefused("brak reason — krótki powód, dlaczego sygnał nie dotyczy założeń tej decyzji")
+    if len(reason) > MAX_REASONING:
+        raise ProposalRefused(f"reason: najwyżej {MAX_REASONING} znaków")
+    if entry is None:
+        raise ProposalRefused(f"sygnału {signal_id} nie ma w kolejce strażnika (guardian_pending)")
+    if decision not in {c["decision"] for c in entry["candidates"]}:
+        raise ProposalRefused(f"{decision} nie jest kandydatem sygnału {signal_id}")
+
+
+# --- pozycja w skrzynce i decyzja (krok 3; plan §3) ---
+
+
+def _short(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:8]
+
+
+def item_id(decision: str, assumption: str, signal_id: str) -> str:
+    return f"guardian-{decision}-{_short(capture.normalize(assumption))}-{_short(signal_id)}"
+
+
+def signal_record(checked: dict[str, Any], entry: dict[str, Any], *, at: str) -> dict[str, Any]:
+    """Sygnał przy pozycji: co się stało, cytat, ocena modelu i jej poziom."""
+    signal = entry["signal"]
+    out: dict[str, Any] = {
+        "source": signal["id"],
+        "type": signal["type"],
+        "text": signal["text"],
+        "ref": signal.get("ref"),
+        "signal": checked["signal"],
+        "quote": checked["quote"],
+        "reasoning": checked["reasoning"],
+        "attention_level": checked["attention_level"],
+        "requested_level": checked["requested_level"],
+        "notes": checked["notes"],
+        "at": at,
+    }
+    if "deviation" in checked:
+        out["deviation"] = checked["deviation"]
+    return out
+
+
+def new_item(checked: dict[str, Any], decision: dict[str, Any], signal: dict[str, Any], *, at: str) -> dict[str, Any]:
+    statement = checked["assumption"]["statement"]
+    return {
+        "id": item_id(decision["id"], statement, checked["signal_source"]),
+        "kind": KIND,
+        "status": "open",
+        "change": (decision.get("links") or {}).get("chg"),
+        "source": "pdi",
+        "release": None,
+        "received_at": at,
+        "summary": (
+            f"{decision['id']}: założenie „{statement}” może już nie obowiązywać — {checked['signal']} "
+            f"(poziom {checked['attention_level']})."
+        ),
+        "decision": decision["id"],
+        "decision_statement": decision.get("statement"),
+        "decision_kind": decision.get("kind"),
+        "project": decision.get("project"),
+        "decider": str(decision.get("decided_by") or ""),
+        "assumption": checked["assumption"],
+        "attention_level": checked["attention_level"],
+        "signals": [signal],
+    }
+
+
+def attach(item: dict[str, Any], signal: dict[str, Any]) -> dict[str, Any]:
+    """Kolejny sygnał dla otwartej pary decyzja–założenie: dowód więcej, poziom najwyższy z sygnałów."""
+    signals = [*item["signals"], signal]
+    return {**item, "signals": signals, "attention_level": max(s["attention_level"] for s in signals)}
+
+
+def basis_invalidated_event(item: dict[str, Any], *, at: str, version: str) -> dict[str, Any]:
+    """Zdarzenie kontraktu `decision.basis_invalidated` (D-Z1) dla pierwszego sygnału pozycji."""
+    first = item["signals"][0]
+    return {
+        "id": f"decision.basis_invalidated-{item['id']}",
+        "type": "decision.basis_invalidated",
+        "occurred_at": at,
+        "source": "pdi",
+        "contract_version": version,
+        "payload": {
+            "decision": item["decision"],
+            "assumption": item["assumption"]["statement"],
+            "signal": first["signal"],
+            "signal_source": first["source"],
+            "attention_level": item["attention_level"],
+        },
+    }
+
+
+def decision_fields(item: dict[str, Any], draft: dict[str, Any]) -> dict[str, Any]:
+    """Pola decyzji przeglądu podstawy: rodzaj jak decyzja przeglądana, zależność od niej, sygnały i ocena modelu."""
+    evidence = list(draft.get("evidence") or [])
+    for s in item["signals"]:
+        seen: dict[str, Any] = {"text": s["text"], "epistemic_status": "observation"}
+        if s.get("ref"):
+            seen["source_url"] = s["ref"]
+        evidence += [seen, {"text": s["reasoning"], "epistemic_status": "ai_inference"}]
+    deps = list(draft.get("dependencies") or [])
+    return {
+        "kind": item.get("decision_kind") or "other",
+        "dependencies": deps if item["decision"] in deps else [*deps, item["decision"]],
+        "evidence": evidence,
+    }
+
+
+def problem_draft(item: dict[str, Any], review: str) -> dict[str, Any]:
+    """Zgłoszenie „ponownie rozważyć DEC-n” po wyniku `reconsider` (DM10)."""
+    dec, statement = item["decision"], item["assumption"]["statement"]
+    last = item["signals"][-1]
+    evidence = [{"text": f"{review}: podstawa {dec} do ponownego rozważenia.", "epistemic_status": "observation"}]
+    for s in item["signals"]:
+        seen: dict[str, Any] = {"text": f"{s['source']}: {s['quote']}", "epistemic_status": "observation"}
+        if s.get("ref"):
+            seen["source_url"] = s["ref"]
+        evidence.append(seen)
+    draft: dict[str, Any] = {
+        "kind": "problem",
+        "category": "enhancement",
+        "title": f"Ponownie rozważyć {dec}: {item.get('decision_statement') or statement}"[:200],
+        "who": f"Decydent {dec}" + (f" ({item['decider']})" if item.get("decider") else ""),
+        "cannot": f"Polegać na założeniu „{statement}”",
+        "impact": f"Decyzja {dec} może nie mieć już podstaw: {last['signal']}",
+        "reporter": REPORTER,
+        "channel": "operate",
+        "evidence": evidence,
+    }
+    if item.get("project"):
+        draft["project"] = item["project"]
+    return draft

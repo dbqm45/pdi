@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **kroki 1–2 zrobione (parowanie i kolejka, sprawdzenie propozycji; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–3 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -139,9 +139,18 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    propozycji: `inbox` (poziom 2–3), `digest` (poziom 1 albo wyczerpany budżet, z dopiskiem), `log` (poziom 0),
    `attach` (para decyzja–założenie już otwarta: sygnał dochodzi do niej jako dowód). Liczbę pozycji wysłanych
    decydentowi w tygodniu podaje wywołujący — liczenie przyjdzie z pozycjami w kroku 3.
-3. **Skrzynka** — `Inbox.propose_basis_invalidated`, `Inbox.guardian_dismiss`; `kind: basis_invalidated` w
+3. **Zrobione 2026-12-12.** **Skrzynka** — `Inbox.propose_basis_invalidated`, `Inbox.guardian_dismiss`; `kind: basis_invalidated` w
    `Inbox.decide` (wyniki `holds` / `reconsider`, ocena trafności, typ `decision.basis_review`); zdarzenie do
    `outbox/`.
+   Szczegóły z budowy: `decide(..., accuracy=...)` przyjmuje ocenę trafności (`accurate`, `inaccurate`,
+   `already_known`, `irrelevant`), bez niej odmowa; decyzja przeglądu ma rodzaj decyzji przeglądanej, zależność od
+   niej (`dependencies`), sygnały jako `observation` i ocenę modelu jako `ai_inference`. Zgłoszenie z `reconsider`
+   ma kanał `operate`, zgłaszającego `pdi-guardian` i nie wraca do strażnika. Wpis kolejki zostaje w pliku z
+   `done`, gdy model ocenił każdego kandydata (propozycja albo `guardian_dismiss`); każda ocena idzie do
+   `guardian/log.jsonl`. Budżet liczy pozycje strażnika z tym samym `decided_by` decyzji z ostatnich 7 dni;
+   adresaci według operating modelu — w kroku 5. Typ `decision.basis_review` działa bez zmiany kontraktu (katalog
+   typów jest informacyjny); wpis w katalogu `dbqm45/di-contract` — przy najbliższej zmianie kontraktu. Do kroku 5
+   konsola pokazuje pozycję jako zwykłą kartę, bez przycisków `holds` i `reconsider`.
 4. **MCP i CLI** — narzędzia `guardian_pending`, `propose_basis_invalidated`, `guardian_dismiss` z instrukcją oceny
    (poziomy, próg, „zbędne powiadomienie to błąd”, cytat obowiązkowy); `pdi-records guardian pending|log`.
 5. **Konsola** — karta pozycji z przyciskami i oceną trafności; adresaci według operating modelu; powiadomienia N5.

@@ -96,8 +96,10 @@ class ProblemStore:
 
     # --- rejestr ---
 
-    def record(self, draft: Problem) -> Problem:
-        """Zapisuje nowe zgłoszenie (status `new`); id i datę nadaje pdi."""
+    def record(self, draft: Problem, *, watch: bool = True) -> Problem:
+        """Zapisuje nowe zgłoszenie (status `new`); id i datę nadaje pdi.
+
+        `watch=False`: zgłoszenie nie idzie do strażnika założeń (zgłoszenie, które strażnik sam założył)."""
         own = [f for f in SET_BY_PDI if f in draft]
         if own:
             raise InvalidProblem(f"Pola {', '.join(own)} nadaje pdi — usuń je ze szkicu.")
@@ -106,7 +108,7 @@ class ProblemStore:
         self._check(item)
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._write(item, overwrite=False)
-        queued = guardian.watch(self.registry, guardian.signal_from_problem(item))
+        queued = guardian.watch(self.registry, guardian.signal_from_problem(item)) if watch else None
         warning = self.registry.commit([path, *([queued] if queued else [])], f"{item['id']}: {item['title'][:60]}")
         return {**item, "similar": self.similar(item["id"]), **({"warning": warning} if warning else {})}
 

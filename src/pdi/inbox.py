@@ -98,6 +98,7 @@ _DECISION_TYPE = {
     "problem": "triage",
     "autonomy": autonomy.LEVEL_CHANGE_TYPE,
     "process": process.GATE_CHANGE_TYPE,
+    guardian.KIND: guardian.DECISION_TYPE,
 }
 
 
@@ -613,6 +614,94 @@ class Inbox:
                 touched.append(self._path(old["id"]))
         return touched
 
+    # --- strażnik założeń (docs/plan-straznik-zalozen.md, krok 3) ---
+
+    def propose_basis_invalidated(self, proposal: dict[str, Any]) -> dict[str, Any]:
+        """Propozycja modelu „podstawa decyzji unieważniona” po sprawdzeniu (`guardian.check_proposal`).
+
+        Poziom 2–3 otwiera pozycję `basis_invalidated` dla decydenta i wysyła `decision.basis_invalidated` do
+        `outbox/`; para już otwarta dostaje sygnał jako dowód; poziom 1 i wyczerpany budżet idą do skrótu, poziom 0
+        tylko do logu. Odmowa to `guardian.ProposalRefused` — nic się wtedy nie zapisuje.
+        """
+        signal_id = str(proposal.get("signal_source") or "")
+        entry = guardian.entry(self.registry, signal_id)
+        try:
+            decision: Decision | None = self.registry.get(str(proposal.get("decision") or ""))
+        except DecisionNotFound:
+            decision = None
+        open_items = [i for i in self.items() if i["kind"] == guardian.KIND]
+        checked = guardian.check_proposal(
+            proposal,
+            entry=entry,
+            decision=decision,
+            open_pairs={(i["decision"], i["assumption"]["statement"]): i["id"] for i in open_items},
+            recent_for_decider=self._guardian_recent(str((decision or {}).get("decided_by") or "")),
+        )
+        assert entry is not None and decision is not None  # noqa: S101 — sprawdzone w check_proposal
+        at = _iso(self.registry.now())
+        signal = guardian.signal_record(checked, entry, at=at)
+        route = checked["route"]
+        touched: list[Path] = []
+        answer: dict[str, Any] = {
+            "route": route,
+            "attention_level": checked["attention_level"],
+            "notes": checked["notes"],
+        }
+        if route == "inbox":
+            item = guardian.new_item(checked, decision, signal, at=at)
+            event = guardian.basis_invalidated_event(item, at=at, version=contract.CONTRACT_VERSION)
+            errors = contract.errors("event", event)
+            if errors:  # błąd programu, nie danych z zewnątrz
+                raise RuntimeError("decision.basis_invalidated niezgodne z kontraktem: " + "; ".join(errors))
+            self._dir.mkdir(parents=True, exist_ok=True)
+            self._write(item, overwrite=False)
+            touched += [self._path(item["id"]), self._write_outbox(event)]
+            answer |= {"item": item, "event": event}
+        elif route == "attach":
+            item = guardian.attach(self.get(checked["attach_to"]), signal)
+            self._write(item, overwrite=True)
+            touched.append(self._path(item["id"]))
+            answer["item"] = item
+        line = {
+            "at": at,
+            "signal_source": signal_id,
+            "decision": decision["id"],
+            "assumption": checked["assumption"]["statement"],
+            "route": route,
+            "attention_level": checked["attention_level"],
+            "requested_level": checked["requested_level"],
+            "notes": checked["notes"],
+            **({"item": answer["item"]["id"]} if "item" in answer else {}),
+        }
+        touched += [
+            guardian.mark_handled(self.registry, signal_id, decision["id"], route, at=at),
+            guardian.append_log(self.registry, line),
+        ]
+        warning = self.registry.commit(touched, f"guardian {signal_id} → {decision['id']}: {route}")
+        return {**answer, **({"warning": warning} if warning else {})}
+
+    def guardian_dismiss(self, signal_id: str, decision: str, reason: str) -> dict[str, Any]:
+        """Model uznał, że sygnał nie dotyczy założeń tej decyzji: tylko log (do pomiaru), bez pozycji."""
+        entry = guardian.entry(self.registry, signal_id)
+        guardian.check_dismissal(entry, signal_id, decision, reason)
+        at = _iso(self.registry.now())
+        line = {"at": at, "signal_source": signal_id, "decision": decision, "route": "dismissed", "reason": reason}
+        touched = [
+            guardian.mark_handled(self.registry, signal_id, decision, "dismissed", at=at),
+            guardian.append_log(self.registry, line),
+        ]
+        warning = self.registry.commit(touched, f"guardian {signal_id} → {decision}: dismissed")
+        return {"route": "dismissed", **({"warning": warning} if warning else {})}
+
+    def _guardian_recent(self, decider: str) -> int:
+        """Pozycje strażnika wysłane decydentowi w ostatnim tygodniu (budżet DM9)."""
+        since = _iso(self.registry.now() - timedelta(days=guardian.WEEK_DAYS))
+        return sum(
+            1
+            for i in self.items(status=None)
+            if i["kind"] == guardian.KIND and i.get("decider") == decider and i["received_at"] >= since
+        )
+
     # --- autonomia (A3) ---
 
     def propose_captures(
@@ -818,7 +907,9 @@ class Inbox:
 
     # --- decyzja ---
 
-    def decide(self, item_id: str, draft: Decision, *, outcome: str | None = None) -> dict[str, Any]:
+    def decide(
+        self, item_id: str, draft: Decision, *, outcome: str | None = None, accuracy: str | None = None
+    ) -> dict[str, Any]:
         """Zamyka pozycję decyzją zapisaną w rejestrze; rodzaj i `links.chg` nadaje skrzynka.
 
         Bramka wymaga `outcome` (approved / changes_requested / rejected), ocena skutku — wyniku potwierdzonego przez
@@ -856,6 +947,10 @@ class Inbox:
             raise InvalidDecision(f"Propozycja autonomii wymaga outcome: {' albo '.join(AUTONOMY_OUTCOMES)}.")
         if item["kind"] == "process" and outcome not in AUTONOMY_OUTCOMES:
             raise InvalidDecision(f"Propozycja uproszczenia bramki wymaga outcome: {' albo '.join(AUTONOMY_OUTCOMES)}.")
+        if item["kind"] == guardian.KIND and outcome not in guardian.OUTCOMES:
+            raise InvalidDecision(f"Przegląd podstawy decyzji wymaga outcome: {' albo '.join(guardian.OUTCOMES)}.")
+        if item["kind"] == guardian.KIND and accuracy not in guardian.ACCURACY:
+            raise InvalidDecision(f"Przegląd podstawy decyzji wymaga accuracy: {', '.join(guardian.ACCURACY)}.")
         if item["kind"] == "capture" and outcome not in CAPTURE_OUTCOMES:
             raise InvalidDecision(f"Szkic z rozmowy wymaga outcome: {' albo '.join(CAPTURE_OUTCOMES)}.")
         if item["kind"] == "capture" and outcome == "rejected":
@@ -903,6 +998,9 @@ class Inbox:
             extra = {"evidence": [*(draft.get("evidence") or []), process.evidence(item)]}
         if item["kind"] == "capture":
             extra = capture.decision_fields(item, draft)
+        if item["kind"] == guardian.KIND:
+            extra = guardian.decision_fields(item, draft)
+            tags.append(f"accuracy:{accuracy}")
         decision_type = draft.get("decision_type") or _decision_type(item, gate)
         if item["kind"] == "autonomy":
             decision_type = autonomy.LEVEL_CHANGE_TYPE
@@ -950,6 +1048,9 @@ class Inbox:
         elif state is not None:
             state = flow.impact_reviewed(state, decision["id"], at=at, outcome=outcome)
             result["notifications"] = self.problems.impact_reviewed(item["change"], outcome or "", decision["id"])
+        if item["kind"] == guardian.KIND and outcome == "reconsider":
+            # DM10: „rozważyć ponownie” od razu zakłada zgłoszenie; strażnik go nie paruje (to jego własny wniosek).
+            result["problem"] = self.problems.record(guardian.problem_draft(item, decision["id"]), watch=False)
         if new_policy is not None:
             touched.append(autonomy.write_policy(self.registry, new_policy, decision=decision["id"], at=at))
             result["policy"] = new_policy
@@ -962,6 +1063,8 @@ class Inbox:
         item = {**item, "status": "decided", "decision": decision["id"], "decided_at": at}
         if outcome is not None:
             item["outcome"] = outcome
+        if accuracy is not None:
+            item["accuracy"] = accuracy
         self._write(item, overwrite=True)
         warning = self.registry.commit(touched, f"inbox {item_id}: zamknięta decyzją {decision['id']}")
         warning = " ".join(w for w in (pr_warning, warning) if w) or None
@@ -1326,6 +1429,8 @@ def _tags(item: Item, gate: str, outcome: str | None) -> list[str]:
         return ["autonomy", f"autonomy:{outcome}", f"typ:{item['decision_type']}"]
     if item["kind"] == "process":
         return ["process", f"process:{outcome}", f"bramka:{item['gate']}"]
+    if item["kind"] == guardian.KIND:
+        return ["guardian", f"guardian:{outcome}", f"decyzja:{item['decision']}"]
     if item["kind"] == "problem":
         return ["metric-breached", f"problem:{outcome}", f"metric:{item['metric']['metric']}"]
     if item["kind"] != "gate":
