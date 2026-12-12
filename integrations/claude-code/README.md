@@ -4,7 +4,9 @@ Serwer MCP `pdi` (narzędzia `present_decision_draft` i `record_decision` — za
 `find_decisions`, `get_decision` oraz skrzynka i zmiany:
 `list_inbox`, `list_changes`, `get_change`, `retry_dispatch`; o pozycjach skrzynki i triażu decyduje człowiek
 przyciskiem w konsoli)
-i komenda `/record-decision`. Specyfikacja: [dokument 14](../../docs/14-pdi-standalone.md).
+i komenda `/record-decision`. Strażnik założeń: `guardian_pending`, `propose_basis_invalidated`, `guardian_dismiss`
+i komenda `/guardian` — model ocenia nowe sygnały wobec założeń nośnych decyzji, a o przeglądzie decyduje człowiek
+w konsoli ([plan](../../docs/plan-straznik-zalozen.md)). Specyfikacja: [dokument 14](../../docs/14-pdi-standalone.md).
 
 **Konsola w przeglądarce (Z3-lokalnie, DZ14).** Gdy pracujesz lokalnie z `sdlc up`, obok serwera MCP działa konsola
 `pdi-console` na `http://127.0.0.1:8788/` (port z `PDI_CONSOLE_PORT`, domyślnie 8788; token sesji w URL). Konsola i
@@ -51,9 +53,10 @@ mkdir -p ~/.claude/commands
 cp ~/pdi/integrations/claude-code/record-decision.md ~/.claude/commands/
 cp ~/pdi/integrations/claude-code/decisions-from.md ~/.claude/commands/   # decyzje ze Slacka i spotkań (A5)
 cp ~/pdi/integrations/claude-code/problems-from.md ~/.claude/commands/    # zgłoszenia ze Slacka i spotkań
+cp ~/pdi/integrations/claude-code/guardian.md ~/.claude/commands/         # strażnik założeń (/guardian)
 ```
 
-**6. Próba:** uruchom `claude` w dowolnym projekcie, wpisz `/mcp` — `pdi` z 35 narzędziami. Ustal z Claude cokolwiek
+**6. Próba:** uruchom `claude` w dowolnym projekcie, wpisz `/mcp` — `pdi` z 38 narzędziami. Ustal z Claude cokolwiek
 drobnego, wpisz `/record-decision`, zatwierdź szkic. W `~/pdi-decisions/decisions/` pojawi się `DEC-0001.md`
 z commitem (`git -C ~/pdi-decisions log`). Push robisz sam: `git -C ~/pdi-decisions push`.
 
@@ -77,7 +80,7 @@ W Claude to samo daje narzędzie `list_decision_changes`.
 Opcjonalnie dopisz [`CLAUDE-fragment.md`](CLAUDE-fragment.md) do `~/.claude/CLAUDE.md` — Claude będzie sprawdzał
 wcześniejsze decyzje, zanim coś zaproponuje.
 
-Sprawdzenie: `claude mcp list` pokazuje `pdi` jako połączony; w sesji `/mcp` → `pdi` → 35 narzędzi.
+Sprawdzenie: `claude mcp list` pokazuje `pdi` jako połączony; w sesji `/mcp` → `pdi` → 38 narzędzi.
 
 **Fazy tf na tym komputerze (tryb lokalny, tylko do rozwoju).** Żeby zatwierdzenie bramki albo
 przyjęcie zgłoszenia (przyciskiem w konsoli) samo uruchamiało następną fazę w lokalnym klonie repo produktu,

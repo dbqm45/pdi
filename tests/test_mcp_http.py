@@ -464,7 +464,7 @@ async def test_mh11_outsider_sees_no_tools_and_is_refused_with_the_reason(served
 async def test_mh12_stdio_server_without_auth_is_unchanged(registry: Registry) -> None:
     server = build_server(lambda: registry)
     tools = await server.list_tools()
-    assert len(tools) == 37  # 35 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
+    assert len(tools) == 40  # 38 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
 
 
 # --- konta usługowe aplikacji suity (DI Definition: kopia indeksu decyzji, DA4) ---

@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **kroki 1–3 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–4 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -151,8 +151,14 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    adresaci według operating modelu — w kroku 5. Typ `decision.basis_review` działa bez zmiany kontraktu (katalog
    typów jest informacyjny); wpis w katalogu `dbqm45/di-contract` — przy najbliższej zmianie kontraktu. Do kroku 5
    konsola pokazuje pozycję jako zwykłą kartę, bez przycisków `holds` i `reconsider`.
-4. **MCP i CLI** — narzędzia `guardian_pending`, `propose_basis_invalidated`, `guardian_dismiss` z instrukcją oceny
+4. **Zrobione 2026-12-12.** **MCP i CLI** — narzędzia `guardian_pending`, `propose_basis_invalidated`, `guardian_dismiss` z instrukcją oceny
    (poziomy, próg, „zbędne powiadomienie to błąd”, cytat obowiązkowy); `pdi-records guardian pending|log`.
+   Szczegóły z budowy: instrukcja oceny jest w opisie `propose_basis_invalidated` i w komendzie
+   `integrations/claude-code/guardian.md` (`/guardian`, tylko narzędzia strażnika i `get_decision`); serwer ma 38
+   narzędzi (21 do odczytu, 17 do zapisu). Hook startu sesji w tf (DM8) to zmiana w repo tf — jeszcze niezrobiona;
+   do tego czasu ocenę uruchamia `/guardian`. Zaplanowana sesja na koncie agenta będzie wymagała zmiany uprawnień:
+   dziś agent przez HTTP tylko czyta (DI4), a `propose_basis_invalidated` i `guardian_dismiss` są narzędziami
+   zapisu.
 5. **Konsola** — karta pozycji z przyciskami i oceną trafności; adresaci według operating modelu; powiadomienia N5.
 6. **Miary** — w `pdi-stats`: trafność strażnika (§Miary), liczba pozycji na decydenta na tydzień, odsetek
    sygnałów z kandydatami.

@@ -77,10 +77,16 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "propose_process_changes",
         "change_context",
         "stale_problems",
+        "guardian_pending",
+        "propose_basis_invalidated",
+        "guardian_dismiss",
         # Karta MCP App (mcp_app.py): tylko dla karty; klient bez MCP Apps ich nie dostaje (test_mcp_app.py).
         "approve_decision_draft",
         "reject_decision_draft",
     }
+    assert tools["guardian_pending"].annotations.read_only_hint is True
+    assert tools["propose_basis_invalidated"].annotations.read_only_hint is False
+    assert tools["guardian_dismiss"].annotations.read_only_hint is False
     assert tools["list_decision_changes"].annotations.read_only_hint is True
     assert tools["flow_delays"].annotations.read_only_hint is True
     assert tools["flow_quality"].annotations.read_only_hint is True
@@ -179,7 +185,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 35
+    assert len(listed.tools) == 38
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 

@@ -262,6 +262,24 @@ def pending(registry: Registry) -> list[dict[str, Any]]:
     return sorted(entries, key=lambda e: (e["queued_at"], str(e["signal"]["id"])))
 
 
+def pending_report(registry: Registry) -> dict[str, Any]:
+    """Kolejka dla modelu (`guardian_pending`, `pdi-records guardian pending`): sygnały od najstarszego."""
+    signals = [{**e, "handled": e.get("handled", {})} for e in pending(registry)]
+    return {
+        "count": len(signals),
+        "oldest_queued_at": signals[0]["queued_at"] if signals else None,
+        "signals": signals,
+    }
+
+
+NEXT_STEP = {
+    "inbox": "Pozycja czeka na decydenta w konsoli pdi (Skrzynka); nie zamykaj jej sam.",
+    "attach": "Sygnał dopisany jako dowód do otwartej pozycji w konsoli pdi (Skrzynka).",
+    "digest": "Bez pozycji w Skrzynce: trafi do dziennego skrótu (poziom 1 albo wyczerpany budżet tygodnia).",
+    "log": "Tylko w logu strażnika (poziom 0).",
+}
+
+
 def entry(registry: Registry, signal_id: str) -> dict[str, Any] | None:
     """Wpis kolejki dla sygnału, także załatwiony; None, gdy sygnału nie było."""
     path = registry.root / PENDING_DIR / _file_name(signal_id)

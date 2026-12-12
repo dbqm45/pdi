@@ -13,7 +13,9 @@
   `PDI_OPERATING_MODEL`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `operating-model show` — kto
   decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON;
 - `inbox [--since ZNACZNIK] [--change CHG …] [--limit N]` — skrzynka dla sesji lokalnej tf (L3 + L10): pozycje
-  czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`).
+  czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`);
+- `guardian pending|log` — strażnik założeń (docs/plan-straznik-zalozen.md): sygnały czekające na ocenę modelu
+  z decyzjami-kandydatami albo wszystkie oceny z logu strażnika, jako JSON (`pdi.guardian`; DM8: hook i komenda).
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, madr, operating_model, service_catalog, session_inbox
+from pdi import agents_pause, guardian, madr, operating_model, service_catalog, session_inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
 
@@ -54,8 +56,16 @@ def main(argv: list[str] | None = None) -> None:
     box.add_argument("--since", help="znacznik next z poprzedniego wywołania (RRRR-MM-DDTGG:MM:SSZ)")
     box.add_argument("--change", action="append", default=[], help="tylko pozycje tej zmiany (można powtórzyć)")
     box.add_argument("--limit", type=int, default=200)
+    watch = sub.add_parser("guardian", help="strażnik założeń: sygnały do oceny (pending) albo log ocen (JSON)")
+    watch.add_argument("action", choices=["pending", "log"])
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "guardian":
+        answer = (
+            guardian.pending_report(registry) if args.action == "pending" else {"lines": guardian.read_log(registry)}
+        )
+        print(json.dumps(answer, ensure_ascii=False))
+        return
     if args.command == "inbox":
         try:
             answer = session_inbox.read(registry, args.since, changes=args.change, limit=args.limit)
