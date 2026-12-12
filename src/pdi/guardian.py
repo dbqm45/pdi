@@ -1,0 +1,243 @@
+"""Strażnik założeń, krok 1: parowanie sygnałów z decyzjami (docs/plan-straznik-zalozen.md §1 p. 1; D-Z1, DM8–DM10).
+
+Nowa informacja z suity (sygnał) może spełnić warunek `invalidated_if` założenia nośnego obowiązującej decyzji.
+O tym, czy warunek jest spełniony, rozstrzyga model w sesji agenta (krok 2 planu); pdi modelu nie wywołuje. Tutaj
+pdi tylko wybiera decyzje-kandydatów, żeby model oceniał kilka par, a nie cały rejestr:
+
+- **sygnał** — `metric.breached` (tf), `tests.completed` z wynikiem innym niż `passed` (DI Quality) i nowe zgłoszenie
+  (PRB, każda droga przez `ProblemStore.record`), sprowadzone do jednego kształtu (`signal_from_event`,
+  `signal_from_problem`);
+- **kandydat** — decyzja obowiązująca (`status: recorded`) z co najmniej jednym założeniem nośnym, powiązana z
+  sygnałem: ta sama zmiana (`links.chg`), usługa (nazwana w sygnale albo z katalogu usług po repozytorium sygnału lub
+  zmiany) w `dependencies` albo `applies_to.components`, metryka (`success_metric.metric` albo nazwa w tekście
+  założenia nośnego), ścieżka pasująca do `applies_to.paths`, a dla zgłoszeń także ten sam `project`;
+- **kolejka** — `guardian/pending/<sygnał>.json` z sygnałem i kandydatami; sygnał bez kandydatów nie trafia nigdzie.
+
+Kolejność kandydatów: najsilniejsze powiązanie (zmiana, usługa, metryka, ścieżka, projekt), potem nowsza decyzja;
+najwyżej `MAX_CANDIDATES`. Plik kolejki zapisuje się bez commita — commit robi ten, kto przyjął sygnał, razem ze
+swoim plikiem.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any, TypeAlias
+
+from pdi import applies_to, service_catalog
+from pdi.registry import Registry
+
+Signal: TypeAlias = dict[str, Any]
+Candidate: TypeAlias = dict[str, Any]
+
+PENDING_DIR = Path("guardian") / "pending"
+MAX_CANDIDATES = 10
+SIGNAL_EVENTS = ("metric.breached", "tests.completed")
+PASSED = "passed"
+# Siła powiązania: mniejsza liczba — silniejsze.
+_RANK = {"change": 0, "service": 1, "metric": 2, "path": 3, "project": 4}
+_UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
+_ID_NUMBER = re.compile(r"-(\d+)$")
+
+
+# --- sygnały ---
+
+
+def _signal(**fields: Any) -> Signal:
+    base: Signal = {
+        "change": None,
+        "repos": [],
+        "services": [],
+        "metric": None,
+        "paths": [],
+        "project": None,
+        "ref": None,
+    }
+    return {**base, **fields}
+
+
+def signal_from_event(event: dict[str, Any]) -> Signal | None:
+    """Sygnał ze zdarzenia kontraktu; None, gdy zdarzenie nie jest sygnałem dla strażnika."""
+    p = event["payload"]
+    common = {"id": event["id"], "type": event["type"], "source": event["source"], "at": event["occurred_at"]}
+    if event["type"] == "metric.breached":
+        where = f" ({p['service']})" if p.get("service") else ""
+        window = f", okno {p['window']}" if p.get("window") else ""
+        text = f"Metryka {p['metric']}{where}: {p['value']} wobec progu {p['threshold']}{window}."
+        if p.get("diagnosis"):
+            text += f" {p['diagnosis']}"
+        return _signal(
+            **common,
+            text=text,
+            change=p.get("change"),
+            services=[p["service"]] if p.get("service") else [],
+            metric=p["metric"],
+        )
+    if event["type"] == "tests.completed" and p["outcome"] != PASSED:
+        subject, counts = p["subject"], p["counts"]
+        where = ", ".join(x for x in (f"{subject['repo']}@{subject['commit'][:12]}", subject.get("environment")) if x)
+        errored = f", {counts['errored']} z błędem" if counts.get("errored") else ""
+        lines = [f"Testy: {p['outcome']} ({where}): {counts['failed']} nie przeszło{errored}, z {counts['total']}."]
+        lines += [f"{f['test']}: {f['message']}" for f in p.get("failures", []) if f.get("message")]
+        return _signal(
+            **common,
+            text="\n".join(lines),
+            change=p.get("change"),
+            repos=[subject["repo"]],
+            ref=p.get("report_url"),
+        )
+    return None
+
+
+def signal_from_problem(problem: dict[str, Any]) -> Signal:
+    """Sygnał z nowego zgłoszenia (PRB)."""
+    labels = (
+        ("title", ""),
+        ("who", "Kto: "),
+        ("cannot", "Nie może: "),
+        ("impact", "Skutek: "),
+        ("frequency", "Jak często: "),
+        ("workaround", "Obejście: "),
+        ("proposed_solution", "Propozycja: "),
+    )
+    text = "\n".join(f"{label}{problem[key]}" for key, label in labels if problem.get(key))
+    return _signal(
+        id=problem["id"],
+        type="problem",
+        source=problem.get("channel") or "pdi",
+        at=problem.get("reported_at"),
+        text=text,
+        change=problem.get("change"),
+        project=problem.get("project"),
+        ref=problem.get("source_url"),
+    )
+
+
+# --- kandydaci ---
+
+
+def _fold(values: Iterable[Any]) -> set[str]:
+    return {str(v).casefold() for v in values if v}
+
+
+def _catalog_services(catalog: dict[str, Any] | None, repos: Iterable[str]) -> set[str]:
+    if not catalog or not repos:
+        return set()
+    return _fold(row["service"] for row in service_catalog.owners_for_repos(catalog, list(repos)))
+
+
+def _load_bearing(decision: dict[str, Any]) -> list[dict[str, Any]]:
+    return [a for a in decision.get("assumptions") or () if a.get("load_bearing") is True]
+
+
+def _names_metric(metric: str, text: str) -> bool:
+    return re.search(rf"(?<![\w]){re.escape(metric.casefold())}(?![\w])", text.casefold()) is not None
+
+
+def _links(signal: Signal, decision: dict[str, Any], services: set[str]) -> list[str]:
+    via: list[str] = []
+    if signal.get("change") and (decision.get("links") or {}).get("chg") == signal["change"]:
+        via.append("change")
+    scope = decision.get("applies_to") or {}
+    theirs = _fold([*(decision.get("dependencies") or ()), *(scope.get("components") or ())])
+    via += [f"service:{s}" for s in sorted(services & theirs)]
+    metric = signal.get("metric")
+    if metric:
+        success = (decision.get("success_metric") or {}).get("metric")
+        texts = (f"{a['statement']} {a['invalidated_if']}" for a in _load_bearing(decision))
+        if (success and str(success).casefold() == metric.casefold()) or any(_names_metric(metric, t) for t in texts):
+            via.append("metric")
+    hit = applies_to.matched(decision, signal.get("paths") or (), ())
+    if hit:
+        via += [f"path:{p}" for p in hit["paths"]]
+    if signal["type"] == "problem" and signal.get("project") and decision.get("project") == signal["project"]:
+        via.append("project")
+    return via
+
+
+def _number(decision_id: str) -> int:
+    found = _ID_NUMBER.search(decision_id)
+    return int(found.group(1)) if found else 0
+
+
+def candidates(
+    signal: Signal, decisions: Iterable[dict[str, Any]], *, catalog: dict[str, Any] | None = None
+) -> list[Candidate]:
+    """Decyzje-kandydaci dla sygnału, najsilniej powiązane pierwsze; `via` nazywa każde powiązanie."""
+    services = _fold(signal.get("services") or ()) | _catalog_services(catalog, signal.get("repos") or ())
+    found: list[tuple[int, Candidate]] = []
+    for d in decisions:
+        assumptions = _load_bearing(d)
+        if d.get("status") != "recorded" or not assumptions:
+            continue
+        via = _links(signal, d, services)
+        if not via:
+            continue
+        candidate: Candidate = {
+            "decision": d["id"],
+            "statement": d.get("statement"),
+            "decided_at": d.get("decided_at"),
+            "via": via,
+            "assumptions": [{"statement": a["statement"], "invalidated_if": a["invalidated_if"]} for a in assumptions],
+        }
+        found.append((min(_RANK[v.split(":", 1)[0]] for v in via), candidate))
+    found.sort(key=lambda rc: (str(rc[1]["decided_at"] or ""), _number(rc[1]["decision"])), reverse=True)
+    found.sort(key=lambda rc: rc[0])
+    return [c for _, c in found[:MAX_CANDIDATES]]
+
+
+# --- kolejka ---
+
+
+def _file_name(signal_id: str) -> str:
+    safe = _UNSAFE.sub("_", signal_id).lstrip(".") or "signal"
+    if safe != signal_id:
+        safe += "-" + hashlib.sha256(signal_id.encode()).hexdigest()[:8]
+    return f"{safe}.json"
+
+
+def _with_change_repos(registry: Registry, signal: Signal) -> Signal:
+    if not signal.get("change"):
+        return signal
+    repos = [*signal.get("repos", [])]
+    repos += [r for r in service_catalog.change_repos(registry, signal["change"]) if r not in repos]
+    return {**signal, "repos": repos}
+
+
+def _catalog(registry: Registry) -> dict[str, Any] | None:
+    try:
+        return service_catalog.load(registry)
+    except service_catalog.InvalidCatalog:
+        return None  # zły katalog nie zatrzymuje strażnika; usług po repozytorium wtedy nie ma
+
+
+def watch(registry: Registry, signal: Signal) -> Path | None:
+    """Zapisuje sygnał z kandydatami w kolejce (bez commita); None, gdy nie ma kandydatów albo sygnał już był."""
+    path = registry.root / PENDING_DIR / _file_name(str(signal["id"]))
+    if path.exists():
+        return None
+    signal = _with_change_repos(registry, signal)
+    found = candidates(signal, registry.decisions(), catalog=_catalog(registry))
+    if not found:
+        return None
+    entry = {"signal": signal, "candidates": found, "queued_at": registry.now().strftime("%Y-%m-%dT%H:%M:%SZ")}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x", encoding="utf-8") as f:
+            json.dump(entry, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+    except FileExistsError:
+        return None
+    return path
+
+
+def pending(registry: Registry) -> list[dict[str, Any]]:
+    """Sygnały czekające na ocenę, od najstarszego."""
+    folder = registry.root / PENDING_DIR
+    if not folder.is_dir():
+        return []
+    entries = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")]
+    return sorted(entries, key=lambda e: (e["queued_at"], str(e["signal"]["id"])))

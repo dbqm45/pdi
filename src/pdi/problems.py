@@ -21,7 +21,7 @@ from typing import Any, TypeAlias
 
 import yaml
 
-from pdi import contract, dispatch_local, phase_decisions, stale
+from pdi import contract, dispatch_local, guardian, phase_decisions, stale
 from pdi.changes import ChangeStore
 from pdi.dispatch import DispatchConfig, Post, dispatch_phase
 from pdi.notify import ReporterNotifyConfig, notify_reporter
@@ -106,7 +106,8 @@ class ProblemStore:
         self._check(item)
         self._dir.mkdir(parents=True, exist_ok=True)
         path = self._write(item, overwrite=False)
-        warning = self.registry.commit([path], f"{item['id']}: {item['title'][:60]}")
+        queued = guardian.watch(self.registry, guardian.signal_from_problem(item))
+        warning = self.registry.commit([path, *([queued] if queued else [])], f"{item['id']}: {item['title'][:60]}")
         return {**item, "similar": self.similar(item["id"]), **({"warning": warning} if warning else {})}
 
     def similar(self, problem_id: str) -> list[dict[str, Any]]:

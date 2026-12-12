@@ -40,6 +40,7 @@ from pdi import (
     escalate,
     flow,
     forecast,
+    guardian,
     impact,
     operating_model,
     phase_decisions,
@@ -314,7 +315,8 @@ class Inbox:
         warning = None
         if status == "recorded":
             what = result.get("change") or result["subject"]["repo"]
-            warning = self.registry.commit([path], f"tests {result['execution_id']}: {result['outcome']} ({what})")
+            touched = [path, *self._guardian_watch(event)]
+            warning = self.registry.commit(touched, f"tests {result['execution_id']}: {result['outcome']} ({what})")
         answer = {"status": status, "item": None, "execution_id": result["execution_id"]}
         return {**answer, **({"warning": warning} if warning else {})}
 
@@ -589,8 +591,15 @@ class Inbox:
             self._write(item, overwrite=False)
         except FileExistsError:
             return {"status": "duplicate", "item": self.get(item["id"])}
-        warning = self.registry.commit([self._path(item["id"])], f"inbox {item['id']}: {item['summary']}")
+        touched = [self._path(item["id"]), *self._guardian_watch(event)]
+        warning = self.registry.commit(touched, f"inbox {item['id']}: {item['summary']}")
         return {"status": "created", "item": item, **({"warning": warning} if warning else {})}
+
+    def _guardian_watch(self, event: dict[str, Any]) -> list[Path]:
+        """Sygnał dla strażnika założeń (`pdi.guardian`): plik kolejki do commita razem z przyjętym zdarzeniem."""
+        signal = guardian.signal_from_event(event)
+        path = guardian.watch(self.registry, signal) if signal else None
+        return [path] if path else []
 
     def _known(self, item_id: str) -> bool:
         return self._path(item_id).is_file()

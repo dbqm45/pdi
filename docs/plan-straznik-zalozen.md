@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **propozycja; decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **krok 1 zrobiony (parowanie i kolejka, `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -43,7 +43,12 @@ zostaje deterministyczne, jak w A5:
    - ta sama usługa: usługa zmiany sygnału (katalog usług, AN4) w `dependencies` albo `applies_to.components`
      decyzji;
    - metryka: `metric.breached.payload.metric` = `success_metric.metric` decyzji albo występuje w tekście założenia;
-   - pliki: ścieżki z sygnału (gdy je niesie) pasują do `applies_to.paths`.
+   - pliki: ścieżki z sygnału (gdy je niesie) pasują do `applies_to.paths`;
+   - projekt — tylko dla zgłoszeń: nowe PRB zwykle nie ma jeszcze zmiany ani usługi, więc bez tego zgłoszenie nie
+     miałoby żadnego kandydata (dopisane przy budowie kroku 1, najsłabsze powiązanie).
+
+   Kandydaci od najsilniejszego powiązania (zmiana, usługa, metryka, ścieżka, projekt), potem nowsza decyzja;
+   najwyżej 10 na sygnał. Zły katalog usług nie zatrzymuje strażnika (usług po repozytorium wtedy nie ma).
 
    Para (sygnał, kandydaci) trafia do kolejki `guardian/pending/<id sygnału>.json`. Sygnał bez kandydatów nie
    trafia nigdzie. Dzięki temu model ocenia kilka par, a nie cały rejestr.
@@ -124,7 +129,7 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
 
 ## Kroki (TDD: najpierw czerwony test)
 
-1. **Parowanie** — `src/pdi/guardian.py`: czysta funkcja `candidates(signal, decisions, catalog) -> list`; testy dla
+1. **Zrobione 2026-12-12.** **Parowanie** — `src/pdi/guardian.py`: czysta funkcja `candidates(signal, decisions, catalog) -> list`; testy dla
    każdej drogi powiązania i dla braku kandydatów. Kolejka `guardian/pending/` zapisywana przy przyjęciu sygnału
    w `Inbox.receive` i przy nowym PRB w `ProblemStore`.
 2. **Sprawdzenie propozycji** — `guardian.check_proposal(...)` z każdą odmową z §1 p. 3; deduplikacja; próg
