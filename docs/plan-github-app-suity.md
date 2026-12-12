@@ -86,8 +86,15 @@ z akceptacją w środowisku `prod` i `suite.yaml` w di-contract.
    aplikacja nie jest ustawiona; `suite_connections.py` podaje, którą drogą łączy się pdi. Manifest aplikacji
    (uprawnienia z §4) w repo, żeby założenie jej było jednym kliknięciem, jak `server/scripts/dev.js` w ShipScope.
    Potem w di-deploy: nowe zmienne w `env.example/pdi.env`, tokeny osobiste puste.
+   **Stan 2026-12-12:** kod zbudowany (dbqm45/pdi#310) i wdrożony (`PDI_TAG=sha-89a2e73…` w di-deploy), zmienne
+   w `env.example/pdi.env` puste. Na serwerze nie ma ani tokenu osobistego GitHuba, ani aplikacji. Założenie aplikacji
+   DI Decision na GitHubie i ustawienie `PDI_GITHUB_APP_ID`, `PDI_GITHUB_APP_PRIVATE_KEY` i `PDI_DISPATCH_REPO`
+   w `env/pdi.env` jest **odłożone do pierwszego repozytorium produktu** (decyzja 5 w §6): do chwili, gdy pierwszy
+   produkt będzie uruchamiał fazy tf z DI Decision na produkcji. Instrukcja: `HETZNER.md` w di-deploy, „GitHub App
+   (DI Decision)”.
 2. **Usunięcie tokenów osobistych z DI Decision** (pdi), gdy krok 1 działa na produkcji: zostaje tylko aplikacja
-   i tryb lokalny (`gh`, `PDI_DISPATCH=local`).
+   i tryb lokalny (`gh`, `PDI_DISPATCH=local`). Na produkcji nie ma tokenu, więc nic nie trzeba unieważniać; zostaje
+   usunięcie obsługi `PDI_GITHUB_TOKEN` i `PDI_GITHUB_READ_TOKEN` z kodu, bez pośpiechu.
 3. **Aplikacja agentów** (Z8b, DZ10; tf i pdi) według planu zespołu jednoosobowego, nie tutaj. Ten plan dodaje tylko
    jedno: ta sama ścieżka instalacji w konsoli co w kroku 4.
 4. **„Połącz GitHub” w konsoli** (di-identity, kontrakt, aplikacje). Część kroku 2 planu Connections, tylko dla
@@ -106,7 +113,7 @@ instaluje ją przyciskiem w aplikacji, z konsolą przez krok 4.
 
 1. **Wariant:** (a) wspólna aplikacja „DI Suite”, (b) aplikacja na produkt z „połącz raz” w konsoli, (c) usługa
    wydająca tokeny. Rekomendacja: **(b)**; (c) odpada z DS2. **Decyzja 2026-12-11: (b)** (DS4 w
-   [`decyzje.md`](decyzje.md)); krok 1 rozpoczęty tego dnia.
+   [`decyzje.md`](decyzje.md)); krok 1 rozpoczęty tego dnia, kod gotowy w dbqm45/pdi#310.
 2. **Kolejność:** krok 1 (DI Decision bez tokenów osobistych) przed krokiem 4, bo usuwa największe ryzyko bez czekania
    na konsolę. Rekomendacja: **tak**.
 3. **Krok 4 teraz czy później:** decyzja z 2026-12-01 odłożyła „połącz raz” do czasu, gdy będzie wiadomo, ile
@@ -116,6 +123,10 @@ instaluje ją przyciskiem w aplikacji, z konsolą przez krok 4.
 4. **Kto zakłada aplikacje GitHub dla klienta:** jedna publiczna aplikacja na produkt, prowadzona przez nas (klient
    tylko instaluje), albo każda organizacja zakłada własne z manifestu. Rekomendacja: **publiczna aplikacja na
    produkt** dla instalacji, którą prowadzimy (di-deploy); manifest dla klienta, który hostuje suitę sam.
+5. **Kiedy założyć aplikację DI Decision na GitHubie:** teraz, z sprintdeck jako pierwszym repozytorium produktu, albo
+   dopiero gdy pierwszy produkt będzie uruchamiał fazy z DI Decision na produkcji. Bez repozytorium produktu aplikacja
+   nie ma czego uruchamiać, a jej klucz byłby sekretem bez użytku. Rekomendacja: **później**. **Decyzja 2026-12-11:
+   odłożone do pierwszego repozytorium produktu**; wtedy aplikacja powstaje razem z `PDI_DISPATCH_REPO` (krok 1, stan).
 
 ## 7. Źródła (sprawdzone 2026-12-11)
 
