@@ -1,10 +1,10 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **propozycja**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **propozycja; decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
-Miejsca oznaczone **[do decyzji]** wymagają odpowiedzi właściciela.
+Wszystkie pytania rozstrzygnięte; zob. sekcję „Do decyzji”.
 
 ## Cel
 
@@ -100,9 +100,7 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
   ręczne `/guardian` w Claude Code;
 - docelowo: zaplanowana sesja agenta (np. co godzinę) na koncie agenta, z wyłącznikiem (AN6).
 
-**[do decyzji]** Czy na start wystarczy ocena w sesjach ludzi (hook w tf i komenda), czy od razu zaplanowana sesja
-agenta? Rekomendacja: najpierw komenda i hook — zero nowej infrastruktury, a pierwsze dane o trafności przyjdą
-z kilkunastu sygnałów.
+**Przyjęte (DM8):** na start komenda i hook w tf; zaplanowana sesja agenta później, po danych.
 
 ### 5. Zakres sygnałów w pierwszej wersji
 
@@ -119,11 +117,10 @@ z kilkunastu sygnałów.
 
 ## Do decyzji
 
-1. **[do decyzji]** Kto uruchamia ocenę (§4). Rekomendacja: komenda i hook na start.
-2. **[do decyzji]** Próg odchylenia (propozycja 20%) i budżet tygodniowy (propozycja 3) — wartości startowe w
-   kodzie, zmieniane po danych.
-3. **[do decyzji]** Czy `reconsider` od razu zakłada PRB, czy tylko zapisuje decyzję i zostawia zgłoszenie
-   człowiekowi. Rekomendacja: zakłada PRB w statusie `new`, bo inaczej „do ponownego rozważenia” ginie.
+1. ~~Kto uruchamia ocenę (§4).~~ **Przyjęte (DM8):** komenda i hook na start.
+2. ~~Próg odchylenia i budżet tygodniowy.~~ **Przyjęte (DM9):** 20% i 3 pozycje na decydenta na tydzień, w kodzie,
+   zmieniane po danych; kryterium zatrzymania z sekcji „Miary”.
+3. ~~Czy `reconsider` od razu zakłada PRB.~~ **Przyjęte (DM10):** tak, PRB w statusie `new`.
 
 ## Kroki (TDD: najpierw czerwony test)
 
