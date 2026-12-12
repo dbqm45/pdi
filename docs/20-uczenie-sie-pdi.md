@@ -140,13 +140,32 @@ Każda lekcja ma:
 
 Preferencje organizacji (§5.2 p. 4) przy okazji, gdy pojawi się konkretna potrzeba.
 
-## 8. Otwarte pytania
+## 8. Otwarte pytania z rekomendacjami
 
-- **[do decyzji]** Czy lekcja to osobny rodzaj zapisu w kontrakcie, czy decyzja z nowym typem (np.
-  `agent.lesson`)? Decyzja z typem daje od razu skrzynkę, historię i zastąpienia za darmo; osobny zapis jest
-  czytelniejszy dla ludzi.
-- **[do decyzji]** Kto zatwierdza lekcje, które nie dotyczą jednego typu decyzji (preferencje, proces)? Propozycja:
-  administrator DI Decision albo osoba wskazana w operating modelu dla nowego typu `agent.lesson`.
-- **[do decyzji]** Domyślny termin przeglądu lekcji (propozycja: 90 dni, jak przegląd konta agenta w DI4).
-- Czy lekcje powinny być widoczne dla zewnętrznych asystentów przez MCP (DM2)? Za: spójne zachowanie wszędzie.
-  Przeciw: lekcje opisują sposób pracy organizacji i mogą być wrażliwe.
+Wszystkie cztery **[do decyzji]**; poniżej rekomendacja i powód.
+
+**1. Osobny zapis czy decyzja typu `agent.lesson`?** Rekomendacja: **decyzja typu `agent.lesson`.**
+Lekcja jest decyzją („agent od teraz robi X, bo Y”), więc dostaje za darmo wszystko, co decyzja już ma: skrzynkę,
+`authority`, `review_by`, `invalidated_if` w założeniach, `supersedes`, walidator, wyszukiwanie i ślad audytu. Osobny
+zapis oznaczałby drugi cykl życia do zbudowania i utrzymania, a jedna osoba utrzymuje suitę. Zgodne z DM1: jeden
+model zamiast wielu. Do zrobienia w kontrakcie: zakres lekcji (typy decyzji, których dotyczy) obok `applies_to`
+(dziś ścieżki i komponenty), a wyszukiwanie decyzji domyślnie bez lekcji, żeby nie zaśmiecały wyników.
+
+**2. Kto zatwierdza lekcje?** Rekomendacja: `agent.lesson` jako **typ chroniony** w operating modelu (nigdy poniżej
+poziomu 3, DA2), a zatwierdza:
+- lekcję dotyczącą jednego typu decyzji — decydent tego typu (§5.3);
+- pozostałe (preferencje, proces, kalibracja) — **właściciel konta agenta** (DI4).
+
+Dlaczego typ chroniony: inaczej agent mógłby w przyszłości sam zatwierdzać lekcje o sobie, czyli uczyć się bez
+kontroli. Dlaczego właściciel agenta: DI4 już robi z niego osobę odpowiedzialną za agenta, a lekcje zmieniają
+zachowanie agenta. Nie trzeba nowej roli.
+
+**3. Domyślny termin przeglądu?** Rekomendacja: **90 dni**, z możliwością zmiany dla typu w operating modelu (jak
+terminy dziś). Ten sam rytm co przegląd konta agenta (DI4), więc oba przeglądy mogą iść razem: właściciel raz na
+kwartał patrzy na konto agenta i jego lekcje. Lekcja nieużyta przez 90 dni jest proponowana do wycofania.
+
+**4. Czy zewnętrzni asystenci widzą lekcje?** Rekomendacja: **tak, z tymi samymi uprawnieniami co decyzje**, zawsze
+ze źródłem. Gdyby lekcje znał tylko agent pdi, Rovo czy Copilot odpowiadałyby inaczej niż pdi w tej samej sprawie,
+czyli w organizacji byłyby dwie prawdy, a DM2 ma tego unikać. Wrażliwość rozwiązuje odpowiedź na pytanie 1: lekcja
+jest decyzją, więc obowiązują ją te same uprawnienia co decyzje, bez osobnych reguł. Organizacja może wyłączyć
+udostępnianie lekcji na zewnątrz jednym ustawieniem.
