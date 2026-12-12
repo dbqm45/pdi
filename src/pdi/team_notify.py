@@ -30,7 +30,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import agenda, consult, escalate, service_catalog, waiting
+from pdi import agenda, consult, escalate, guardian, service_catalog, waiting
 from pdi.notify import LOCAL_HOSTS, TIMEOUT_SECONDS
 
 ASKED_PATH = "/pdi/asked"
@@ -333,7 +333,7 @@ def informed_rows(
     owners_of: dict[str, list[dict[str, Any]]] = {}
     for it in items:
         change = it.get("change")
-        if not change or it.get("kind") != "gate":
+        if not change or it.get("kind") not in ("gate", guardian.KIND):
             continue
         if it.get("status") == "open":
             state = "waiting"
@@ -344,7 +344,7 @@ def informed_rows(
         if change not in owners_of:
             owners_of[change] = service_catalog.owners_of_change(registry, str(change))["services"]
         row: dict[str, Any] = {"item": it["id"], "summary": str(it.get("summary") or it["id"])[:300],
-                               "change": change, "state": state}  # fmt: skip
+                               "change": change, "state": state, "kind": it["kind"]}  # fmt: skip
         if it.get("gate"):
             row["gate"] = it["gate"]
         if state == "decided" and it.get("outcome"):

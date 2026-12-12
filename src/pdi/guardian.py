@@ -502,6 +502,12 @@ def signal_record(checked: dict[str, Any], entry: dict[str, Any], *, at: str) ->
 
 def new_item(checked: dict[str, Any], decision: dict[str, Any], signal: dict[str, Any], *, at: str) -> dict[str, Any]:
     statement = checked["assumption"]["statement"]
+    # adresaci (N1): typ przeglądanej decyzji wybiera decydenta z operating modelu, a bez niego — autor decyzji
+    who = {
+        k: decision[s]
+        for k, s in (("reviewed_type", "decision_type"), ("decider_id", "decided_by_id"))
+        if decision.get(s)
+    }
     return {
         "id": item_id(decision["id"], statement, checked["signal_source"]),
         "kind": KIND,
@@ -522,6 +528,7 @@ def new_item(checked: dict[str, Any], decision: dict[str, Any], signal: dict[str
         "assumption": checked["assumption"],
         "attention_level": checked["attention_level"],
         "signals": [signal],
+        **who,
     }
 
 

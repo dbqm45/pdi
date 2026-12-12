@@ -42,7 +42,7 @@ from typing import Any, TypeAlias
 import yaml
 from jsonschema import Draft202012Validator
 
-from pdi import contract, escalate, service_catalog
+from pdi import contract, escalate, guardian, service_catalog
 from pdi.consult import _write_json
 from pdi.registry import Registry
 
@@ -186,9 +186,14 @@ def is_protected(item: dict[str, Any], decision_type: str | None) -> bool:
 
 
 def rule_for(model: Model, item: dict[str, Any]) -> Rule:
-    """Reguła typu decyzji pozycji: `types.<typ>` nałożone na domyślne."""
+    """Reguła typu decyzji pozycji: `types.<typ>` nałożone na domyślne. Przegląd podstawy decyzji (strażnik
+    założeń) bez własnej reguły `decision.basis_review` idzie do decydenta typu przeglądanej decyzji."""
     dtype = decision_type_of(item)
-    own = (model.get("types") or {}).get(dtype or "", {})
+    types = model.get("types") or {}
+    reviewed = item.get("reviewed_type") if item.get("kind") == guardian.KIND else None
+    if reviewed and dtype not in types and reviewed in types:
+        dtype = str(reviewed)
+    own = types.get(dtype or "", {})
     return Rule(
         decision_type=dtype,
         decider=dict(own.get("decider") or model["decider"]),
@@ -382,12 +387,19 @@ def recipients(registry: Registry, item: dict[str, Any], now: datetime | None = 
     except InvalidModel:
         return []
     if model is None:
-        return []
+        return _author(item)
     rule = rule_for(model, item)
     out = [dict(rule.decider)]
     if rule.deputy and deputy_may(rule, item, Absences(registry.root, now=registry.now), now or registry.now()):
         out.append(dict(rule.deputy))
     return out
+
+
+def _author(item: dict[str, Any]) -> list[dict[str, str]]:
+    """Bez operating modelu przegląd podstawy decyzji idzie do autora decyzji, gdy ma on `sub` w suicie."""
+    if item.get("kind") != guardian.KIND or not item.get("decider_id"):
+        return []
+    return [{"id": str(item["decider_id"]), "name": str(item.get("decider") or item["decider_id"])}]
 
 
 def business_days(registry: Registry, item: dict[str, Any]) -> int | None:

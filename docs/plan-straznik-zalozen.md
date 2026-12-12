@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **kroki 1–4 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–5 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -159,7 +159,17 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    do tego czasu ocenę uruchamia `/guardian`. Zaplanowana sesja na koncie agenta będzie wymagała zmiany uprawnień:
    dziś agent przez HTTP tylko czyta (DI4), a `propose_basis_invalidated` i `guardian_dismiss` są narzędziami
    zapisu.
-5. **Konsola** — karta pozycji z przyciskami i oceną trafności; adresaci według operating modelu; powiadomienia N5.
+5. **Zrobione 2026-12-12.** **Konsola** — karta pozycji z przyciskami i oceną trafności; adresaci według operating
+   modelu; powiadomienia N5.
+   Szczegóły z budowy: karta w `/inbox` i strona `/gate/<id>` pokazują decyzję, założenie z `invalidated_if`,
+   każdy sygnał z poziomem, cytatem, odchyleniem, uwagami pdi i oceną modelu podpisaną „Agent assessment (not a
+   fact)”; wyniki `holds` / `reconsider`, ocena trafności wymagana (bez niej 409); po `reconsider` strona wyniku
+   podaje numer założonego zgłoszenia. Adresat: reguła `types.decision.basis_review` z operating modelu, a bez niej
+   reguła typu przeglądanej decyzji (`reviewed_type` w pozycji), a bez niej decydent domyślny; ta sama reguła
+   decyduje, kto może zamknąć pozycję. Bez operating modelu „decydujesz” idzie do autora decyzji, gdy ma `sub`
+   suity (`decider_id`). Właściciele i zastępcy usług zmiany decyzji dostają pozycję w skrócie „In your services”
+   (N5, poziom informowany, wiersz z `kind`). Zamknięta pozycja zachowuje przeglądaną decyzję w
+   `reviewed_decision` (pole `decision` dostaje id przeglądu) — do miar z kroku 6.
 6. **Miary** — w `pdi-stats`: trafność strażnika (§Miary), liczba pozycji na decydenta na tydzień, odsetek
    sygnałów z kandydatami.
 7. **Na żywo** — przypadek z testu v2 (aneks z przewoźnikiem → decyzja o progu darmowej dostawy) odtworzony jako

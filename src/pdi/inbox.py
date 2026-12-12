@@ -1060,6 +1060,8 @@ class Inbox:
         if state is not None:
             touched.append(self.changes.save(state))
 
+        if item["kind"] == guardian.KIND:
+            item = {**item, "reviewed_decision": item["decision"]}  # `decision` dostaje niżej id przeglądu
         item = {**item, "status": "decided", "decision": decision["id"], "decided_at": at}
         if outcome is not None:
             item["outcome"] = outcome

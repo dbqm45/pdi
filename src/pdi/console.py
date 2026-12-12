@@ -82,6 +82,7 @@ from pdi import (
     dispatch_local,
     drafts,
     escalate,
+    guardian,
     operating_model,
     plan_choice,
     pr_state,
@@ -1128,6 +1129,7 @@ ITEM_OPTIONS = {
     "autonomy": ("approved", "rejected"),
     "capture": ("approved", "rejected"),
     "process": ("approved", "rejected"),
+    guardian.KIND: guardian.OUTCOMES,
 }
 ASK_HOURS = (("4", "4 h"), ("24", "24 h"), ("72", "3 days"))
 
@@ -1443,6 +1445,7 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             f"{_pill('waiting', 'waiting')}</h2>"
             f"<p><strong>{_escape(item.get('summary'))}</strong></p>"
             f"{_risk_html(item)}{_pin_html(item)}{_owners_html(deps, item.get('change'))}{_item_tests_html(deps, item)}"
+            f"{_guardian_html(item)}"
             f"{_choice_html(deps, item.get('change')) if item['kind'] == 'gate' else ''}"
             f"{_ask_html(deps, item, viewer)}{_escalate_html(deps, item, viewer)}"
             f'<form method="post" action="/inbox/{_escape(item["id"])}/decide?t={_escape(token)}">'
@@ -1612,6 +1615,15 @@ def _action_buttons_for(kind: str) -> str:
         )
     if kind == "pr_ready":
         return '<div class="dd-actions"><button name="outcome" value="reviewed">reviewed</button></div>'
+    if kind == guardian.KIND:
+        return (
+            f"{_accuracy_html()}"
+            '<div class="dd-actions">'
+            '<button name="outcome" value="holds">assumption holds</button> '
+            '<button class="dis-btn--danger" name="outcome" value="reconsider">'
+            "reconsider (open a problem report)</button>"
+            "</div>"
+        )
     if kind in ("autonomy", "capture", "process"):
         return (
             '<div class="dd-actions">'
@@ -1667,8 +1679,18 @@ OUTCOME_CHOICES = {
     "unknown": ("Unknown", "the data does not say yet"),
     "accepted": ("Accept", "opens a change (CHG)"),
     "reviewed": ("Reviewed", "closes the item"),
+    "holds": ("Assumption holds", "the decision stays as it is"),
+    "reconsider": ("Reconsider", "opens a problem report to revisit the decision"),
+}
+# Ocena trafności strażnika założeń (dokument 12 §4.3): obowiązkowa przy zamknięciu, bez niej nie ma kalibracji.
+ACCURACY_CHOICES = {
+    "accurate": ("Accurate", "the signal really undermines the assumption"),
+    "inaccurate": ("Inaccurate", "the signal does not touch the assumption"),
+    "already_known": ("Already known", "you knew it before this alert"),
+    "irrelevant": ("Irrelevant", "true, but it does not matter for this decision"),
 }
 _KIND_TITLE = {
+    guardian.KIND: "Decision basis",
     "impact_review": "Impact review",
     "problem": "Problem",
     "pr_ready": "Pull request",
@@ -1676,7 +1698,64 @@ _KIND_TITLE = {
     "capture": "Captured decision",
     "process": "Process",
 }
-_OUTCOME_PILL = {"approved": "ok", "met": "ok", "accepted": "ok", "reviewed": "ok", "unknown": "neutral"}
+_OUTCOME_PILL = {
+    "approved": "ok", "met": "ok", "accepted": "ok", "reviewed": "ok", "holds": "ok", "unknown": "neutral",
+}  # fmt: skip
+
+
+def _accuracy_html() -> str:
+    """Ocena trafności strażnika: cztery odpowiedzi, jedna wymagana (`Inbox.decide(accuracy=...)`)."""
+    rows = "".join(
+        f'<label class="dd-choice"><input type="radio" name="accuracy" value="{value}" required>'
+        f'<span class="dd-choice__text"><span class="dd-choice__title">{label}</span>'
+        f'<span class="dd-choice__note">{note}</span></span></label>'
+        for value, (label, note) in ACCURACY_CHOICES.items()
+    )
+    return f'<fieldset class="dd-choices"><legend class="dis-label">Was this alert accurate?</legend>{rows}</fieldset>'
+
+
+def _guardian_html(item: dict[str, Any]) -> str:
+    """Dowody pozycji strażnika założeń: decyzja, założenie z warunkiem, sygnały z cytatem i ocena agenta.
+
+    Ocena agenta jest podpisana jako ocena agenta (ai_inference), nie jako fakt; tekst sygnału to obserwacja."""
+    if item.get("kind") != guardian.KIND:
+        return ""
+    raw = item.get("assumption")
+    assumption: dict[str, Any] = raw if isinstance(raw, dict) else {}
+    decision = item.get("reviewed_decision") or item.get("decision")
+    head = (
+        f'<h3>Decision <span class="dis-mono">{_escape(decision)}</span></h3>'
+        f"<p>{_escape(_sanitize_text(item.get('decision_statement'), 800))}</p>"
+        f"<p><strong>Assumption:</strong> {_escape(_sanitize_text(assumption.get('statement'), 800))}<br>"
+        f"<small>invalid if: {_escape(_sanitize_text(assumption.get('invalidated_if'), 800))}</small></p>"
+    )
+    signals = ""
+    for s in item.get("signals") or []:
+        if not isinstance(s, dict):
+            continue
+        ref = str(s.get("ref") or "")
+        link = (
+            f' <a href="{_escape(ref)}" rel="noopener noreferrer">source</a>'
+            if ref.startswith(("http://", "https://"))
+            else ""
+        )
+        deviation = s.get("deviation") if isinstance(s.get("deviation"), dict) else None
+        dev = (
+            f"<br><small>assumed {_escape(deviation.get('assumed'))}, observed {_escape(deviation.get('observed'))}"
+            "</small>"
+            if deviation
+            else ""
+        )
+        notes = "".join(f"<br><small>{_escape(_sanitize_text(n, 300))}</small>" for n in s.get("notes") or [])
+        signals += (
+            f'<li><span class="dis-tag">level {_escape(s.get("attention_level"))}</span> '
+            f'<span class="dis-mono">{_escape(s.get("source"))}</span>{link}<br>'
+            f"{_escape(_sanitize_text(s.get('signal'), 300))}"
+            f"<blockquote>{_escape(_sanitize_text(s.get('quote'), 600))}</blockquote>{dev}"
+            f"<small><strong>Agent assessment</strong> (not a fact): "
+            f"{_escape(_sanitize_text(s.get('reasoning'), 1000))}</small>{notes}</li>"
+        )
+    return f'<section class="dd-guardian">{head}<h3>Signals</h3><ul>{signals}</ul></section>'
 
 
 def _outcomes_for(kind: str) -> tuple[str, ...]:
@@ -1735,6 +1814,9 @@ def _decider_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     except operating_model.InvalidModel:
         return '<span class="dd-warn">nobody until the operating model file is fixed</span>'
     if model is None:
+        if item.get("kind") == guardian.KIND and item.get("decider"):
+            # bez operating modelu powiadomienie idzie do autora przeglądanej decyzji (N1, plan strażnika §3)
+            return f"{_escape(item['decider'])} <small>(author of the decision)</small>"
         return "anyone with the editor or admin role" if viewer is not None else "you, on this computer"
     rule = operating_model.rule_for(model, item)
     name = str(rule.decider.get("name") or "?")
@@ -1811,6 +1893,7 @@ def _gate_body(deps: Deps, item_id: str, token: str, viewer: Any, now: datetime)
     aside = f'<aside class="dd-gate-side">{request_card}{_gate_budget_html(deps, item, state)}</aside>'
 
     evidence = (
+        f"{_guardian_html(item)}"
         f"{_risk_html(item)}{_pin_html(item)}{_owners_html(deps, change)}{_item_tests_html(deps, item)}"
         f"{_choice_html(deps, change) if kind == 'gate' else ''}"
     )
@@ -1822,6 +1905,9 @@ def _gate_body(deps: Deps, item_id: str, token: str, viewer: Any, now: datetime)
         outcome = str(item.get("outcome") or item.get("status") or "")
         decision = item.get("decision")
         recorded = f" · decision {_escape(decision)}" if decision else ""
+        accuracy = item.get("accuracy")
+        if accuracy:
+            recorded += f" · alert rated {_escape(ACCURACY_CHOICES.get(str(accuracy), (accuracy,))[0])}"
         closed = (
             f"<p>{_pill(_OUTCOME_PILL.get(outcome, 'neutral'), outcome.replace('_', ' ') or 'closed')} "
             f"<small>{_escape(_stamp(item.get('decided_at')))}{recorded}</small></p>"
@@ -1854,6 +1940,7 @@ def _gate_body(deps: Deps, item_id: str, token: str, viewer: Any, now: datetime)
         f'<input type="hidden" name="t" value="{t}">'
         f'<input type="hidden" name="loaded_at" value="{_escape(item.get("received_at") or "")}">'
         f'<fieldset class="dd-choices"><legend class="dis-label">Decision</legend>{choices}</fieldset>'
+        f"{_accuracy_html() if kind == guardian.KIND else ''}"
         f"{q_html}"
         '<label class="dis-field"><span class="dis-label">Decision statement</span>'
         f'<textarea name="statement" required maxlength="800">{_escape(statement_default)}</textarea></label>'
@@ -3150,8 +3237,12 @@ def make_server(
             consulted = deps.consults.consulted(item_id) if suite is not None else None
             if consulted:
                 draft["consulted"] = consulted  # kogo zapytano i co odpowiedział (kontrakt 0.26.0)
+            accuracy = one("accuracy") or None if item.get("kind") == guardian.KIND else None
+            if item.get("kind") == guardian.KIND and accuracy not in ACCURACY_CHOICES:
+                msg = "Rate the accuracy of the alert first: accurate, inaccurate, already known or irrelevant."
+                return self._html(409, f"<h1>409</h1><p>{msg}</p>")
             try:
-                result = deps.inbox.decide(item_id, draft, outcome=outcome)
+                result = deps.inbox.decide(item_id, draft, outcome=outcome, accuracy=accuracy)
             except operating_model.NotYours as e:
                 return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
             except (InvalidDecision, ItemClosed) as e:
@@ -3168,6 +3259,12 @@ def make_server(
                 info = (
                     f"<h1>Decision recorded</h1><p>{_escape(result['decision']['id'])}: "
                     f"{_escape(result['decision']['statement'])}</p>"
+                )
+            problem = result.get("problem")
+            if problem:  # DM10: „reconsider” zakłada zgłoszenie
+                info += (
+                    f"<p>Problem report {_escape(problem['id'])} opened: {_escape(problem.get('title'))} "
+                    f'<a href="/problems?t={given_token(given=one("t"))}">problem reports</a></p>'
                 )
             if warning:
                 info += f'<p class="dd-warn">{_escape(warning)}</p>'
