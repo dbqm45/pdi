@@ -6,7 +6,9 @@ Serwer MCP `pdi` (narzędzia `present_decision_draft` i `record_decision` — za
 przyciskiem w konsoli)
 i komenda `/record-decision`. Strażnik założeń: `guardian_pending`, `propose_basis_invalidated`, `guardian_dismiss`
 i komenda `/guardian` — model ocenia nowe sygnały wobec założeń nośnych decyzji, a o przeglądzie decyduje człowiek
-w konsoli ([plan](../../docs/plan-straznik-zalozen.md)). Specyfikacja: [dokument 14](../../docs/14-pdi-standalone.md).
+w konsoli ([plan](../../docs/plan-straznik-zalozen.md)). Kolejkę, log i miary strażnika pokazuje też
+`pdi-records guardian pending|log|measures`; wznowienie po automatycznym zatrzymaniu (DM9) tylko człowiek:
+`pdi-records guardian resume --reason "…"` — narzędzia MCP do tego nie ma. Specyfikacja: [dokument 14](../../docs/14-pdi-standalone.md).
 
 **Konsola w przeglądarce (Z3-lokalnie, DZ14).** Gdy pracujesz lokalnie z `sdlc up`, obok serwera MCP działa konsola
 `pdi-console` na `http://127.0.0.1:8788/` (port z `PDI_CONSOLE_PORT`, domyślnie 8788; token sesji w URL). Konsola i

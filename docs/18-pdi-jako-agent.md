@@ -1,6 +1,6 @@
 # pdi jako agent — rozmowa z pdi jak z drugą osobą przy decyzji (wizja)
 
-Data: 2026-12-12 · Status: **propozycja do dyskusji**, nic nie jest przyjęte ani zbudowane; kierunek pamięci decyzji: [dokument 19](19-pamiec-decyzji-suity.md) (DM1) · Powiązane:
+Data: 2026-12-12 · Status: **propozycja do dyskusji**; kierunek pamięci decyzji przyjęty w [dokumencie 19](19-pamiec-decyzji-suity.md) (DM1), pierwszy krok z §6 — strażnik założeń — zbudowany 2026-12-12 ([plan](plan-straznik-zalozen.md), [test v3](../eval/v3-straznik-zalozen/wyniki/raport.md)); reszta otwarta · Powiązane:
 [operating model](16-operating-model.md), [tożsamość suity §2.6 (DI4)](17-tozsamosc-suity.md#26-agent-jako-podmiot-an1-dopisane-2026-11-23),
 [decyzje tylko przyciskiem](plan-decyzje-tylko-przyciskiem.md), [plan automatyzacji](plan-automatyzacja-i-konsola.md),
 [pierwotna wizja](01-wizja.md) (tryby Active Copilot i Continuous Guardian).

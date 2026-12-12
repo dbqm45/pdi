@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **kroki 1–7 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola, miary, test na żywo; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–8 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola, miary, test na żywo, dokumentacja; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -189,7 +189,8 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    0 fałszywych alarmów, 7 z 9 par odrzuconych; 0 odmów pdi. Rekomendacja w raporcie: doprecyzować poziom 3
    („albo prosty rachunek z liczb sygnału i założenia”) i `deviation` (tylko liczby porównywalne wprost), potem
    powtórzyć test — do decyzji właściciela.
-8. **Dokumentacja** — README, instrukcja użytkownika, `integrations/claude-code`, `TODO.md`, stan w dokumencie 18.
+8. **Zrobione 2026-12-12.** **Dokumentacja** — README, instrukcja użytkownika, `integrations/claude-code`, `TODO.md`,
+   stan w dokumencie 18. Co zostało poza repo i do decyzji: `TODO.md`, „Strażnik założeń — co zostało”.
 
 ## Pliki
 

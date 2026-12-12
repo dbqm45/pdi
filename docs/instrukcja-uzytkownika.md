@@ -19,6 +19,7 @@ jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczo
 7. [Jak prowadzić zmianę z agentem](#jak-prowadzić-zmianę-z-agentem)
 8. [Jak sprawdzić gotowość historyjki](#jak-sprawdzić-gotowość-historyjki)
 9. [Jak podjąć decyzję na bramce](#jak-podjąć-decyzję-na-bramce)
+    - [Alert strażnika założeń](#alert-strażnika-założeń)
 10. [Jak przedyskutować sprawę z zespołem](#jak-przedyskutować-sprawę-z-zespołem)
     - [Jak eskalować sprawę poza zespół](#jak-eskalować-sprawę-poza-zespół)
 11. [Jak śledzić wdrożenia i status wydania](#jak-śledzić-wdrożenia-i-status-wydania)
@@ -319,6 +320,7 @@ Dla decydenta (`editor` albo `admin` w DI Decision). Konsola pdi, lokalnie `http
 | `problem` (zgłoszenie, przekroczona metryka) | formularz, agent, tf | triaż (rozdział 6) |
 | `autonomy` (zmiana poziomu autonomii) | agent (`propose_autonomy_changes`) | decyzja człowieka |
 | `pr_ready` (PR gotowy do przeglądu) | pętla PR agenta | odpowiedź w PR |
+| `basis_invalidated` (podstawa decyzji może już nie stać) | strażnik założeń | **assumption holds**, **reconsider** i ocena trafności |
 
 ### Krok po kroku
 
@@ -341,6 +343,28 @@ Zabezpieczenia: jeśli ktoś zdecydował wcześniej albo strona jest nieaktualna
 Jeśli artefakt zmienił się po prośbie, zatwierdzenie zostanie odrzucone.
 
 Gdy nie jesteś pewien, zapytaj zespół przed decyzją (rozdział 10).
+
+### Alert strażnika założeń
+
+Strażnik założeń porównuje nowe sygnały (przekroczona metryka, nieudane testy, nowe zgłoszenie) z założeniami
+nośnymi zapisanych decyzji i ich warunkami „nieaktualne, jeśli…”. Ocenia model, a pdi sprawdza, czy cytat
+naprawdę jest w sygnale. Do Skrzynki trafia tylko to, co model uznał za spełniony albo prawie spełniony warunek
+(poziom 2–3), najwyżej 3 sprawy na osobę w tygodniu; reszta idzie do skrótu albo logu.
+
+1. Karta **Decision basis** pokazuje decyzję, założenie z warunkiem, sygnał z cytatem i poziomem oraz ocenę modelu
+   podpisaną **Agent assessment (not a fact)** — to ocena do sprawdzenia, nie fakt.
+2. Wybierz wynik:
+   - **Assumption holds** — założenie nadal stoi; decyzja zostaje bez zmian;
+   - **Reconsider** — decyzję trzeba rozważyć ponownie; pdi zakłada zgłoszenie „Ponownie rozważyć DEC-n”, a nową
+     decyzję, która zastąpi starą, podejmujesz zwykłą drogą.
+3. Oceń alert (wymagane): **Accurate**, **Inaccurate**, **Already known** albo **Irrelevant**. Bez oceny konsola nie
+   zapisze decyzji. Te oceny liczą trafność strażnika; jeśli po 30 ocenach trafność spadnie poniżej 40% albo szum
+   (nietrafne + bez znaczenia) przekroczy 40%, strażnik sam przestaje wysyłać sprawy do Skrzynki, dopóki ktoś nie
+   przejrzy metody i nie wznowi go (`pdi-records guardian resume --reason "…"`).
+4. Wpisz **Decision statement** i **Rationale** jak przy każdej decyzji i zapisz.
+
+Kto decyduje: osoba wskazana w operating modelu dla przeglądu podstawy decyzji, a bez osobnej reguły — decydent
+typu przeglądanej decyzji. Właściciele usług, których dotyczy zmiana, widzą sprawę w dziennym skrócie.
 
 ### Terminy
 
@@ -909,6 +933,7 @@ Cały przebieg na repozytorium próbnym, krok po kroku z oczekiwanymi wynikami: 
 | **DEC-n** | decyzja w rejestrze |
 | **Bramka** | punkt, w którym praca czeka na decyzję człowieka (triaż, B1–B5, `design-review`, `approve-for-implementation`, ocena skutku, etap flagi) |
 | **Gate inbox** (skrzynka bramek) | lista spraw czekających na decyzję w konsoli pdi |
+| **Strażnik założeń** | część pdi, która porównuje nowe sygnały z założeniami nośnymi decyzji i zgłasza do Skrzynki tylko te, które mogą unieważnić podstawę decyzji (rozdział 9) |
 | **Pas** (lane) | jedna z trzech części procesu na stronie Change trace: Design and build; Review and release; Deploy, observe, improve |
 | **Linia wydania R1…Rn** | grupa zadań wydawana razem; R1 to MVP |
 | **Flaga funkcji** | przełącznik, który pokazuje albo chowa funkcję użytkownikom bez nowego wdrożenia |

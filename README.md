@@ -300,6 +300,27 @@ PROD z ShipScope wyjdzie poza 3σ. Skrzynka otwiera wtedy pozycję `kind: proble
 człowiek zamyka przyciskiem `accepted` albo `rejected` jako decyzję `kind: triage` z odczytem pasma jako
 dowodem. Plan: [`docs/plan-f5-metric-breached.md`](docs/plan-f5-metric-breached.md).
 
+### Strażnik założeń (dokument 18, DM8–DM10)
+
+Nowy sygnał — `metric.breached`, nieudany `tests.completed` albo nowe zgłoszenie (PRB) — trafia do kolejki
+`guardian/pending/`, jeśli pdi znajdzie decyzje z założeniem nośnym, których może dotyczyć (ta sama zmiana, usługa
+z katalogu, metryka, ścieżka, a dla zgłoszeń projekt; najwyżej 10 kandydatów). Ocenia model w sesji agenta: komenda
+`/guardian` w Claude Code (`integrations/claude-code/guardian.md`) albo narzędzia MCP `guardian_pending`,
+`propose_basis_invalidated` i `guardian_dismiss`. pdi sprawdza każdą propozycję (dosłowne założenie, dosłowny cytat
+z sygnału, liczby z `deviation`), obniża poziom przy odchyleniu poniżej 20% i pilnuje budżetu 3 pozycji na
+decydenta na tydzień (DM9). Poziom 2–3 otwiera w Skrzynce pozycję `basis_invalidated` i wysyła
+`decision.basis_invalidated` do `outbox/`; poziom 1 idzie do skrótu, poziom 0 tylko do logu
+`guardian/log.jsonl`. Człowiek zamyka pozycję przyciskiem **assumption holds** albo **reconsider** z obowiązkową
+oceną trafności; `reconsider` zakłada zgłoszenie „ponownie rozważyć DEC-n” (DM10). Adresat: reguła
+`decision.basis_review` z operating modelu, inaczej decydent typu przeglądanej decyzji; właściciele usług zmiany
+widzą pozycję w skrócie „In your services” (N5).
+
+Miary w `pdi-stats` i `pdi-records guardian measures`: trafność, szum, „już wiedziałem” (ostatnie 30 ocen),
+obciążenie decydentów i odsetek sygnałów z kandydatami. Po 30 ocenach przy trafności < 40% albo szumie > 40%
+strażnik sam przechodzi w tryb tylko-log; wznawia człowiek: `pdi-records guardian resume --reason "…"`. Kolejka
+i log: `pdi-records guardian pending|log`. Plan: [`docs/plan-straznik-zalozen.md`](docs/plan-straznik-zalozen.md);
+test na przypadku z testu v2: [`eval/v3-straznik-zalozen`](eval/v3-straznik-zalozen/wyniki/raport.md).
+
 ### Zgłoszenia i powiadomienia zgłaszającego (F5)
 
 `record_problem` zapisuje zgłoszenie `problems/PRB-n.yaml` w kształcie `contract/problem.schema.json` (kto nie może

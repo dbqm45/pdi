@@ -3,6 +3,22 @@
 Rzeczy odłożone na później, z tym, co już ustalono. Kroki planów i ich stan: [plan jednego flow](docs/plan-jeden-flow-sdlc.md)
 §8 („Co zostało”), [plan automatyzacji i konsoli](docs/plan-automatyzacja-i-konsola.md) §8.
 
+## Strażnik założeń — co zostało (zapisane 2026-12-12)
+
+Kroki 1–8 [planu strażnika](docs/plan-straznik-zalozen.md) są zrobione w pdi. Zostało poza tym repo albo do decyzji:
+
+- **Hook startu sesji w tf (DM8)** — `pdi-records guardian pending` przy starcie sesji agenta (jak `inbox_sync.py`,
+  L3), żeby ocena nie zależała od ręcznego `/guardian`. Zmiana w repo tf; potrzebny dostęp sesji do tf.
+- **Wpis `decision.basis_review` w katalogu typów `dbqm45/di-contract`** — przy najbliższej zmianie kontraktu
+  (katalog jest informacyjny, pdi działa bez niego).
+- **Zaplanowana sesja strażnika** na koncie agenta — wymaga zmiany DI4: dziś agent przez HTTP tylko czyta, a
+  `propose_basis_invalidated` i `guardian_dismiss` są narzędziami zapisu.
+- **Doprecyzowanie poziomu 3 i `deviation`** — rekomendacja z [testu v3](eval/v3-straznik-zalozen/wyniki/raport.md)
+  (K1 2/3: rachunek z liczb sygnału raz oceniony na poziomie 2). Do decyzji właściciela; po zmianie powtórzyć test.
+- **Progi strażnika w operating modelu** (DM9: docelowo tam, dziś stałe w `pdi.guardian`).
+- **Sygnał starszy niż 7 dni → log z poziomem 0** (plan, „Ryzyka”) — dziś `pending` tylko pokazuje wiek
+  najstarszego sygnału.
+
 ## Instalacja tf w pdi (odłożona 2026-10-28)
 
 Krok F0 planu jednego flow („tf w ShipScope i pdi … jeden sposób pracy agentów wszędzie”). Wstrzymane do decyzji
