@@ -7,7 +7,9 @@ zdalnego MCP (`pdi-mcp --http`, ten sam adres i ten sam token suity):
 - `GET /api/v1/inbox?since=&change=&limit=` — jak `pdi-records inbox` (`session_inbox.read`);
 - `GET /api/v1/decisions/changes?since=&project=&app=&scope=&limit=` — jak `pdi-records changes`
   (`Registry.changes_since`);
-- `GET /api/v1/context?change=&path=&component=` — jak narzędzie MCP `change_context` (`context.reconstruct`).
+- `GET /api/v1/context?change=&path=&component=` — jak narzędzie MCP `change_context` (`context.reconstruct`);
+- `GET /api/v1/guardian/pending` — kolejka strażnika założeń, jak `pdi-records guardian pending` i narzędzie MCP
+  `guardian_pending` (hook startu sesji w tf, DM8).
 
 Tylko odczyt. Token: `Authorization: Bearer` od wystawcy suity, sprawdzony tak samo jak w MCP
 (`mcp_auth.SuiteTokenVerifier`); dostęp jak w MCP (`mcp_auth.caller`): członek organizacji z dowolną rolą w DI Decision
@@ -28,7 +30,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from pdi import context, mcp_auth, session_inbox
+from pdi import context, guardian, mcp_auth, session_inbox
 from pdi.changes import ChangeNotFound
 from pdi.registry import InvalidDecision, Registry
 
@@ -141,8 +143,12 @@ def routes(
             raise BadRequest("change: CHG-n")
         return context.reconstruct(reg, change, paths=_many(request, "path"), components=_many(request, "component"))
 
+    def guardian_pending(request: Request, reg: Registry) -> Any:
+        return guardian.pending_report(reg)
+
     return [
         Route(f"{PREFIX}/inbox", _endpoint(inbox), methods=["GET"]),
+        Route(f"{PREFIX}/guardian/pending", _endpoint(guardian_pending), methods=["GET"]),
         Route(f"{PREFIX}/decisions/changes", _endpoint(decision_changes, services=True), methods=["GET"]),
         Route(f"{PREFIX}/context", _endpoint(change_context), methods=["GET"]),
     ]

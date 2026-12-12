@@ -135,3 +135,24 @@ def test_only_get_is_served(api: str) -> None:
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(request, timeout=5)  # noqa: S310
     assert e.value.code == 405
+
+
+def test_the_guardian_queue_answers_like_pdi_records_guardian_pending(api: str, registry: Registry) -> None:
+    """Hook startu sesji w tf (DM8) czyta kolejkę strażnika założeń tak samo jak narzędzie MCP `guardian_pending`."""
+    from pdi import guardian
+    from pdi.inbox import Inbox
+
+    cost = {"statement": "Koszt paczki 11,80 zł", "load_bearing": True, "invalidated_if": "koszt powyżej 13 zł"}
+    registry.record(draft(statement="Próg zostaje.", links={"chg": "CHG-12"}, assumptions=[cost]))
+    Inbox(registry).receive(
+        {"id": "evt-m1", "type": "metric.breached", "occurred_at": "2026-12-12T08:00:00Z", "source": "tf",
+         "contract_version": "0.38.0", "payload": {"metric": "m", "value": 2.0, "threshold": 1.0, "change": "CHG-12"}}
+    )  # fmt: skip
+
+    status, headers, body = get(f"{api}/guardian/pending", token({"organization": in_org(["viewer"])}))
+
+    assert status == 200 and headers.get("cache-control") == "no-store"
+    assert body == json.loads(json.dumps(guardian.pending_report(registry)))
+    assert body["count"] == 1 and body["signals"][0]["signal"]["id"] == "evt-m1"
+    status, _, body = get(f"{api}/guardian/pending", service(["decisions-reader"]))
+    assert status == 403

@@ -7,8 +7,9 @@ Rzeczy odłożone na później, z tym, co już ustalono. Kroki planów i ich sta
 
 Kroki 1–8 [planu strażnika](docs/plan-straznik-zalozen.md) są zrobione w pdi. Zostało poza tym repo albo do decyzji:
 
-- **Hook startu sesji w tf (DM8)** — `pdi-records guardian pending` przy starcie sesji agenta (jak `inbox_sync.py`,
-  L3), żeby ocena nie zależała od ręcznego `/guardian`. Zmiana w repo tf; potrzebny dostęp sesji do tf.
+- **Hook startu sesji w tf (DM8)** — zrobiony 2026-12-12 na gałęzi tf `claude/festive-mccarthy-uainlx`
+  (`modes/mode-pdi/hooks/guardian_check.py`: `pdi-records guardian pending` albo `GET /api/v1/guardian/pending`, jedna
+  linia w kontekście sesji); czeka na PR i merge w tf. Hook tylko przypomina — ocenia nadal `/guardian`.
 - **Wpis `decision.basis_review` w katalogu typów `dbqm45/di-contract`** — przy najbliższej zmianie kontraktu
   (katalog jest informacyjny, pdi działa bez niego).
 - **Zaplanowana sesja strażnika** na koncie agenta — wymaga zmiany DI4: dziś agent przez HTTP tylko czyta, a
