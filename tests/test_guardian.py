@@ -377,3 +377,164 @@ def test_g33_queue_is_committed_with_the_signal(registry: Registry, make_draft: 
         ["git", "-C", str(registry.root), "status", "--porcelain"], capture_output=True, text=True, check=True
     )
     assert status.stdout == ""
+
+
+# --- sprawdzenie propozycji modelu (krok 2, plan §1 p. 3 i §2) ---
+
+NUMERIC = {
+    "statement": "Koszt paczki to 11,80 zł",
+    "load_bearing": True,
+    "invalidated_if": "koszt paczki wzrośnie powyżej 12 zł",
+}
+
+
+def entry_for(signal: dict[str, Any], *decisions: dict[str, Any]) -> dict[str, Any]:
+    return {"signal": signal, "candidates": guardian.candidates(signal, decisions), "queued_at": "2026-12-12T08:00:00Z"}
+
+
+def proposal(**fields: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "decision": "DEC-1",
+        "assumption": LOAD_BEARING["statement"],
+        "signal_source": "evt-metric-1",
+        "signal": "Udział płatności kartą wzrósł do 12%.",
+        "quote": "card_payment_share: 12.0 wobec progu 5.0",
+        "attention_level": 3,
+        "reasoning": "Warunek mówi o 5%, metryka pokazuje 12%.",
+    }
+    return {**base, **fields}
+
+
+def check(prop: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    dec = kwargs.pop("decision", decision(links={"chg": "CHG-12"}))
+    signal = kwargs.pop("signal", metric_signal(change="CHG-12"))
+    entry = kwargs.pop("entry", entry_for(signal, dec))
+    return guardian.check_proposal(prop, entry=entry, decision=dec, **kwargs)
+
+
+def refusal(prop: dict[str, Any], **kwargs: Any) -> str:
+    with pytest.raises(guardian.ProposalRefused) as e:
+        check(prop, **kwargs)
+    return str(e.value)
+
+
+def test_g40_a_good_proposal_goes_to_the_inbox_with_the_full_assumption() -> None:
+    checked = check(proposal())
+
+    assert checked["route"] == "inbox" and checked["attention_level"] == 3
+    assert checked["assumption"] == {
+        "statement": LOAD_BEARING["statement"],
+        "invalidated_if": LOAD_BEARING["invalidated_if"],
+    }
+    assert checked["decision"] == "DEC-1" and checked["signal_source"] == "evt-metric-1"
+    assert checked["signal_text"] == metric_signal(change="CHG-12")["text"]
+    assert checked["notes"] == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("decision", "", "decision"),
+        ("assumption", " ", "assumption"),
+        ("signal", "", "signal"),
+        ("signal", "x" * 301, "signal"),
+        ("reasoning", "", "reasoning"),
+        ("attention_level", 4, "attention_level"),
+        ("attention_level", "3", "attention_level"),
+        ("attention_level", True, "attention_level"),
+        ("quote", "12.0", "za krótki"),
+    ],
+)
+def test_g41_missing_or_wrong_fields_are_refused(field: str, value: Any, reason: str) -> None:
+    assert reason in refusal(proposal(**{field: value}))
+
+
+def test_g42_signal_must_be_in_the_queue_and_the_decision_its_candidate() -> None:
+    assert "kolejce" in refusal(proposal(), entry=None)
+    other = decision("DEC-2", links={"chg": "CHG-12"})
+    assert "kandydat" in refusal(
+        proposal(decision="DEC-2"), decision=other, entry=entry_for(metric_signal(change="CHG-12"), decision())
+    )
+    assert "evt-metric-1" in refusal(proposal(signal_source="evt-other"))
+
+
+def test_g43_decision_must_still_be_in_force() -> None:
+    gone = decision(links={"chg": "CHG-12"}, status="superseded", superseded_by="DEC-9")
+    entry = entry_for(metric_signal(change="CHG-12"), decision(links={"chg": "CHG-12"}))
+
+    assert "DEC-9" in refusal(proposal(), decision=gone, entry=entry)
+
+
+def test_g44_assumption_must_exist_verbatim_and_be_load_bearing() -> None:
+    dec = decision(links={"chg": "CHG-12"}, assumptions=[LOAD_BEARING, SIDE_NOTE])
+
+    assert "nie ma" in refusal(proposal(assumption="Ruch z kart to mniej niż 5%"), decision=dec)
+    assert "nośne" in refusal(proposal(assumption=SIDE_NOTE["statement"]), decision=dec)
+    # białe znaki i cudzysłowy bez znaczenia, jak w cytatach A5
+    spaced = "  Ruch z płatności   kartą to mniej niż 5% zamówień "
+    assert check(proposal(assumption=spaced), decision=dec)["assumption"]["statement"] == LOAD_BEARING["statement"]
+
+
+def test_g45_quote_must_be_in_the_signal_text() -> None:
+    assert "nie ma w treści sygnału" in refusal(proposal(quote="udział kart wzrósł dwukrotnie"))
+
+
+def test_g46_level_decides_the_route() -> None:
+    assert check(proposal(attention_level=2))["route"] == "inbox"
+    assert check(proposal(attention_level=1))["route"] == "digest"
+    assert check(proposal(attention_level=0))["route"] == "log"
+
+
+def test_g47_an_open_pair_takes_the_signal_as_more_evidence() -> None:
+    pair = ("DEC-1", LOAD_BEARING["statement"])
+
+    checked = check(proposal(), open_pairs={pair: "guardian-DEC-1-abc"})
+    assert checked["route"] == "attach" and checked["attach_to"] == "guardian-DEC-1-abc"
+
+
+def test_g48_small_deviation_from_the_assumed_number_is_at_most_level_1() -> None:
+    dec = decision(links={"chg": "CHG-12"}, assumptions=[NUMERIC])
+    signal = {**metric_signal(change="CHG-12"), "text": "Nowy cennik przewoźnika: 12,50 zł za paczkę."}
+    kwargs = {"decision": dec, "entry": entry_for(signal, dec)}
+    base = proposal(assumption=NUMERIC["statement"], quote="12,50 zł za paczkę")
+
+    small = check({**base, "deviation": {"assumed": 11.8, "observed": 12.5}}, **kwargs)  # +5,9%
+    assert small["attention_level"] == 1 and small["route"] == "digest"
+    assert small["deviation"]["ratio"] == pytest.approx(0.0593, abs=1e-3)
+    assert any("20%" in n for n in small["notes"])
+
+    signal = {**signal, "text": "Nowy cennik przewoźnika: 14,90 zł za paczkę."}
+    big = check(
+        {**base, "quote": "14,90 zł za paczkę", "deviation": {"assumed": 11.8, "observed": 14.9}},
+        decision=dec,
+        entry=entry_for(signal, dec),
+    )
+    assert big["attention_level"] == 3 and big["route"] == "inbox"
+
+
+def test_g49_deviation_numbers_must_come_from_the_assumption_and_the_signal() -> None:
+    dec = decision(links={"chg": "CHG-12"}, assumptions=[NUMERIC])
+    signal = {**metric_signal(change="CHG-12"), "text": "Nowy cennik przewoźnika: 14,90 zł za paczkę."}
+    kwargs = {"decision": dec, "entry": entry_for(signal, dec)}
+    base = proposal(assumption=NUMERIC["statement"], quote="14,90 zł za paczkę")
+
+    assert "założeni" in refusal({**base, "deviation": {"assumed": 10, "observed": 14.9}}, **kwargs)
+    assert "sygnał" in refusal({**base, "deviation": {"assumed": 11.8, "observed": 15}}, **kwargs)
+    assert "deviation" in refusal({**base, "deviation": {"assumed": "11,8"}}, **kwargs)
+    # 12 z warunku invalidated_if też jest liczbą z założenia
+    assert check({**base, "deviation": {"assumed": 12, "observed": 14.9}}, **kwargs)["route"] == "inbox"
+
+
+def test_g50_weekly_budget_sends_the_rest_to_the_digest() -> None:
+    within = check(proposal(), recent_for_decider=guardian.WEEKLY_BUDGET - 1)
+    assert within["route"] == "inbox"
+
+    over = check(proposal(), recent_for_decider=guardian.WEEKLY_BUDGET)
+    assert over["route"] == "digest" and over["attention_level"] == 3
+    assert any("budżet" in n for n in over["notes"])
+    # poziom 1 nie liczy się do budżetu i nie dostaje dopisku
+    assert check(proposal(attention_level=1), recent_for_decider=99)["notes"] == []
+
+
+def test_g51_values_from_the_plan_are_the_start_values() -> None:
+    assert guardian.DEVIATION_THRESHOLD == 0.20 and guardian.WEEKLY_BUDGET == 3  # DM9

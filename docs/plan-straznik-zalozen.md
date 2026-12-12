@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **krok 1 zrobiony (parowanie i kolejka, `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–2 zrobione (parowanie i kolejka, sprawdzenie propozycji; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -132,8 +132,13 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
 1. **Zrobione 2026-12-12.** **Parowanie** — `src/pdi/guardian.py`: czysta funkcja `candidates(signal, decisions, catalog) -> list`; testy dla
    każdej drogi powiązania i dla braku kandydatów. Kolejka `guardian/pending/` zapisywana przy przyjęciu sygnału
    w `Inbox.receive` i przy nowym PRB w `ProblemStore`.
-2. **Sprawdzenie propozycji** — `guardian.check_proposal(...)` z każdą odmową z §1 p. 3; deduplikacja; próg
-   odchylenia i budżet.
+2. **Zrobione 2026-12-12.** **Sprawdzenie propozycji** — `guardian.check_proposal(...)` z każdą odmową z §1 p. 3;
+   deduplikacja; próg odchylenia i budżet. Szczegóły z budowy: odchylenie podaje model w opcjonalnym polu
+   `deviation: {assumed, observed}`, a pdi sprawdza, że pierwsza liczba stoi w założeniu albo jego warunku, a druga
+   w treści sygnału (inaczej odmowa); bez `deviation` próg nie działa (warunek nie musi być liczbowy). Droga
+   propozycji: `inbox` (poziom 2–3), `digest` (poziom 1 albo wyczerpany budżet, z dopiskiem), `log` (poziom 0),
+   `attach` (para decyzja–założenie już otwarta: sygnał dochodzi do niej jako dowód). Liczbę pozycji wysłanych
+   decydentowi w tygodniu podaje wywołujący — liczenie przyjdzie z pozycjami w kroku 3.
 3. **Skrzynka** — `Inbox.propose_basis_invalidated`, `Inbox.guardian_dismiss`; `kind: basis_invalidated` w
    `Inbox.decide` (wyniki `holds` / `reconsider`, ocena trafności, typ `decision.basis_review`); zdarzenie do
    `outbox/`.

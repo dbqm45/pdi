@@ -27,13 +27,20 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, TypeAlias
 
-from pdi import applies_to, service_catalog
+from pdi import applies_to, capture, service_catalog
 from pdi.registry import Registry
 
 Signal: TypeAlias = dict[str, Any]
 Candidate: TypeAlias = dict[str, Any]
 
 PENDING_DIR = Path("guardian") / "pending"
+# Wartości startowe (DM9): w kodzie, zmieniane po danych, docelowo w operating modelu.
+DEVIATION_THRESHOLD = 0.20
+WEEKLY_BUDGET = 3
+MAX_SIGNAL = 300
+MAX_REASONING = 1000
+LEVELS = (0, 1, 2, 3)
+ROUTES = {0: "log", 1: "digest", 2: "inbox", 3: "inbox"}
 MAX_CANDIDATES = 10
 SIGNAL_EVENTS = ("metric.breached", "tests.completed")
 PASSED = "passed"
@@ -41,6 +48,7 @@ PASSED = "passed"
 _RANK = {"change": 0, "service": 1, "metric": 2, "path": 3, "project": 4}
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]")
 _ID_NUMBER = re.compile(r"-(\d+)$")
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 
 
 # --- sygnały ---
@@ -241,3 +249,141 @@ def pending(registry: Registry) -> list[dict[str, Any]]:
         return []
     entries = [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")]
     return sorted(entries, key=lambda e: (e["queued_at"], str(e["signal"]["id"])))
+
+
+# --- sprawdzenie propozycji modelu (krok 2; plan §1 p. 3 i §2) ---
+
+
+class ProposalRefused(ValueError):
+    """Propozycja modelu nie przeszła sprawdzenia; treść wymienia wszystkie powody."""
+
+
+def _field_problems(proposal: dict[str, Any]) -> list[str]:
+    problems = [
+        f"brak {name}"
+        for name in ("decision", "assumption", "signal_source", "signal", "quote", "reasoning")
+        if not isinstance(proposal.get(name), str) or not proposal[name].strip()
+    ]
+    if isinstance(proposal.get("signal"), str) and len(proposal["signal"]) > MAX_SIGNAL:
+        problems.append(f"signal: najwyżej {MAX_SIGNAL} znaków — jedno zdanie o tym, co się stało")
+    if isinstance(proposal.get("reasoning"), str) and len(proposal["reasoning"]) > MAX_REASONING:
+        problems.append(f"reasoning: najwyżej {MAX_REASONING} znaków")
+    level = proposal.get("attention_level")
+    if isinstance(level, bool) or level not in LEVELS:
+        problems.append("attention_level: liczba 0, 1, 2 albo 3")
+    return problems
+
+
+def _numbers(text: str) -> list[float]:
+    return [float(n.replace(",", ".")) for n in _NUMBER.findall(text)]
+
+
+def _has_number(value: float, text: str) -> bool:
+    return any(abs(n - value) <= 1e-9 * max(1.0, abs(value)) for n in _numbers(text))
+
+
+def _ratio(assumed: float, observed: float) -> float:
+    """Względne odchylenie; od zera każde odchylenie jest nieskończenie duże."""
+    if not assumed:
+        return 0.0 if observed == assumed else float("inf")
+    return abs(observed - assumed) / abs(assumed)
+
+
+def _deviation(raw: Any, assumption: dict[str, Any], signal_text: str) -> tuple[dict[str, Any] | None, list[str]]:
+    """Odchylenie od wartości z założenia; obie liczby muszą stać w tekstach, z których pochodzą."""
+    if raw is None:
+        return None, []
+    numeric = isinstance(raw, dict) and all(
+        isinstance(raw.get(k), int | float) and not isinstance(raw.get(k), bool) for k in ("assumed", "observed")
+    )
+    if not numeric:
+        return None, ["deviation: {assumed: liczba z założenia, observed: liczba z sygnału}"]
+    assumed, observed = float(raw["assumed"]), float(raw["observed"])
+    problems = []
+    if not _has_number(assumed, f"{assumption['statement']} {assumption['invalidated_if']}"):
+        problems.append(f"deviation.assumed: liczby {raw['assumed']} nie ma w założeniu ani w jego warunku")
+    if not _has_number(observed, signal_text):
+        problems.append(f"deviation.observed: liczby {raw['observed']} nie ma w treści sygnału")
+    ratio = _ratio(assumed, observed)
+    return {"assumed": assumed, "observed": observed, "ratio": ratio}, problems
+
+
+def check_proposal(
+    proposal: dict[str, Any],
+    *,
+    entry: dict[str, Any] | None,
+    decision: dict[str, Any],
+    open_pairs: dict[tuple[str, str], str] | None = None,
+    recent_for_decider: int = 0,
+) -> dict[str, Any]:
+    """Sprawdza propozycję „podstawa decyzji unieważniona” i wyznacza jej drogę.
+
+    `entry` — wpis kolejki dla `signal_source` (None, gdy go nie ma); `decision` — aktualny wpis rejestru;
+    `open_pairs` — otwarte pozycje strażnika (decyzja, założenie) → ID pozycji; `recent_for_decider` — ile pozycji
+    poziomu 2–3 strażnik wysłał decydentowi w ostatnim tygodniu. Droga: `inbox` (poziom 2–3), `digest` (poziom 1
+    albo wyczerpany budżet), `log` (poziom 0), `attach` (para już otwarta — sygnał dochodzi jako dowód).
+    """
+    problems = _field_problems(proposal)
+    if problems:
+        raise ProposalRefused("; ".join(problems))
+    if entry is None:
+        raise ProposalRefused(f"sygnału {proposal['signal_source']} nie ma w kolejce strażnika (guardian_pending)")
+    signal = entry["signal"]
+    if proposal["signal_source"] != signal["id"]:
+        raise ProposalRefused(
+            f"signal_source {proposal['signal_source']} nie zgadza się z sygnałem z kolejki {signal['id']}"
+        )
+    if proposal["decision"] != decision["id"]:
+        raise ProposalRefused(f"decision {proposal['decision']} nie zgadza się z wpisem rejestru {decision['id']}")
+    if decision["id"] not in {c["decision"] for c in entry["candidates"]}:
+        raise ProposalRefused(f"{decision['id']} nie jest kandydatem sygnału {signal['id']}")
+    if decision.get("status") != "recorded":
+        later = f" (zastąpiona przez {decision['superseded_by']})" if decision.get("superseded_by") else ""
+        raise ProposalRefused(f"{decision['id']} już nie obowiązuje{later}")
+
+    wanted = capture.normalize(proposal["assumption"])
+    same = [a for a in decision.get("assumptions") or () if capture.normalize(a["statement"]) == wanted]
+    if not same:
+        raise ProposalRefused(f"w {decision['id']} nie ma założenia „{proposal['assumption'].strip()}” (dosłownie)")
+    assumption = same[0]
+    if assumption.get("load_bearing") is not True:
+        raise ProposalRefused(f"założenie „{assumption['statement']}” nie jest nośne — strażnik pilnuje tylko nośnych")
+
+    problem = capture.quote_problem(proposal["quote"], signal["text"])
+    if problem:
+        raise ProposalRefused(problem.replace("w tekście rozmowy", "w treści sygnału"))
+    deviation, problems = _deviation(proposal.get("deviation"), assumption, signal["text"])
+    if problems:
+        raise ProposalRefused("; ".join(problems))
+
+    requested = int(proposal["attention_level"])
+    level, notes = requested, []
+    if deviation is not None and deviation["ratio"] < DEVIATION_THRESHOLD and level > 1:
+        level = 1
+        notes.append(
+            f"odchylenie {deviation['ratio']:.0%} od wartości z założenia jest mniejsze niż "
+            f"{DEVIATION_THRESHOLD:.0%} — najwyżej poziom 1"
+        )
+    route = ROUTES[level]
+    if route == "inbox" and recent_for_decider >= WEEKLY_BUDGET:
+        route = "digest"
+        notes.append(f"budżet {WEEKLY_BUDGET} pozycji strażnika na decydenta na tydzień wyczerpany — w skrócie")
+    checked: dict[str, Any] = {
+        "decision": decision["id"],
+        "assumption": {"statement": assumption["statement"], "invalidated_if": assumption["invalidated_if"]},
+        "signal_source": signal["id"],
+        "signal": proposal["signal"].strip(),
+        "signal_text": signal["text"],
+        "quote": proposal["quote"].strip(),
+        "reasoning": proposal["reasoning"].strip(),
+        "requested_level": requested,
+        "attention_level": level,
+        "route": route,
+        "notes": notes,
+    }
+    if deviation is not None:
+        checked["deviation"] = deviation
+    pair = (decision["id"], assumption["statement"])
+    if open_pairs and pair in open_pairs and level >= 1:
+        checked["route"], checked["attach_to"] = "attach", open_pairs[pair]
+    return checked
