@@ -54,7 +54,9 @@ Obserwowane bez progu:
    jako „liczba stoi w sygnale”; rachunek z liczb sygnału jeden model na trzy uznał za „prawdopodobnie” (poziom 2).
    Dla decydenta różnica jest mała (ta sama skrzynka), ale miary trafności i kalibracja poziomów na niej stoją.
 
-## Rekomendacje (do decyzji właściciela, nie wprowadzone)
+## Rekomendacje
+
+Przyjęte 2026-12-12 jako DM11 i sprawdzone powtórzeniem: [raport v3b](raport-v3b.md) — K1–K4 3/3.
 
 - Doprecyzować poziom 3 w instrukcji (`/guardian` i opis `propose_basis_invalidated`): „spełniony wprost — liczba
   albo fakt w sygnale **albo prosty rachunek z liczb sygnału i założenia**, pokazany w `reasoning`”; zastrzeżenie

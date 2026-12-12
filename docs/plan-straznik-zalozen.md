@@ -187,8 +187,8 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    wykryty i w skrzynce 3/3, z rachunkiem (13,1–13,3 zł wobec progu 13,05 zł), ale na poziomie 3 tylko 2/3 —
    raz poziom 2, bo „wynik wyliczony, nie podany w sygnale” (**K1 niespełnione**); wynik A/B na poziomie 1 w 3/3;
    0 fałszywych alarmów, 7 z 9 par odrzuconych; 0 odmów pdi. Rekomendacja w raporcie: doprecyzować poziom 3
-   („albo prosty rachunek z liczb sygnału i założenia”) i `deviation` (tylko liczby porównywalne wprost), potem
-   powtórzyć test — do decyzji właściciela.
+   („albo prosty rachunek z liczb sygnału i założenia”) i `deviation` (tylko liczby porównywalne wprost) —
+   przyjęta (DM11); powtórzenie [v3b](../eval/v3-straznik-zalozen/wyniki/raport-v3b.md): K1–K4 3/3.
 8. **Zrobione 2026-12-12.** **Dokumentacja** — README, instrukcja użytkownika, `integrations/claude-code`, `TODO.md`,
    stan w dokumencie 18. Co zostało poza repo i do decyzji: `TODO.md`, „Strażnik założeń — co zostało”.
 

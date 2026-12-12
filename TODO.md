@@ -13,8 +13,6 @@ Kroki 1–8 [planu strażnika](docs/plan-straznik-zalozen.md) są zrobione w pdi
   (katalog jest informacyjny, pdi działa bez niego).
 - **Zaplanowana sesja strażnika** na koncie agenta — wymaga zmiany DI4: dziś agent przez HTTP tylko czyta, a
   `propose_basis_invalidated` i `guardian_dismiss` są narzędziami zapisu.
-- **Doprecyzowanie poziomu 3 i `deviation`** — rekomendacja z [testu v3](eval/v3-straznik-zalozen/wyniki/raport.md)
-  (K1 2/3: rachunek z liczb sygnału raz oceniony na poziomie 2). Do decyzji właściciela; po zmianie powtórzyć test.
 - **Progi strażnika w operating modelu** (DM9: docelowo tam, dziś stałe w `pdi.guardian`).
 - **Sygnał starszy niż 7 dni → log z poziomem 0** (plan, „Ryzyka”) — dziś `pending` tylko pokazuje wiek
   najstarszego sygnału.
