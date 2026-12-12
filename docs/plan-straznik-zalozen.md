@@ -1,6 +1,6 @@
 # Strażnik założeń (Guardian) — plan
 
-Stan: 2026-12-12, **kroki 1–6 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola, miary; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
+Stan: 2026-12-12, **kroki 1–7 zrobione (parowanie i kolejka, sprawdzenie propozycji, skrzynka, MCP i CLI, konsola, miary, test na żywo; `pdi.guardian`); decyzje z sekcji „Do decyzji” przyjęte 2026-12-12 (DM8–DM10)**; nic nie jest zbudowane. Krok 1 z [dokumentu 18 §6](18-pdi-jako-agent.md#6-proponowana-kolejność)
 i krok 2 z [dokumentu 19 §6](19-pamiec-decyzji-suity.md#6-proponowana-kolejność). Realizuje zdarzenie
 `decision.basis_invalidated`, przyjęte 2026-10-23 (D-Z1, kontrakt od 0.3.0) i do dziś niewysyłane.
 
@@ -180,9 +180,15 @@ pdi nie wywołuje modelu (jak dziś). Ocenę robi sesja agenta z kontem agenta (
    powód. Wznowienie tylko przez człowieka: `pdi-records guardian resume --reason …` (wpis `resumed` w logu;
    liczenie zaczyna się od nowa); narzędzia MCP do wznowienia nie ma. `pdi-records guardian measures` daje miary
    jako JSON.
-7. **Na żywo** — przypadek z testu v2 (aneks z przewoźnikiem → decyzja o progu darmowej dostawy) odtworzony jako
-   decyzja z założeniem nośnym i sygnał PRB; strażnik ma go wykryć na poziomie 3, a wynik testu A/B z v2 — najwyżej
-   na poziomie 1.
+7. **Zrobione 2026-12-12.** **Na żywo** — przypadek z testu v2 (aneks z przewoźnikiem → decyzja o progu darmowej
+   dostawy) odtworzony jako decyzja z założeniem nośnym i sygnał PRB; strażnik ma go wykryć na poziomie 3, a wynik
+   testu A/B z v2 — najwyżej na poziomie 1.
+   Wynik ([test v3](../eval/v3-straznik-zalozen/wyniki/raport.md), 3 przebiegi, kryteria zapisane przed): aneks
+   wykryty i w skrzynce 3/3, z rachunkiem (13,1–13,3 zł wobec progu 13,05 zł), ale na poziomie 3 tylko 2/3 —
+   raz poziom 2, bo „wynik wyliczony, nie podany w sygnale” (**K1 niespełnione**); wynik A/B na poziomie 1 w 3/3;
+   0 fałszywych alarmów, 7 z 9 par odrzuconych; 0 odmów pdi. Rekomendacja w raporcie: doprecyzować poziom 3
+   („albo prosty rachunek z liczb sygnału i założenia”) i `deviation` (tylko liczby porównywalne wprost), potem
+   powtórzyć test — do decyzji właściciela.
 8. **Dokumentacja** — README, instrukcja użytkownika, `integrations/claude-code`, `TODO.md`, stan w dokumencie 18.
 
 ## Pliki

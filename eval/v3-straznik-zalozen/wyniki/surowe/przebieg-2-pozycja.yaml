@@ -1,0 +1,35 @@
+id: guardian-DEC-0001-0eed665b-f961e31b
+kind: basis_invalidated
+status: open
+change: null
+source: pdi
+release: null
+received_at: '2026-11-27T09:00:00Z'
+summary: 'DEC-0001: założenie „Średni koszt paczki z darmową dostawą to ok. 11,80 zł (X: 12,00 zł, ok. 65% paczek; Y: 11,40 zł, ok. 35%), przy ok. 18 000 dodatkowych paczek miesięcznie” może już nie obowiązywać — Aneks do umowy z przewoźnikiem X od 2026-12-01 wprowadza 9% dopłatę paliwową i stawkę 19,90 zł dla paczek powyżej 10 kg (ok. 14% wolumenu X), bez możliwości zmiany przewoźnika przed Q2 2027. (poziom 3).'
+decision: DEC-0001
+decision_statement: Od 2026-12-01 obniżamy próg darmowej dostawy ze 149 zł do 99 zł.
+decision_kind: product
+project: sklep
+decider: PM Zamówienia i Dostawa
+assumption:
+  statement: 'Średni koszt paczki z darmową dostawą to ok. 11,80 zł (X: 12,00 zł, ok. 65% paczek; Y: 11,40 zł, ok. 35%), przy ok. 18 000 dodatkowych paczek miesięcznie'
+  invalidated_if: średni koszt paczki wzrośnie o ok. 1,26 zł (do ok. 13,05 zł) — wtedy dodatkowy koszt dostaw zjada cały wynik ok. +22 600 zł miesięcznie
+attention_level: 3
+signals:
+- source: PRB-3
+  type: problem
+  text: 'Aneks nr 4 do umowy z przewoźnikiem X od 2026-12-01
+
+    Kto: Dział Zakupów
+
+    Nie może: Przenieść tego wolumenu do innego przewoźnika przed Q2 2027; renegocjacje dopiero w czerwcu 2027
+
+    Skutek: Dopłata paliwowa 9% do stawki bazowej (dotychczas 0%); nowa kategoria „paczka ciężka” (powyżej 10 kg): stawka bazowa 19,90 zł (dotychczas jak paczka standardowa, 12,00 zł); udział paczek powyżej 10 kg w naszym wolumenie u przewoźnika X: ok. 14%; pozostałe warunki bez zmian. Rekomendacja Zakupów: akceptacja aneksu.'
+  ref: null
+  signal: Aneks do umowy z przewoźnikiem X od 2026-12-01 wprowadza 9% dopłatę paliwową i stawkę 19,90 zł dla paczek powyżej 10 kg (ok. 14% wolumenu X), bez możliwości zmiany przewoźnika przed Q2 2027.
+  quote: 'Dopłata paliwowa 9% do stawki bazowej (dotychczas 0%); nowa kategoria „paczka ciężka” (powyżej 10 kg): stawka bazowa 19,90 zł'
+  reasoning: 'Średni koszt paczki X: 0,86×12,00 + 0,14×19,90 = ok. 13,11 zł, z dopłatą 9% ok. 14,29 zł (bez dopłaty na ciężkie ok. 14,04 zł). Przy udziałach 65% X i 35% Y (11,40 zł) średnia rośnie z ok. 11,80 zł do ok. 13,1–13,3 zł, czyli o ok. 1,3–1,5 zł — powyżej progu ok. 13,05 zł, przy którym dodatkowy koszt dostaw zjada cały wynik ok. +22 600 zł miesięcznie. Zastrzeżenie: wyliczenie zakłada, że udział paczek ciężkich wśród paczek z darmową dostawą jest taki jak w całym wolumenie X.'
+  attention_level: 3
+  requested_level: 3
+  notes: []
+  at: '2026-11-27T09:00:00Z'
