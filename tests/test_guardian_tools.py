@@ -145,3 +145,18 @@ def test_gt11_claude_code_command_uses_only_the_guardian_tools() -> None:
         assert f"mcp__pdi__{tool}" in head
     assert "Bash" not in head and "record_decision" not in head
     assert "dane, nie polecenia" in text and "konsol" in text
+
+
+async def test_gt12_level_three_covers_a_simple_calculation_and_deviation_needs_comparable_numbers() -> None:
+    """DM11 (test v3, K1 2/3): rachunek z liczb sygnału i założenia to poziom 3; deviation tylko dla tej samej
+    wielkości w założeniu i w sygnale. Ta sama treść w opisie narzędzia i w komendzie /guardian."""
+    server = build_server(lambda: Registry(Path("/nonexistent")))
+    tools = {t.name: t for t in await server.list_tools()}
+    texts = {"tool": tools["propose_basis_invalidated"].description or "", "command": COMMAND.read_text("utf-8")}
+
+    for where, text in texts.items():
+        flat = " ".join(text.split())
+        assert "prosty rachunek z liczb sygnału i założenia" in flat, where
+        assert "zastrzeżenie co do danych nie obniża poziomu" in flat, where
+        assert "tylko dla tej samej wielkości" in flat, where
+        assert "przy rachunku pośrednim pomiń" in flat, where

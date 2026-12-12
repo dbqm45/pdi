@@ -917,11 +917,14 @@ def build_server(
         decision i signal_source: z guardian_pending; assumption: dosłowny statement założenia nośnego.
         signal: jedno zdanie, co się stało. quote: dosłowny cytat z treści sygnału (co najmniej 10 znaków), na którym
         opierasz ocenę. reasoning: dlaczego warunek jest albo prawie jest spełniony (do 1000 znaków).
-        attention_level — poziom 3: warunek spełniony wprost, z liczbą albo faktem w sygnale; poziom 2: prawdopodobnie
-        albo częściowo spełniony; poziom 1: odchylenie w stronę warunku, ale poniżej progu, albo warunek zbyt ogólny,
-        żeby rozstrzygnąć; poziom 0: sygnał dotyczy decyzji, ale nie tego założenia.
-        deviation: gdy warunek jest liczbowy, podaj assumed (liczba z założenia albo warunku) i observed (liczba z
-        treści sygnału); pdi sprawdza, że obie stoją w tekstach, a odchylenie poniżej 20% obniża poziom do 1.
+        attention_level — poziom 3: warunek spełniony wprost: liczba albo fakt w sygnale albo prosty rachunek z liczb
+        sygnału i założenia, pokazany w reasoning (zastrzeżenie co do danych nie obniża poziomu — zapisz je
+        w reasoning); poziom 2: prawdopodobnie albo częściowo spełniony; poziom 1: odchylenie w stronę warunku, ale
+        poniżej progu, albo warunek zbyt ogólny, żeby rozstrzygnąć; poziom 0: sygnał dotyczy decyzji, ale nie tego
+        założenia.
+        deviation: assumed (liczba z założenia albo warunku) i observed (liczba z treści sygnału) — tylko dla tej
+        samej wielkości w założeniu i w sygnale; przy rachunku pośrednim pomiń deviation. pdi sprawdza, że obie
+        liczby stoją w tekstach, a odchylenie poniżej 20% obniża poziom do 1.
         pdi odmawia z powodem (cytat spoza sygnału, założenie nie dosłowne albo nie nośne, decyzja już nie obowiązuje);
         popraw według powodu albo oceń parę na nowo. Poziom 2–3 otwiera pozycję w Skrzynce: decyduje człowiek
         przyciskiem w konsoli, nie Ty."""
