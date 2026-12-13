@@ -22,7 +22,8 @@ wspólnym arkuszu (`dbqm45/di-identity#50`, wydanie 0.1.38). Zamknięty szkic `d
 **Stan 2026-12-12: wszystkie kroki z części 7 są zrobione.** Każda aplikacja z interfejsem ma wygląd suity, tylko tryb
 jasny i Inter z własnego serwera; sprawdza ją axe-core w CI. Aplikacje na serwerze są wdrożone przez di-deploy (PR-y i
 wersje w części 7). Zostały: `configure` na serwerze dla motywu logowania (krok 8), wdrożenie Sprintdecka poza
-serwerem suity (`dbqm45/di-deploy` README, „Sprintdeck”) i wyrównanie pinów wyglądu (część 9, „Rozjazd wersji”).
+serwerem suity (`dbqm45/di-deploy` README, „Sprintdeck”). Od 2026-12-13 wszystkie aplikacje przypinają ten sam wygląd
+`f3ca912` (część 9, „Rozjazd wersji”).
 
 ## 1. Stan aplikacji (2026-12-10, sprawdzony w kodzie)
 
@@ -503,7 +504,10 @@ Kroki 4–7 nie zależą od siebie i mogą iść równolegle: krok 2 potwierdzi�
   przypnie druga aplikacja. **2026-12-12:** Admin Console, DI Decision i DI Release przypinają `f4b0306`, DI Release
   Control, DI Definition, Sprintdeck i DI Quality nowszy `f3ca912` (`dbqm45/di-contract#100`: pozycje menu bocznego
   nie kurczą się w niskim oknie). Pierwsze trzy mają menu boczne, więc ta poprawka ich dotyczy; podniesienie pinu to
-  jeden PR w każdej z nich i wdrożenie.
+  jeden PR w każdej z nich i wdrożenie. **Zrobione 2026-12-13:** `dbqm45/di-identity#53` (0.1.41, także motyw
+  logowania Keycloak), `dbqm45/pdi#314` (obraz `sha-7215d21`), `dbqm45/evdt-service-shipscope#166` (0.2.92);
+  `suite.yaml` w `dbqm45/di-contract#112`, wdrożenie `dbqm45/di-deploy#52` (test dymny bez błędów). Wszystkie
+  aplikacje mają teraz pin `f3ca912`.
 - **Zakres.** Kanwa pokazuje też funkcje, których nie ma (liczniki w przełączniku, prośba o dostęp, skutek w
   liczbach na śladzie zmiany). Reguła 8: redesign nie dodaje funkcji; pole bez danych nie jest rysowane.
 
