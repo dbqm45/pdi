@@ -19,6 +19,11 @@ Co już jest: tokeny w `di-contract` `design/` (`dbqm45/di-contract#83`), Admin 
 wspólnym arkuszu (`dbqm45/di-identity#50`, wydanie 0.1.38). Zamknięty szkic `dbqm45/pdi#298`
 (`docs/plan-konsola-wyglad.md`) był materiałem do części o DI Decision; ten plan go zastępuje.
 
+**Stan 2026-12-12: wszystkie kroki z części 7 są zrobione.** Każda aplikacja z interfejsem ma wygląd suity, tylko tryb
+jasny i Inter z własnego serwera; sprawdza ją axe-core w CI. Aplikacje na serwerze są wdrożone przez di-deploy (PR-y i
+wersje w części 7). Zostały: `configure` na serwerze dla motywu logowania (krok 8), wdrożenie Sprintdecka poza
+serwerem suity (`dbqm45/di-deploy` README, „Sprintdeck”) i wyrównanie pinów wyglądu (część 9, „Rozjazd wersji”).
+
 ## 1. Stan aplikacji (2026-12-10, sprawdzony w kodzie)
 
 | Aplikacja | Repo i commit | Interfejs | Język UI | Kolory dziś | CSP stylów | Test w przeglądarce |
@@ -459,13 +464,13 @@ Każdy krok to osobny PR w repo aplikacji. Po wydaniu: wersja w `suite.yaml` (`d
 | 0 | pdi, di-contract | ten plan; `components.css` i znaki (`dbqm45/di-contract#84`) | — |
 | 1 | di-contract | czcionka i ikony w `design/` (W3, W4): **zrobione**, `dbqm45/di-contract#85` | decyzje W3, W4 |
 | 2 | di-identity | A1: pin `components.css`, znaków, ikon i czcionki: **zrobione**, `dbqm45/di-identity#50` (0.1.38), z poprawką arkusza `dbqm45/di-contract#86` | 0, 1 |
-| 3 | pdi | P1–P5; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304`, P4: `dbqm45/pdi#305`, P5: `dbqm45/pdi#306` | 2 (sprawdzony arkusz), D1–D4 |
-| 4 | evdt-service-shipscope | S1–S4 | W2, W8, W9, R1, R2 |
-| 5 | evdt-shipscope-flags | F1–F4 | W2, C1, C2 |
-| 6 | ci_for_sdlc | Q1–Q3 | W8, DF1 |
-| 7 | sprintdeck | K1–K2 | W2, SD1 |
-| 8 | di-identity, di-deploy | motyw logowania Keycloak (własny plan) | W12 **[serwer]** |
-| 9 | qa-platform | raport | — |
+| 3 | pdi | P1–P5: **zrobione**; P1: `dbqm45/pdi#302`, P2: `dbqm45/pdi#303`, P3: `dbqm45/pdi#304`, P4: `dbqm45/pdi#305`, P5: `dbqm45/pdi#306` (menu aplikacji z siatki: `dbqm45/pdi#307`) | 2 (sprawdzony arkusz), D1–D4 |
+| 4 | evdt-service-shipscope | S1–S4: **zrobione**; S1: `#157`, S2: `#158`, S3: `#159`–`#161`, S4: `#162`, `#164`; wdrożone 0.2.88–0.2.91 (`dbqm45/di-deploy#37`–`#40`) | W2, W8, W9, R1, R2 |
+| 5 | evdt-shipscope-flags | F1–F4: **zrobione**; F1: `#15`, F2: `#16`, F3: `#17`, F4: `#19`; wdrożone 0.7.10–0.7.13 (`dbqm45/di-deploy#41`, `#43`–`#45`) | W2, C1, C2 |
+| 6 | ci_for_sdlc | Q1–Q4: **zrobione**; Q1: `#177`, Q2: `#178`, Q3: `#179`, Q4 (CSP stylów `'self'`): `#180`; wdrożone 0.1.87–0.1.90 (`dbqm45/di-deploy#46`–`#49`) | W8, DF1 |
+| 7 | sprintdeck | K1–K2: **zrobione**; K1: `#24`, K2: `#25`; Sprintdeck nie działa na serwerze suity: jak go dołączyć, opisuje `dbqm45/di-deploy#51` | W2, SD1 |
+| 8 | di-identity, di-deploy | motyw logowania Keycloak (własny plan): **zrobione**, `dbqm45/di-identity#52` (0.1.40, obraz `di-identity-keycloak`), wdrożone `dbqm45/di-deploy#50`; na serwerze zostaje `configure` | W12 **[serwer]** |
+| 9 | qa-platform | raport: **zrobione**, `dbqm45/qa-platform#6` (0.2.0), `suite.yaml`: `dbqm45/di-contract#111`; CLI, bez wdrożenia na serwer | — |
 
 Kroki 4–7 nie zależą od siebie i mogą iść równolegle: krok 2 potwierdził wspólny arkusz 2026-12-10. Każda zmiana w
 `components.css` po kroku 2 idzie najpierw do `di-contract`, a aplikacje podnoszą pin.
@@ -495,7 +500,10 @@ Kroki 4–7 nie zależą od siebie i mogą iść równolegle: krok 2 potwierdzi�
   axe-core albo przegląd to wykaże, poprawka należy do tokenów.
 - **Rozjazd wersji wyglądu między aplikacjami** w trakcie wdrażania: każda przypina commit, więc przez kilka
   tygodni aplikacje będą miały różne wersje. `suite.yaml` nie zna dziś pinu wyglądu; można go tam dopisać, gdy
-  przypnie druga aplikacja.
+  przypnie druga aplikacja. **2026-12-12:** Admin Console, DI Decision i DI Release przypinają `f4b0306`, DI Release
+  Control, DI Definition, Sprintdeck i DI Quality nowszy `f3ca912` (`dbqm45/di-contract#100`: pozycje menu bocznego
+  nie kurczą się w niskim oknie). Pierwsze trzy mają menu boczne, więc ta poprawka ich dotyczy; podniesienie pinu to
+  jeden PR w każdej z nich i wdrożenie.
 - **Zakres.** Kanwa pokazuje też funkcje, których nie ma (liczniki w przełączniku, prośba o dostęp, skutek w
   liczbach na śladzie zmiany). Reguła 8: redesign nie dodaje funkcji; pole bez danych nie jest rysowane.
 
