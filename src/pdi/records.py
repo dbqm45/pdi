@@ -71,6 +71,8 @@ def main(argv: list[str] | None = None) -> None:
     hint.add_argument("--project", help="nazwa bieżącego repo albo projektu")
     hint.add_argument("--path", action="append", default=[], help="plik, który zmiana ruszy (można powtórzyć)")
     hint.add_argument("--source", default="cli", help="kto pyta, do miar (np. hook)")
+    hint.add_argument("--measures", action="store_true", help="zamiast prośby: miary pokazane/kliknięte/nietrafne")
+    hint.add_argument("--since", help="--measures: od chwili (RRRR-MM-DD)")
     check = sub.add_parser("review", help="decyzje do przeglądu: po terminie, ciche założenia, zmieniony obszar (P5)")
     check.add_argument("--project", help="tylko decyzje tego projektu")
     state = sub.add_parser("export", help="stan decyzji projektu: obowiązujące według obszaru z historią (P7)")
@@ -91,6 +93,9 @@ def main(argv: list[str] | None = None) -> None:
         except review.InvalidReviewConfig as e:
             sys.exit(str(e))
         print(json.dumps({"due": to_review, "count": len(to_review), "thresholds": months}, ensure_ascii=False))
+        return
+    if args.command == "hints" and args.measures:
+        print(json.dumps(hints.metrics(registry, since=args.since), ensure_ascii=False))
         return
     if args.command == "hints":
         found = hints.decision_hints(

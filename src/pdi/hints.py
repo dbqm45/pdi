@@ -12,6 +12,12 @@ DP7: dopasowanie deterministyczne, bez modelu — wspólne słowa treści (po pr
 odmienia), co najmniej `MIN_WORDS` różne; trafienie w zmieniany plik (`applies_to`) wystarcza samo. Z projektem —
 decyzje tego projektu i ogólne (bez projektu), cudze nie. Cisza, gdy nic nie przekracza progu.
 DP8: tekst prośby służy tylko do dopasowania; w `hints/shown.jsonl` zostaje chwila, źródło, liczba i ID pozycji.
+
+Miary trafności (DP7, P2b): każde pokazanie dostaje numer (`hs-…`), a link pozycji prowadzi przez konsolę
+(`/hints/<numer>/<ID>`), która zapisuje kliknięcie i przekierowuje dalej. Człowiek może też oznaczyć pozycję jako
+„nietrafną”. Kliknięcia i „nietrafne” idą do `hints/feedback.jsonl` (numer pokazania, ID, rodzaj — bez tekstu
+prośby); `metrics` liczy pokazane / kliknięte / nietrafne, także osobno dla sygnału (słowa, pliki), żeby porównać
+słowa z dopasowaniem po znaczeniu na tych samych prośbach.
 """
 
 from __future__ import annotations
@@ -19,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -32,6 +39,10 @@ MIN_WORDS = 2
 MAX_TEXT = 20_000  # tyle znaków prośby wystarczy do dopasowania; reszta nie jest czytana
 MAX_WORDS = 200
 SHOWN_LOG = "shown.jsonl"
+FEEDBACK_LOG = "feedback.jsonl"
+FEEDBACK_KINDS = ("click", "irrelevant")
+SHOWN_ID = re.compile(r"^hs-[0-9a-f]{12}$")
+REF = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _WORD = re.compile(r"\w{4,}")
 # Słowa bez treści (polskie i angielskie), które łączyłyby prośbę z decyzją przypadkiem.
 STOP = frozenset(
@@ -273,6 +284,7 @@ def decision_hints(
             "matched": hit_files or words,
             "action": "review",
             "url": _console(f"/decisions/{current['id']}"),
+            "signals": [*(["words"] if len(words) >= MIN_WORDS else []), *(["files"] if hit_files else [])],
         }
         if replaces:
             hint["replaces"] = replaces
@@ -298,6 +310,7 @@ def decision_hints(
                     "matched": words,
                     "action": "add",
                     "url": _console(f"/drafts/{entry['id']}"),
+                    "signals": ["words"],
                 },
             )
         for item in Inbox(registry).items():
@@ -316,12 +329,17 @@ def decision_hints(
                     "matched": words,
                     "action": "review",
                     "url": _console(f"/inbox/{item['id']}"),
+                    "signals": ["words"],
                 },
             )
 
     ranked = [h for _, h in sorted(found.values(), key=lambda kv: kv[0], reverse=True)][: max(0, limit)]
-    _log(registry, source, ranked)
-    return {"hints": ranked, "count": len(ranked), "text": render(ranked)}
+    shown_id = _log(registry, source, ranked)
+    if shown_id:
+        for h in ranked:  # link przez konsolę: kliknięcie zapisane jako miara (DP7), potem strona pozycji
+            if h.get("url"):
+                h["url"] = _console(f"/hints/{shown_id}/{h['ref']}")
+    return {"hints": ranked, "count": len(ranked), "text": render(ranked), "shown": shown_id}
 
 
 def render(found: list[dict[str, Any]]) -> str:
@@ -347,20 +365,24 @@ def render(found: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def _log(registry: Registry, source: str, found: list[dict[str, Any]]) -> None:
-    """DP8: bez tekstu prośby — chwila, źródło, liczba i ID."""
+def _log(registry: Registry, source: str, found: list[dict[str, Any]]) -> str | None:
+    """DP8: bez tekstu prośby — numer pokazania, chwila, źródło, liczba, ID i sygnały, które je pokazały."""
     if not registry.root.is_dir():
-        return
+        return None
     folder = registry.root / "hints"
     folder.mkdir(exist_ok=True)
+    shown_id = f"hs-{secrets.token_hex(6)}"
     entry = {
+        "id": shown_id,
         "at": registry.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
         "source": re.sub(r"[^a-z0-9_-]", "", source.lower())[:32] or "api",
         "count": len(found),
         "refs": [h["ref"] for h in found],
+        "signals": {h["ref"]: h.get("signals", []) for h in found},
     }
     with (folder / SHOWN_LOG).open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return shown_id
 
 
 def shown(registry: Registry) -> list[Decision]:
@@ -369,3 +391,68 @@ def shown(registry: Registry) -> list[Decision]:
     if not path.is_file():
         return []
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def target(ref: str) -> str:
+    """Strona konsoli pozycji: decyzja, szkic albo pozycja skrzynki."""
+    if re.match(r"^DEC-[0-9]{1,9}$", ref):
+        return f"/decisions/{ref}"
+    if re.match(r"^DRF-[0-9]{1,9}$", ref):
+        return f"/drafts/{ref}"
+    return f"/inbox/{ref}"
+
+
+def _shown_entry(registry: Registry, shown_id: str) -> Decision | None:
+    if not SHOWN_ID.match(shown_id or ""):
+        return None
+    return next((e for e in reversed(shown(registry)) if e.get("id") == shown_id), None)
+
+
+def was_shown(registry: Registry, shown_id: str, ref: str) -> bool:
+    """Czy pozycja `ref` była w pokazaniu `shown_id` (inaczej kliknięcia i „nietrafne” się nie liczą)."""
+    entry = _shown_entry(registry, shown_id)
+    return entry is not None and REF.match(ref or "") is not None and ref in (entry.get("refs") or [])
+
+
+def feedback(registry: Registry, shown_id: str, ref: str, kind: str) -> bool:
+    """Zapisuje kliknięcie albo „nietrafne” dla pozycji pokazania (raz na rodzaj); False, gdy jej tam nie było."""
+    if kind not in FEEDBACK_KINDS or not was_shown(registry, shown_id, ref):
+        return False
+    if any(f == {"shown": shown_id, "ref": ref, "kind": kind} for f in _feedback_keys(registry)):
+        return True
+    entry = {"at": registry.now().strftime("%Y-%m-%dT%H:%M:%SZ"), "shown": shown_id, "ref": ref, "kind": kind}
+    with (registry.root / "hints" / FEEDBACK_LOG).open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return True
+
+
+def _feedback_keys(registry: Registry) -> list[dict[str, str]]:
+    path = registry.root / "hints" / FEEDBACK_LOG
+    if not path.is_file():
+        return []
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [{"shown": r["shown"], "ref": r["ref"], "kind": r["kind"]} for r in rows]
+
+
+def metrics(registry: Registry, *, since: str | None = None) -> dict[str, Any]:
+    """Miary DP7: prośby, pokazane pozycje, kliknięte i nietrafne — razem i według sygnału (words, files)."""
+    entries = [e for e in shown(registry) if not since or str(e.get("at") or "") >= since]
+    marks = {(f["shown"], f["ref"], f["kind"]) for f in _feedback_keys(registry)}
+
+    def blank() -> dict[str, int]:
+        return {"shown": 0, "clicked": 0, "irrelevant": 0}
+
+    total, by_signal = blank(), dict[str, dict[str, int]]()
+    for e in entries:
+        for ref in e.get("refs") or []:
+            signals = (e.get("signals") or {}).get(ref) or ["words"]  # wpisy sprzed miar: tylko słowa
+            for bucket in (total, *(by_signal.setdefault(s, blank()) for s in signals)):
+                bucket["shown"] += 1
+                bucket["clicked"] += (e.get("id"), ref, "click") in marks
+                bucket["irrelevant"] += (e.get("id"), ref, "irrelevant") in marks
+    return {
+        "requests": len(entries),
+        "silent": sum(1 for e in entries if not e.get("refs")),
+        **total,
+        "by_signal": dict(sorted(by_signal.items())),
+    }

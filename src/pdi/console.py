@@ -2227,26 +2227,59 @@ def _hints_form(token: str, text: str = "", project: str = "") -> str:
     )
 
 
+def _irrelevant_form(token: str, shown: str, ref: str) -> str:
+    """DP7: „nietrafne” — pozycja pokazana do prośby, która z nią nie ma związku (miara do kalibracji progu)."""
+    return (
+        f'<form method="post" action="/hints/{_escape(shown)}/{_escape(ref)}/irrelevant" class="inline">'
+        f'<input type="hidden" name="t" value="{_escape(token)}"><button>Not relevant</button></form>'
+    )
+
+
+def _hints_stats_body(deps: Deps, token: str) -> str:
+    """Miary podpowiedzi (DP7, P2b): pokazane / kliknięte / nietrafne, razem i według sygnału."""
+    m = hints.metrics(deps.registry)
+
+    def row(name: str, b: Mapping[str, int]) -> str:
+        def rate(n: int) -> str:
+            return f"{100 * n // b['shown']}%" if b["shown"] else "—"
+
+        return (
+            f"<tr><td>{_escape(name)}</td><td>{b['shown']}</td><td>{b['clicked']} ({rate(b['clicked'])})</td>"
+            f"<td>{b['irrelevant']} ({rate(b['irrelevant'])})</td></tr>"
+        )
+
+    rows = row("All", m) + "".join(row(name, b) for name, b in m["by_signal"].items())
+    q = f"?t={token}" if token else ""
+    return (
+        "<h1>Decision hints</h1><p><small>How often hints before a decision help: items shown for a question, "
+        "opened, and marked “Not relevant”. Signals: <em>words</em> — shared words; <em>files</em> — the files "
+        "being changed. The question itself is never stored.</small></p>"
+        f"<p>Questions: {m['requests']}, of which without any hint: {m['silent']}.</p>"
+        "<table><thead><tr><th>Signal</th><th>Shown</th><th>Opened</th><th>Not relevant</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+        f'<p><a href="/decisions{q}">Decision log</a></p>'
+    )
+
+
 def _hints_body(deps: Deps, token: str, text: str, project: str) -> str:
     found = hints.decision_hints(deps.registry, text, project=project or None, source="console")
     q = f"?t={token}" if token else ""
     rows = []
+    shown = found.get("shown")
     for h in found["hints"]:
-        if h["state"] == "decided":
-            href, state = f"/decisions/{h['ref']}{q}", "Decided"
-        elif h["kind"] == "draft":
-            href, state = f"/drafts/{h['ref']}{q}", "In progress"
-        else:
-            href, state = f"/inbox/{h['ref']}{q}", "In progress"
+        state = "Decided" if h["state"] == "decided" else "In progress"
+        # Przez /hints/…: kliknięcie liczy się do miar trafności (DP7); bez logu (brak rejestru) — wprost.
+        href = f"/hints/{shown}/{h['ref']}{q}" if shown else f"{hints.target(h['ref'])}{q}"
         was = f" <small>(replaces {_escape(h['replaces'])})</small>" if h.get("replaces") else ""
         rows.append(
             f'<tr><td>{state}</td><td><a href="{_escape(href)}">{_escape(h["ref"])}</a>{was}</td>'
             f"<td>{_escape(h['kind'])}</td><td>{_escape(h['statement'])}</td><td>{_escape(h['at'])}</td>"
-            f"<td><small>{_escape(', '.join(h['matched']))}</small></td></tr>"
+            f"<td><small>{_escape(', '.join(h['matched']))}</small></td>"
+            f"<td>{_irrelevant_form(token, shown, h['ref']) if shown else ''}</td></tr>"
         )
     result = (
         "<table><thead><tr><th>State</th><th>ID</th><th>Kind</th><th>Statement</th><th>Day</th><th>Matched</th>"
-        f"</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+        f"<th></th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
         if rows
         else "<p>Nothing decided or in progress matches this.</p>"
     )
@@ -2266,7 +2299,11 @@ def _decisions_body(deps: Deps, token: str, filters: decision_views.Filters | No
     params = [f"project={_escape(chosen.project)}"] if chosen.project else []
     params += [f"t={_escape(token)}"] if token else []
     link = "/decisions/export" + ("?" + "&amp;".join(params) if params else "")
-    state = f'<p><small><a href="{link}">State of decisions</a> — what holds now, by area, to share.</small></p>'
+    stats = "/decisions/hints/stats" + (f"?t={_escape(token)}" if token else "")
+    state = (
+        f'<p><small><a href="{link}">State of decisions</a> — what holds now, by area, to share. '
+        f'<a href="{stats}">Hint measures</a> — how often hints help.</small></p>'
+    )
     return f"<h1>Decision log</h1>{_hints_form(token)}{state}{body}"
 
 
@@ -3191,6 +3228,19 @@ def make_server(
                         return self._raw(200, text.encode("utf-8"), "text/markdown; charset=utf-8", cache="no-store")
                     body = _export_body(deps, token if suite is None else "", project)
                     return self._html(200, self._page("Decision log", body))
+                if path == "/decisions/hints/stats":  # DP7: miary podpowiedzi, każda rola
+                    return self._html(
+                        200, self._page("Decision log", _hints_stats_body(deps, token if suite is None else ""))
+                    )
+                hint_open = re.match(r"^/hints/(hs-[0-9a-f]{12})/([A-Za-z0-9._-]{1,128})$", path)
+                if hint_open is not None:  # DP7: kliknięcie w podpowiedź, potem strona pozycji
+                    shown_id, ref = hint_open.groups()
+                    if not hints.feedback(deps.registry, shown_id, ref, "click"):
+                        return self._html(404, "<h1>404</h1><p>No such hint.</p>")
+                    query = [f"t={token}"] if suite is None else []
+                    if ref.startswith("DEC-"):
+                        query.append(f"hint={shown_id}")
+                    return self._redirect(hints.target(ref) + ("?" + "&".join(query) if query else ""))
                 if path == "/decisions/topics":  # P6: propozycje tematów od modelu; zatwierdza decydujący
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
                     body = _topics_body(deps, token if suite is None else "", decides=decides)
@@ -3200,6 +3250,13 @@ def make_server(
                     page = _decision_page(deps, one_decision.group(1), token if suite is None else "")
                     if page is None:
                         return self._html(404, "<h1>404</h1><p>No such decision.</p>")
+                    shown_id = params.get("hint", "")
+                    if hints.was_shown(deps.registry, shown_id, one_decision.group(1)):  # z podpowiedzi (DP7)
+                        page += (
+                            "<p><small>You came here from a hint before a decision. If it has nothing to do with "
+                            "what you asked:</small> "
+                            f"{_irrelevant_form(token if suite is None else '', shown_id, one_decision.group(1))}</p>"
+                        )
                     return self._html(200, self._page(one_decision.group(1), page))
                 if path == "/review":  # P5: decyzje do przeglądu, każda rola; przyciski tylko dla decydujących
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
@@ -3370,6 +3427,9 @@ def make_server(
             room_results = suite is not None and url.path == "/discuss/results"  # wyniki pokoju sprintdecka
             logout = suite is not None and url.path == "/logout"
             hints_ask = url.path == "/decisions/hints"  # P2: każda rola
+            hint_irrelevant = re.match(  # DP7: „nietrafne”, każda rola
+                r"^/hints/(hs-[0-9a-f]{12})/([A-Za-z0-9._-]{1,128})/irrelevant$", url.path
+            )
             token_action = (  # P3b: tokeny osobiste osoby z sesji suity, każda rola (zakres z roli)
                 re.match(r"^/connect/tokens(?:/(pat-[0-9a-f]{8})/revoke)?$", url.path) if suite is not None else None
             )
@@ -3400,6 +3460,7 @@ def make_server(
                 and not room_results
                 and not logout
                 and not hints_ask
+                and hint_irrelevant is None
                 and token_action is None
             ):
                 return self._html(404, "<h1>404</h1>")
@@ -3424,6 +3485,7 @@ def make_server(
                     self.session.access != "decide"
                     and not (team is not None and team.group(2) == "answer")
                     and not hints_ask
+                    and hint_irrelevant is None
                     and token_action is None
                 ):
                     return self._html(403, "<h1>403</h1><p>Only an editor or admin in DI Decision decides.</p>")
@@ -3445,6 +3507,17 @@ def make_server(
             self.token_ok = suite is None
             if token_action is not None:
                 return self._personal_token(token_action.group(1), one)
+            if hint_irrelevant is not None:
+                shown_id, ref = hint_irrelevant.group(1), hint_irrelevant.group(2)
+                if not hints.feedback(deps.registry, shown_id, ref, "irrelevant"):
+                    return self._html(404, "<h1>404</h1><p>No such hint.</p>")
+                q = f"?t={token}" if suite is None else ""
+                body_html = (
+                    "<h1>Decision log</h1><p>Noted as not relevant — thank you. This tunes when hints show.</p>"
+                    f'<p><a href="/decisions{q}">Decision log</a> · <a href="/decisions/hints/stats{q}">Hint '
+                    "measures</a></p>"
+                )
+                return self._html(200, self._page("Decision log", body_html))
             if hints_ask:
                 text = one("text")[: hints.MAX_TEXT]
                 project = _sanitize_text(one("project"), limit=100)

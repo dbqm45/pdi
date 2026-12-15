@@ -942,10 +942,28 @@ def test_before_you_decide_answers_any_reader_and_links_the_decision_page(
     assert status == 200 and 'action="/decisions/hints"' in page and 'method="post"' in page
     form = {"t": "", "text": "Dodajmy Redis jako kolejkę zadań", "project": ""}
     status, _, page, _ = suite_console.request("POST", "/decisions/hints", cookie=session, form=form)
-    assert status == 200 and f'href="/decisions/{saved["id"]}"' in page and "Decided" in page
+    shown = re.search(r'href="/hints/(hs-[0-9a-f]{12})/' + saved["id"] + '"', page)
+    assert status == 200 and shown is not None and "Decided" in page and "Not relevant" in page
     assert "Dodajmy Redis jako kolejkę zadań" in page  # pole zostaje wypełnione
     log = (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
     assert '"source": "console"' in log and "Dodajmy" not in log
+
+    # DP7: kliknięcie prowadzi przez /hints/… (miara) na stronę decyzji z „Not relevant”, które też jest miarą.
+    hint = shown.group(1)
+    status, headers, _, _ = suite_console.request("GET", f"/hints/{hint}/{saved['id']}", cookie=session)
+    assert status in (302, 303) and headers["location"].endswith(f"/decisions/{saved['id']}?hint={hint}")
+    status, _, page, _ = suite_console.request("GET", f"/decisions/{saved['id']}?hint={hint}", cookie=session)
+    assert status == 200 and f'action="/hints/{hint}/{saved["id"]}/irrelevant"' in page
+    assert "irrelevant" not in suite_console.request("GET", f"/decisions/{saved['id']}", cookie=session)[2]
+    form = {"t": ""}
+    status, _, page, _ = suite_console.request(
+        "POST", f"/hints/{hint}/{saved['id']}/irrelevant", cookie=session, form=form
+    )
+    assert status == 200 and "Noted as not relevant" in page
+    assert suite_console.request("GET", f"/hints/{hint}/DEC-9999", cookie=session)[0] == 404
+    assert suite_console.request("POST", f"/hints/{hint}/DEC-9999/irrelevant", cookie=session, form=form)[0] == 404
+    status, _, page, _ = suite_console.request("GET", "/decisions/hints/stats", cookie=session)
+    assert status == 200 and "<td>All</td><td>1</td><td>1 (100%)</td><td>1 (100%)</td>" in page
     status, _, page, _ = suite_console.request(
         "POST", "/decisions/hints", cookie=session, form={"t": "", "text": "literówka w stopce"}
     )
