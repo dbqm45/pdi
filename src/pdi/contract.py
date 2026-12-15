@@ -27,6 +27,8 @@ SCHEMA_NAMES = (
     "service_catalog",
     "channels_settings",
     "applications",
+    "ai_inventory",
+    "agent_audit_event",
 )
 # Schematy plików zestawu wzorcowego kształtu historyjki (dla testów tf i ci_for_sdlc, nie dla wymiany danych).
 FIXTURE_SCHEMAS = {

@@ -97,6 +97,22 @@ nieznanym właścicielu — powód), `change_context` w MCP podaje `owners`, a s
 `owners` w wierszu zmiany (DI Channels pokaże je przy N5). Zatwierdzać może tylko tam, gdzie pozwala mu operating
 model (N1, niżej).
 
+**Inwentarz AI i dziennik agentów (AN15, kontrakt 0.39.0).** Organizacja trzyma listę swoich systemów AI
+(funkcje, agenci, skille, prompty, modele) w `ai-inventory.yaml` w katalogu rejestru (albo w pliku z
+`PDI_AI_INVENTORY`; YAML albo JSON) w kształcie `contract/ai-inventory.schema.json`: rodzaj, wersja, właściciel
+(bez e-maila), gdzie działa, klasa ryzyka wg Aktu o AI z podstawą i datą przeglądu, klasa danych, źródła wiedzy.
+Schemat nie wpuszcza systemu w pilotażu ani w produkcji bez klasy ryzyka ani z klasą zakazaną. `pdi-records
+inventory check` sprawdza plik schematem i odwołaniami (identyfikatory unikalne; przy katalogu usług ta sama
+organizacja i tylko usługi z katalogu), `inventory show` go wypisuje. Dziennik działań agentów to rekordy
+`contract/agent-audit-event.schema.json` (agent i jego właściciel-człowiek, model, narzędzie, cel, kto zatwierdził,
+wynik; bez treści promptu i odpowiedzi) w `agent-audit/RRRR-MM.jsonl` w katalogu rejestru. Przyjmuje je
+`POST /audit/tf` odbiornika (nagłówki `X-PDI-Event: agent.audit`, `X-PDI-Timestamp`, `X-PDI-Signature` z sekretem
+`PDI_TF_SIGNING_SECRET`, ciało `{"records": [...]}`, najwyżej 200 rekordów i 512 KB) albo `pdi-records audit import
+<plik.jsonl|->`. Rekord o znanym już `id` jest pomijany (eksport można wysłać ponownie), rekord niezgodny ze schematem
+albo innej organizacji niż `PDI_SUITE_ORGANIZATION` jest odrzucany z numerem i powodem (bez wartości z rekordu),
+a system spoza inwentarza jest zapisywany i liczony w `unknown_ai_system`. `audit show [--agent --change --month
+--limit]` pokazuje rekordy od najnowszych. DI AI Registry przejmie oba, gdy powstanie.
+
 **Operating model w konfiguracji (N1, OM3, kontrakt 0.34.0).** `operating-model.yaml` w katalogu rejestru (albo plik
 z `PDI_OPERATING_MODEL`) mówi, kto decyduje przy każdym typie decyzji (`gate.b3`, `triage`, `flag.stage_advance`…),
 kto go zastępuje, jaki termin ma typ i czy właściciel usługi z katalogu może zatwierdzać (`service_owner: may`).

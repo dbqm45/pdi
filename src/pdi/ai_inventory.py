@@ -1,0 +1,119 @@
+"""Inwentarz systemów AI organizacji (AN15, kontrakt 0.39.0; plan budowy suity §3c).
+
+Plik `ai-inventory.yaml` w katalogu rejestru (obok `service-catalog.yaml`) albo pod ścieżką z `PDI_AI_INVENTORY`:
+lista wpisów `ai-system` w kształcie `contract/ai-inventory.schema.json` (YAML albo JSON). Schemat pilnuje, że system
+w pilotażu albo na produkcji ma klasę ryzyka według Aktu o AI i nie jest zakazany. pdi sprawdza poza nim te same
+reguły odwołań co `inventory_problems` w `tools/check_contract.py` di-contract: identyfikatory unikalne, a usługi
+z `runs_in.services` tylko z katalogu usług organizacji, gdy katalog jest (`pdi.service_catalog`), i ta sama
+organizacja co w katalogu.
+
+DI Decision trzyma inwentarz, dopóki nie powstanie DI AI Registry (R1 planu programu), który go przejmie; dziennik
+działań agentów, który na niego wskazuje (`ai_system`), jest w `pdi.agent_audit`.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any, TypeAlias
+
+import yaml
+
+from pdi import contract, service_catalog
+from pdi.registry import Registry
+
+INVENTORY_FILE = "ai-inventory.yaml"
+ENV_PATH = "PDI_AI_INVENTORY"
+
+Inventory: TypeAlias = dict[str, Any]
+
+
+class InvalidInventory(ValueError):
+    """Inwentarz AI niezgodny z kontraktem albo z regułami odwołań."""
+
+
+def inventory_path(registry: Registry) -> Path:
+    """`PDI_AI_INVENTORY`, gdy ustawiona, inaczej `ai-inventory.yaml` w katalogu rejestru."""
+    custom = os.environ.get(ENV_PATH, "").strip()
+    return Path(custom) if custom else registry.root / INVENTORY_FILE
+
+
+def _plain(value: Any) -> Any:
+    """YAML zamienia niecytowane daty na obiekty; kontrakt chce tekstu: `RRRR-MM-DDTGG:MM:SSZ` albo `RRRR-MM-DD`."""
+    if isinstance(value, datetime):
+        at = value if value.tzinfo else value.replace(tzinfo=UTC)
+        return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
+
+
+def reference_problems(inventory: Inventory, catalog: dict[str, Any] | None) -> list[str]:
+    """Reguły poza schematem: identyfikatory unikalne; z katalogiem usług — tylko jego usługi i ta sama organizacja."""
+    systems = [s for s in inventory.get("systems", []) if isinstance(s, dict)]
+    ids = [s.get("id") for s in systems]
+    out = [f"system „{i}” jest w inwentarzu więcej niż raz" for i in sorted({str(i) for i in ids if ids.count(i) > 1})]
+    if catalog is None:
+        return out
+    if catalog.get("organization") != inventory.get("organization"):
+        out.append(
+            f"inwentarz jest organizacji „{inventory.get('organization')}”, a katalog usług "
+            f"„{catalog.get('organization')}”"
+        )
+    services = {s["name"] for s in catalog.get("services", [])}
+    for system in systems:
+        for name in system.get("runs_in", {}).get("services", []):
+            if name not in services:
+                out.append(f"system „{system.get('id')}” działa w usłudze „{name}”, której nie ma w katalogu usług")
+    return out
+
+
+def problems(data: Any, catalog: dict[str, Any] | None = None) -> list[str]:
+    """Wszystko, co jest nie tak z inwentarzem: najpierw schemat, potem odwołania (pusta lista = poprawny)."""
+    if not isinstance(data, dict):
+        return ["(obiekt): oczekiwany obiekt z organization, updated_at i systems"]
+    return contract.errors("ai_inventory", data) or reference_problems(data, catalog)
+
+
+def load(registry: Registry) -> Inventory | None:
+    """Inwentarz organizacji; None, gdy pliku nie ma. Zły plik albo zły katalog usług to `InvalidInventory`."""
+    path = inventory_path(registry)
+    if not path.is_file():
+        return None
+    try:
+        data = _plain(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except yaml.YAMLError as e:
+        raise InvalidInventory(f"{path.name}: to nie jest poprawny YAML ani JSON ({e.__class__.__name__}).") from e
+    try:
+        catalog = service_catalog.load(registry)
+    except service_catalog.InvalidCatalog as e:
+        raise InvalidInventory(f"{path.name}: nie da się sprawdzić usług, bo katalog usług jest zły ({e}).") from e
+    found = problems(data, catalog)
+    if found:
+        raise InvalidInventory(f"{path.name} niezgodny z kontraktem: " + "; ".join(found))
+    inventory: Inventory = data
+    return inventory
+
+
+def system_ids(registry: Registry) -> set[str] | None:
+    """Identyfikatory systemów z inwentarza; None bez inwentarza albo przy złym (dziennik i tak przyjmuje wpis)."""
+    try:
+        inventory = load(registry)
+    except InvalidInventory:
+        return None
+    return None if inventory is None else {s["id"] for s in inventory["systems"]}
+
+
+def summary(inventory: Inventory) -> dict[str, Any]:
+    """Liczby do linii `inventory check`: systemy według etapu i klasy ryzyka, ile bez klasy."""
+    by_status: dict[str, int] = {}
+    by_class: dict[str, int] = {}
+    for system in inventory["systems"]:
+        by_status[system["status"]] = by_status.get(system["status"], 0) + 1
+        by_class[system["risk"]["class"]] = by_class.get(system["risk"]["class"], 0) + 1
+    return {"systems": len(inventory["systems"]), "by_status": by_status, "by_class": by_class}

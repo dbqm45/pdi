@@ -9,6 +9,11 @@
 - `catalog check` — sprawdza katalog usług organizacji (AN4, `service-catalog.yaml` w rejestrze albo
   `PDI_SERVICE_CATALOG`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku;
   `catalog show [--change CHG]` — katalog albo właściciele zmiany jako JSON;
+- `inventory check` — sprawdza inwentarz systemów AI (AN15, `ai-inventory.yaml` w rejestrze albo `PDI_AI_INVENTORY`):
+  kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `inventory show` — inwentarz jako JSON;
+- `audit import <plik|->` — wczytuje eksport dziennika agentów (AN15, JSON Lines z wpisami `agent-audit-event`) do
+  `agent-audit/` w rejestrze; wynik jako JSON, kod 1, gdy jakiś wpis odrzucono; `audit show [--agent A] [--change CHG]
+  [--month RRRR-MM] [--limit N]` — najnowsze wpisy jako JSON (`pdi.agent_audit`);
 - `operating-model check` — sprawdza operating model (N1, `operating-model.yaml` w rejestrze albo
   `PDI_OPERATING_MODEL`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `operating-model show` — kto
   decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON;
@@ -29,7 +34,18 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, guardian, hints, madr, operating_model, review, service_catalog, session_inbox
+from pdi import (
+    agent_audit,
+    agents_pause,
+    ai_inventory,
+    guardian,
+    hints,
+    madr,
+    operating_model,
+    review,
+    service_catalog,
+    session_inbox,
+)
 from pdi import export as decisions_state
 from pdi.inbox import Inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
@@ -56,6 +72,15 @@ def main(argv: list[str] | None = None) -> None:
     catalog = sub.add_parser("catalog", help="katalog usług i właścicieli (AN4): check, show")
     catalog.add_argument("action", choices=["check", "show"])
     catalog.add_argument("--change", help="show: właściciele tej zmiany (CHG) zamiast całego katalogu")
+    inventory = sub.add_parser("inventory", help="inwentarz systemów AI (AN15): check, show")
+    inventory.add_argument("action", choices=["check", "show"])
+    audit = sub.add_parser("audit", help="dziennik działań agentów (AN15): import, show")
+    audit.add_argument("action", choices=["import", "show"])
+    audit.add_argument("file", nargs="?", help="import: plik JSON Lines albo - (stdin)")
+    audit.add_argument("--agent", help="show: nazwa albo sub agenta")
+    audit.add_argument("--change", help="show: zmiana (CHG)")
+    audit.add_argument("--month", help="show: miesiąc RRRR-MM")
+    audit.add_argument("--limit", type=int, default=agent_audit.SHOW_LIMIT)
     om = sub.add_parser("operating-model", help="kto decyduje przy typie decyzji (N1): check, show")
     om.add_argument("action", choices=["check", "show"])
     box = sub.add_parser("inbox", help="co czeka na człowieka i co zamknięto decyzją od znacznika (JSON, dla tf)")
@@ -137,6 +162,12 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "catalog":
         _catalog(parser, registry, args.action, args.change)
         return
+    if args.command == "inventory":
+        _inventory(parser, registry, args.action)
+        return
+    if args.command == "audit":
+        _audit(parser, registry, args)
+        return
     if args.command == "agents":
         try:
             if args.action == "pause":
@@ -188,6 +219,50 @@ def _catalog(parser: argparse.ArgumentParser, registry: Registry, action: str, c
         f"✓ {path.name}: {len(catalog['services'])} usług organizacji {catalog['organization']}, "
         f"właściciel z identyfikatorem suity przy {owners}"
     )
+
+
+def _inventory(parser: argparse.ArgumentParser, registry: Registry, action: str) -> None:
+    path = ai_inventory.inventory_path(registry)
+    try:
+        inventory = ai_inventory.load(registry)
+    except ai_inventory.InvalidInventory as e:
+        parser.exit(1, f"✗ {e}\n")
+    if inventory is None:
+        parser.exit(2, f"✗ brak inwentarza AI: {path}\n")
+    if action == "show":
+        print(json.dumps(inventory, ensure_ascii=False))
+        return
+    counts = ai_inventory.summary(inventory)
+    in_use = counts["by_status"].get("pilot", 0) + counts["by_status"].get("production", 0)
+    unclassified = counts["by_class"].get("unclassified", 0)
+    print(
+        f"✓ {path.name}: {counts['systems']} systemów AI organizacji {inventory['organization']}, "
+        f"w użyciu (pilotaż albo produkcja) {in_use}, bez klasy ryzyka {unclassified}"
+    )
+
+
+def _audit(parser: argparse.ArgumentParser, registry: Registry, args: argparse.Namespace) -> None:
+    if args.action == "show":
+        found = agent_audit.show(registry, agent=args.agent, change=args.change, month=args.month, limit=args.limit)
+        print(json.dumps({"records": found}, ensure_ascii=False))
+        return
+    if not args.file:
+        parser.exit(2, "audit import: podaj plik JSON Lines albo - (stdin)\n")
+    text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+    lines = agent_audit.read_lines(text)
+    counts = {"accepted": 0, "duplicates": 0, "unknown_ai_system": 0}
+    refused: list[dict[str, object]] = []
+    organization = agent_audit.organization_from_env()
+    for start in range(0, len(lines), agent_audit.MAX_BATCH):
+        part = agent_audit.record_batch(
+            registry, lines[start : start + agent_audit.MAX_BATCH], organization=organization
+        )
+        for key in counts:
+            counts[key] += part[key]
+        refused += [{**r, "index": r["index"] + start} for r in part["refused"]]
+    print(json.dumps({**counts, "refused": refused}, ensure_ascii=False))
+    if refused:
+        parser.exit(1)
 
 
 def _operating_model(parser: argparse.ArgumentParser, registry: Registry, action: str) -> None:
