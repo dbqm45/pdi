@@ -16,6 +16,7 @@
   czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`);
 - `hints` — decyzje związane z prośbą, tekst prośby ze stdin (P2, docs/plan-przegladanie-decyzji.md; JSON).
 - `review` — obowiązujące decyzje do przeglądu z powodami i progami (P5, DP4; JSON).
+- `export` — stan decyzji projektu: obowiązujące według obszaru z historią (P7; Markdown albo JSON).
 - `guardian pending|log|measures|resume` — strażnik założeń (docs/plan-straznik-zalozen.md): sygnały czekające na
   ocenę modelu z decyzjami-kandydatami, wszystkie oceny z logu strażnika, miary (trafność, szum, obciążenie) albo
   wznowienie po zatrzymaniu z DM9 (`--reason`), jako JSON (`pdi.guardian`; DM8: hook i komenda).
@@ -29,6 +30,7 @@ import sys
 from pathlib import Path
 
 from pdi import agents_pause, guardian, hints, madr, operating_model, review, service_catalog, session_inbox
+from pdi import export as decisions_state
 from pdi.inbox import Inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
@@ -71,8 +73,17 @@ def main(argv: list[str] | None = None) -> None:
     hint.add_argument("--source", default="cli", help="kto pyta, do miar (np. hook)")
     check = sub.add_parser("review", help="decyzje do przeglądu: po terminie, ciche założenia, zmieniony obszar (P5)")
     check.add_argument("--project", help="tylko decyzje tego projektu")
+    state = sub.add_parser("export", help="stan decyzji projektu: obowiązujące według obszaru z historią (P7)")
+    state.add_argument("--project", help="projekt (z decyzjami ogólnymi); bez — wszystkie")
+    state.add_argument("--format", choices=decisions_state.FORMATS, default="md")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "export":
+        if args.format == "json":
+            print(json.dumps(decisions_state.state(registry, project=args.project), ensure_ascii=False))
+        else:
+            sys.stdout.write(decisions_state.markdown(registry, project=args.project))
+        return
     if args.command == "review":
         try:
             to_review = review.due(registry, project=args.project)
