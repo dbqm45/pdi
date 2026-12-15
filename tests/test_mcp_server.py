@@ -47,6 +47,8 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "decision_hints",
         "record_decision",
         "flag_contradiction",
+        "decisions_without_topics",
+        "propose_topics",
         "find_decisions",
         "get_decision",
         "list_inbox",
@@ -188,7 +190,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 40
+    assert len(listed.tools) == 42
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -564,3 +566,19 @@ async def test_a_draft_shows_similar_decisions_and_the_model_can_flag_a_contradi
     entry = DecisionDrafts(registry).get(shown["draft_id"])
     assert entry["status"] == "pending" and entry["sha256"] == shown["sha256"] and entry["contradictions"]
     assert "flag_contradiction" in INSTRUCTIONS
+
+
+async def test_the_model_proposes_topics_for_untagged_decisions(server: Any, registry: Registry) -> None:
+    """P6 (DP2): decyzje bez tematu i tematy w użyciu; propozycja czeka na człowieka w konsoli."""
+    registry.record(draft(statement="Próg 199 zł.", why="Koszt paczki.", tags=["dostawa"]))
+    bare = registry.record(draft(statement="Kurier X od stycznia.", why="Taniej."))
+
+    tools = {t.name: t for t in await server.list_tools()}
+    assert tools["decisions_without_topics"].annotations.read_only_hint is True
+    assert tools["propose_topics"].annotations.read_only_hint is False
+    found = await call(server, "decisions_without_topics", {})
+    assert [d["id"] for d in found["decisions"]] == [bare["id"]] and found["vocabulary"] == {"dostawa": 1}
+    shown = await call(server, "propose_topics", {"decision_id": bare["id"], "topics": ["Dostawa"], "reasoning": "x"})
+    assert shown["proposal"]["topics"] == ["dostawa"]
+    with pytest.raises(ToolError, match="1–3"):
+        await server.call_tool("propose_topics", {"decision_id": bare["id"], "topics": [], "reasoning": "x"})
