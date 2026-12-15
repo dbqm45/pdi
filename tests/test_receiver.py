@@ -448,6 +448,26 @@ def test_ci_for_sdlc_decision_is_recorded_and_answered_with_its_number(registry:
     assert (again, again_answer["status"], again_answer["decision"]) == (200, "duplicate", answer["decision"])
 
 
+def test_recorded_decision_answer_links_its_console_page(registry: Registry, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_decision_recorded import recorded_event
+
+    body = encode(recorded_event())
+    args: dict[str, Any] = {"path": "/events/ci_for_sdlc", "event": "decision.recorded", "prefix": "x-pdi"}
+    srv = make_server(Inbox(registry), {"ci_for_sdlc": CI_SECRET}, port=0, clock=lambda: NOW)
+    thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    thread.start()
+    try:
+        _, without = post(srv, body, secret=CI_SECRET, **args)
+        monkeypatch.setenv("PDI_CONSOLE_URL", "https://pdi.example.com/")
+        _, again = post(srv, body, secret=CI_SECRET, **args)
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+    assert "decision_url" not in without
+    assert again["decision_url"] == f"https://pdi.example.com/decisions/{again['decision']}"
+
+
 def test_tf_decision_is_recorded_through_the_tf_path(registry: Registry) -> None:
     from tests.test_decision_recorded import tf_event
 
