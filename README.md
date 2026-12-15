@@ -663,7 +663,9 @@ uv run pdi-records hints --measures # pokazane / kliknięte / nietrafne, także 
 ```
 
 Model ładuje się kilka sekund raz na proces, potem prośba to milisekundy — włącz go w odbiorniku, zdalnym MCP
-i konsoli, nie w hooku uruchamianym przy każdej prośbie ([plan](docs/plan-przegladanie-decyzji.md), P2b).
+i konsoli, nie w hooku uruchamianym przy każdej prośbie ([plan](docs/plan-przegladanie-decyzji.md), P2b). Obraz
+z CI (`ghcr.io/dbqm45/pdi`) ma już `pdi[semantic]` i `PDI_SEMANTIC_CACHE=/data/models`; w compose model leży
+na woluminie `models`, więc pobiera się raz.
 
 ## Kontener (odbiornik i zdalny MCP na serwerze)
 

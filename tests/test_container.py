@@ -54,6 +54,16 @@ def test_ct03_compose_runs_receiver_mcp_and_console_on_one_registry_volume() -> 
     assert re.search(r"^PDI_SUITE_CLIENT_SECRET=$", EXAMPLE, re.M)
 
 
+def test_ct03b_meaning_based_hints_keep_their_model_on_a_volume() -> None:
+    # P2b(b): pdi[semantic] w obrazie z CI, model w /data/models (PDI_SEMANTIC_CACHE), włączany PDI_SEMANTIC.
+    assert "--extra $PDI_EXTRAS" in DOCKERFILE and "PDI_SEMANTIC_CACHE=/data/models" in DOCKERFILE
+    assert "/data/models" in re.search(r"mkdir -p [^&]+", DOCKERFILE).group(0)  # type: ignore[union-attr]
+    assert "--build-arg PDI_EXTRAS=semantic" in (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for name in ("mcp", "console"):
+        assert "models:/data/models" in service(name), name
+    assert re.search(r"^PDI_SEMANTIC=$", EXAMPLE, re.M)
+
+
 def test_ct04_secrets_stay_out_of_git_and_the_build_context() -> None:
     ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert ".env" in ignored and ".env.*" in ignored

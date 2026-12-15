@@ -9,7 +9,10 @@
 # Konsola jako usługa: DA4 krok 1 (docs/plan-da4-konsola-uslugi.md). README.md, „Kontener”.
 services:
   receiver:
-    build: .
+    build:
+      context: .
+      args:
+        PDI_EXTRAS: ${PDI_EXTRAS:-}  # semantic: podpowiedzi po znaczeniu (PDI_SEMANTIC=1)
     image: pdi:${PDI_IMAGE_TAG:-local}
     restart: unless-stopped
     env_file: .env
@@ -33,6 +36,7 @@ services:
       PDI_MCP_PORT: "8790"
     volumes:
       - registry:/data/registry
+      - models:/data/models
     ports:
       - "127.0.0.1:${PDI_MCP_PORT_HOST:-8790}:8790"
     depends_on:
@@ -49,6 +53,7 @@ services:
       PDI_CONSOLE_PORT: "8788"
     volumes:
       - registry:/data/registry
+      - models:/data/models
     ports:
       - "127.0.0.1:${PDI_CONSOLE_PORT_HOST:-8788}:8788"
     depends_on:
@@ -56,3 +61,5 @@ services:
 
 volumes:
   registry:
+  # Model podpowiedzi po znaczeniu (PDI_SEMANTIC_CACHE): pobrany raz, nie przy każdym restarcie; bez kopii zapasowej.
+  models:
