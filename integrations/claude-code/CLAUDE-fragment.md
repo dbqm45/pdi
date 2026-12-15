@@ -1,6 +1,7 @@
 <!-- Fragment do ~/.claude/CLAUDE.md albo CLAUDE.md projektu: odczyt decyzji w trakcie pracy (dokument 14 §4.5). -->
 ## Decyzje (pdi)
-- Na początku każdej prośby o rozwiązanie, plan, wybór albo zmianę wywołaj `decision_hints` (pdi) z treścią prośby,
+- Na początku każdej prośby o rozwiązanie, plan, wybór albo zmianę wywołaj `decision_hints` (pdi) z treścią prośby
+  i jej sednem: główne pojęcia z synonimami po polsku i po angielsku (pdi dopasowuje słowa, nie znaczenie),
   `project` = nazwa bieżącego repo i ścieżkami plików, o których mowa. Puste `hints` — nic o pdi nie mów. Inaczej
   przed odpowiedzią powiedz krótko: co już zapadło (ID), co jest w trakcie (szkic, skrzynka) i zapytaj, czy człowiek
   chce coś dodać albo przejrzeć decyzję. pdi nie zapisuje treści prośby — tylko liczbę i ID pokazanych podpowiedzi.

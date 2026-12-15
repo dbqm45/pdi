@@ -530,3 +530,5 @@ async def test_decision_hints_tells_the_model_what_was_decided_in_the_area(serve
     log = (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
     assert '"source": "mcp"' in log and "Dodajmy" not in log
     assert "decision_hints" in INSTRUCTIONS
+    flat = " ".join(INSTRUCTIONS.split())
+    assert "synonim" in flat and "po polsku i po angielsku" in flat  # parafrazy i język mostkuje model

@@ -58,9 +58,11 @@ from pdi.waiting import ChannelsConfig
 
 INSTRUCTIONS = """\
 Rejestr decyzji pdi. Na początku każdej prośby człowieka o rozwiązanie, plan, wybór albo zmianę zawołaj
-decision_hints z jego słowami (i z project, a przy zmianie kodu z paths): gdy w tym obszarze decyzja już zapadła albo
-właśnie zapada, powiedz mu to od razu, z ID, i zaproponuj ruch — przejrzyj, dodaj do trwającej, zastąp; pusta
-odpowiedź znaczy, że nic nie pasuje, i wtedy nic o pdi nie mów.
+decision_hints (z project, a przy zmianie kodu z paths). W text daj jego słowa i sedno prośby: główne pojęcia z ich
+synonimami, po polsku i po angielsku (np. „kolejka zadań, zadania w tle, job queue, background jobs”) — pdi dopasowuje
+słowa, nie znaczenie, więc bez tego parafraza albo inny język nie trafi w decyzję. Gdy w tym obszarze decyzja już
+zapadła albo właśnie zapada, powiedz mu to od razu, z ID, i zaproponuj ruch — przejrzyj, dodaj do trwającej, zastąp;
+pusta odpowiedź znaczy, że nic nie pasuje, i wtedy nic o pdi nie mów.
 Decyzję zapisujesz w dwóch krokach i tylko na wyraźną prośbę człowieka — nie decyduj sam, co jest decyzją:
 present_decision_draft odkłada szkic i zwraca link do konsoli pdi; człowiek zatwierdza go tam (nie w czacie), a
 dopiero potem record_decision z draft_id i sha256 zapisuje dokładnie zatwierdzoną treść. Odrzucenie wraca z powodem —
@@ -503,7 +505,8 @@ def build_server(
     def decision_hints(text: str, project: str | None = None, paths: list[str] | None = None) -> dict[str, Any]:
         """Czy w obszarze tej prośby decyzja już zapadła albo właśnie zapada (P2) — wołaj na początku prośby.
 
-        text: słowa prośby człowieka (pdi ich nie zapisuje); project: nazwa bieżącego repo albo projektu; paths: pliki,
+        text: słowa prośby człowieka i jej sedno — główne pojęcia z synonimami po polsku i po angielsku (pdi dopasowuje
+        słowa, nie znaczenie; tekstu nie zapisuje); project: nazwa bieżącego repo albo projektu; paths: pliki,
         które zmiana ruszy. Zwraca najwyżej 3 pozycje (hints: state decided albo in_progress, ref, statement, matched,
         action review/add, url) i text — gotowe linie do przekazania człowiekowi; pusto, gdy nic nie pasuje: wtedy
         nie wspominaj o pdi. Decyzję zapadłą zmienia się tylko przez zastąpienie (present_decision_draft z

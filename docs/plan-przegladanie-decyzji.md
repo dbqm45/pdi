@@ -1,6 +1,6 @@
 # Przeglądanie i porządkowanie decyzji w DI Suite — plan
 
-**Data:** 2026-12-15 · **Status:** w realizacji — P2 zrobione (pdi i tf); DP7, DP8 przyjęte; DP1–DP6 do podjęcia przez właściciela
+**Data:** 2026-12-15 · **Status:** w realizacji — P2 zrobione (pdi i tf); DP7, DP8 przyjęte; P2b(a) zrobione; DP1–DP6 i DP9 do podjęcia przez właściciela
 
 ## Cel
 
@@ -38,6 +38,7 @@ rejestru (P4–P7), na końcu nowe kanały (P8–P9). Każdy krok: test przed ko
 |---|---|---|---|
 | **P1** | **Rejestr w konsoli:** filtry (projekt, rodzaj, typ, status, okres, tekst), grupowanie po obszarze (projekt → typ decyzji / komponent z `applies_to`), oś czasu po miesiącach; **strona decyzji** `/decisions/DEC-n` z pełną treścią, założeniami, opcjami, źródłem i łańcuchem zastąpień (co zastąpiła, czym zastąpiona); odczyt dla innych aplikacji suity: `GET /api/v1/decisions` i `/api/v1/decisions/{id}` | pdi | — |
 | **P2** ✅ | **Podpowiedzi w trakcie pracy:** jedna funkcja pdi `decision_hints(tekst, projekt?, ścieżki?)` — dla tekstu prośby zwraca najwyżej 3 trafne pozycje albo nic: **zapadła** (obowiązujące decyzje z obszaru, także zastąpione z linkiem do następczyni), **w trakcie** (szkic czekający na zatwierdzenie, otwarta pozycja skrzynki: bramka, szkic z rozmowy, konsultacja, eskalacja, alert strażnika, przegląd), z proponowanym ruchem: przejrzyj / dodaj do trwającej / zastąp. Dostępna jako narzędzie MCP `decision_hints` (każdy klient MCP; instrukcja serwera: wołaj na początku prośby o rozwiązanie), `POST /api/v1/hints` (tekst w treści, nie w adresie) i `pdi-records hints` (tekst ze stdin). W Claude Code — hook `UserPromptSubmit` w tf mode-pdi dokleja 1–3 linie do kontekstu bez czekania na model; w Cursorze i innych — reguła z `integrations/agent-tools/`; w konsoli suity — pole „Zanim zdecydujesz” z tymi samymi podpowiedziami (DP7, DP8). **Zrobione (pdi, 2026-12-15):** `pdi.hints`, MCP `decision_hints`, `POST /api/v1/hints`, `pdi-records hints`, pole „Before you decide” w Decision log (każda rola) i strona `/decisions/DEC-n`, reguły w `integrations/`; tf: hook `UserPromptSubmit` `decision_hint.py` w mode-pdi (tf #575, `TF_DECISION_HINTS=0` wyłącza) | pdi + tf (hook) | P1 |
+| **P2b** | **Dopasowanie po znaczeniu (embeddingi):** słowa nie łapią parafraz („zadania w tle do bazy” ↔ „kolejka w Postgresie”) ani innego języka. (a) ✅ 2026-12-15: w MCP model rozmowy dopisuje do `text` sedno prośby z synonimami po polsku i angielsku (instrukcja serwera, fragmenty `integrations/`). (b) Mały wielojęzyczny model wektorowy (bez generowania tekstu, ~100 ms): wektor liczony przy zapisie decyzji, szkicu i pozycji skrzynki, indeks w rejestrze; przy prośbie — podobieństwo jako drugi sygnał obok słów, ten sam limit 3 i próg. Najpierw przycisk „nietrafne” w konsoli i miara „pokazane / kliknięte / nietrafne” (DP7), żeby porównać słowa z wektorami na tych samych prośbach. (c) Ocena kandydatów modelem językowym tylko w konsoli („Before you decide”), nie w hooku (DP9) | pdi (+ suita, jeśli model wektorowy jako usługa) | P2 |
 | **P3** | **Podłącz gdziekolwiek:** widok „Connect” w konsoli — adres zdalnego MCP, kroki dla Claude (claude.ai, Desktop, Code), Cursor, Copilot CLI i innych klientów MCP, fragment instrukcji do `AGENTS.md` z nazwą narzędzia; dla klientów bez OAuth — token osobisty (DP6) | pdi | P1 |
 | **P4** | **Duplikaty i sprzeczności przy zapisie:** `present_decision_draft` zwraca podobne obowiązujące decyzje (ten sam projekt/obszar, wspólne słowa, `applies_to`); karta i strona szkicu je pokazują; człowiek wybiera: zastąp DEC-n (`supersedes`), zapisz obok, anuluj. Sprzeczność ocenia model z cytatem z obu decyzji, pdi sprawdza cytaty (wzorzec A5/strażnika), decyduje człowiek (DP3) | pdi | P1, P2 |
 | **P5** | **Przegląd okresowy:** lista „do przeglądu” w konsoli i `pdi-records review`: decyzje starsze niż próg dla rodzaju bez potwierdzenia, z założeniami bez sygnału, z obszarem zmienionym po decyzji; przyciski „nadal obowiązuje” (data przeglądu), „zastąp” (szkic z `supersedes`), „wycofaj” (DR5) (DP4) | pdi | P1 |
@@ -58,11 +59,13 @@ rejestru (P4–P7), na końcu nowe kanały (P8–P9). Każdy krok: test przed ko
 | **DP6** | Confluence/Jira i klienci MCP bez OAuth | jedna aplikacja Forge w nowym repo; token osobisty o ograniczonym zakresie (tylko szkic i odczyt), wydawany w konsoli |
 | **DP7** | Kiedy podpowiedź się pokazuje | tylko powyżej progu trafności, najwyżej 3 pozycje, cisza, gdy nic nie pasuje; dopasowanie deterministyczne (słowa, projekt, `applies_to`, tagi), bez wywołania modelu; miary: pokazane / kliknięte / „nietrafne” w konsoli, próg do kalibracji jak u strażnika |
 | **DP8** | Prywatność tekstu prośby | tekst prośby służy tylko do dopasowania i nie jest zapisywany; w logu tylko liczby (ile pozycji, które ID); hook w tf wysyła go tylko do pdi suity, z którą jest połączony, i można go wyłączyć (`TF_DECISION_HINTS=0`) |
+| **DP9** | Gdzie liczyć wektory prośby (P2b) i czy wolno wysłać ją do modelu | lokalnie w pdi albo w usłudze suity, w tej samej strefie co pdi — nigdy do zewnętrznego dostawcy bez zgody organizacji; wektor prośby nie jest zapisywany (jak tekst, DP8); model w pakiecie opcjonalnym (`pdi[semantic]`), bez niego zostają słowa; model językowy (c) tylko na jawne kliknięcie w konsoli |
 
 ## Ryzyka
 
 | Ryzyko | Co z nim robimy |
 |---|---|
+| Podpowiedzi oparte na słowach gubią parafrazy i inny język, więc ludzie im nie ufają | P2b: (a) model rozmowy dopisuje synonimy; (b) wektory jako drugi sygnał po pomiarze trafności |
 | Podpowiedzi przy każdej prośbie stają się szumem i ludzie je ignorują | DP7: próg, limit 3, cisza domyślnie, miary trafności od pierwszego dnia |
 | Wykrywanie duplikatów i sprzeczności daje szum (jak strażnik bez kalibracji) | podobieństwo tylko jako podpowiedź; sprzeczność wymaga cytatów; miary trafności jak u strażnika |
 | Przegląd okresowy zamienia się w spam | lista w konsoli, nie powiadomienia; powiadomienie tylko w dziennym skrócie |

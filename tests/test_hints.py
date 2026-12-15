@@ -175,3 +175,12 @@ def test_h14_pdi_records_hints_reads_the_prompt_from_stdin(
     answer = json.loads(capsys.readouterr().out)
     assert [h["ref"] for h in answer["hints"]] == [saved["id"]] and answer["text"].startswith("pdi")
     assert '"source": "hook"' in (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
+
+
+def test_h15_the_calling_model_bridges_synonyms_and_languages(registry: Registry, make_draft: Draft) -> None:
+    """Słowa nie łapią parafraz ani innego języka; w MCP model dopisuje do text synonimy po polsku i angielsku."""
+    saved = registry.record(make_draft(statement="Background jobs run on a Postgres queue.", why="One database less."))
+
+    assert hints.decision_hints(registry, "Przenieśmy zadania w tle do bazy")["count"] == 0
+    widened = "Przenieśmy zadania w tle do bazy. Sedno: kolejka zadań w tle, background jobs queue, Postgres"
+    assert [h["ref"] for h in hints.decision_hints(registry, widened)["hints"]] == [saved["id"]]
