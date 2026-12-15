@@ -87,6 +87,7 @@ from pdi import (
     guardian,
     hints,
     operating_model,
+    personal_tokens,
     plan_choice,
     pr_state,
     process,
@@ -2992,12 +2993,7 @@ def make_server(
                         return self._html(404, "<h1>404</h1><p>No such decision.</p>")
                     return self._html(200, self._page(one_decision.group(1), page))
                 if path == "/connect":  # P3: jak podłączyć pdi w narzędziu z MCP, dla każdej roli
-                    body = connect.connect_html(
-                        os.environ.get("PDI_MCP_PUBLIC_URL"),
-                        tool=params.get("tool", "")[:64],
-                        token=token if suite is None else "",
-                    )
-                    return self._html(200, self._page("Connect", body))
+                    return self._html(200, self._page("Connect", self._connect_body(params.get("tool", ""))))
                 if path == "/autonomy":
                     return self._html(200, self._page("Autonomy", _autonomy_body(deps, token)))
                 if path == "/operating-model":
@@ -3108,6 +3104,41 @@ def make_server(
                             return
                         time.sleep(POLL_SECONDS)
 
+        def _connect_body(self, tool: str, fresh: str | None = None, error: str = "") -> str:
+            """Connect (P3a) i, z logowaniem suity, tokeny osobiste osoby (P3b)."""
+            body = connect.connect_html(
+                os.environ.get("PDI_MCP_PUBLIC_URL"), tool=tool[:64], token=token if suite is None else ""
+            )
+            if suite is None or self.session is None:
+                return body
+            store = personal_tokens.PersonalTokens.for_root(deps.registry.root)
+            scope = "draft" if self.session.access == "decide" else "read"
+            return body + connect.tokens_html(
+                store.mine(self.session.sub), scope=scope, now=store.now(), fresh=fresh, error=error
+            )
+
+        def _personal_token(self, revoke: str | None, one: Callable[[str], str]) -> None:
+            if self.session is None:  # tylko w suicie, po sprawdzeniu sesji
+                return self._redirect("/login")
+            store = personal_tokens.PersonalTokens.for_root(deps.registry.root)
+            if revoke is not None:
+                if not store.revoke(self.session.sub, revoke):
+                    return self._html(404, "<h1>404</h1><p>No such token of yours.</p>")
+                self.send_response(303)  # po POST: GET strony Connect
+                self.send_header("location", "/connect")
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return None
+            scope: personal_tokens.Scope = "draft" if self.session.access == "decide" else "read"
+            try:
+                days = int(one("days")) if one("days").isdigit() else 0
+                secret, _ = store.issue(
+                    sub=self.session.sub, name=self.session.name, label=one("label"), scope=scope, days=days
+                )
+            except personal_tokens.TokenRefused as e:
+                return self._html(400, self._page("Connect", self._connect_body("", error=str(e))))
+            return self._html(200, self._page("Connect", self._connect_body("", fresh=secret)))
+
         def do_POST(self) -> None:  # noqa: N802
             if self._host_refused():
                 return None
@@ -3126,6 +3157,9 @@ def make_server(
             room_results = suite is not None and url.path == "/discuss/results"  # wyniki pokoju sprintdecka
             logout = suite is not None and url.path == "/logout"
             hints_ask = url.path == "/decisions/hints"  # P2: każda rola
+            token_action = (  # P3b: tokeny osobiste osoby z sesji suity, każda rola (zakres z roli)
+                re.match(r"^/connect/tokens(?:/(pat-[0-9a-f]{8})/revoke)?$", url.path) if suite is not None else None
+            )
             draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject)$", url.path)
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
@@ -3149,6 +3183,7 @@ def make_server(
                 and not room_results
                 and not logout
                 and not hints_ask
+                and token_action is None
             ):
                 return self._html(404, "<h1>404</h1>")
             origin = self.headers.get("origin") or ""
@@ -3172,6 +3207,7 @@ def make_server(
                     self.session.access != "decide"
                     and not (team is not None and team.group(2) == "answer")
                     and not hints_ask
+                    and token_action is None
                 ):
                     return self._html(403, "<h1>403</h1><p>Only an editor or admin in DI Decision decides.</p>")
             length = self.headers.get("content-length", "")
@@ -3190,6 +3226,8 @@ def make_server(
             if suite is None and not _token_ok(token, one("t")):
                 return self._html(404, "<h1>404</h1>")
             self.token_ok = suite is None
+            if token_action is not None:
+                return self._personal_token(token_action.group(1), one)
             if hints_ask:
                 text = one("text")[: hints.MAX_TEXT]
                 project = _sanitize_text(one("project"), limit=100)
@@ -3616,6 +3654,7 @@ def make_server(
             self.send_header("x-frame-options", "DENY")
             self.send_header("referrer-policy", "same-origin")
             self.send_header("x-content-type-options", "nosniff")
+            self.send_header("cache-control", "no-store")  # strony z danymi rejestru i jednorazowym tokenem (P3b)
             self.end_headers()
             self.wfile.write(data)
 

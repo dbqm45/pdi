@@ -4,7 +4,7 @@ Strona konsoli `/connect` dla każdej roli: adres zdalnego serwera MCP suity (`P
 claude.ai, Claude Desktop, Claude Code, Cursora, VS Code (GitHub Copilot) i innych klientów MCP oraz fragment reguł do
 `AGENTS.md` z nazwą narzędzia (`?tool=cursor`) — ten sam tekst co `integrations/agent-tools/AGENTS-fragment.md`
 (obraz kontenera nie ma katalogu `integrations/`, test pilnuje zgodności). Logowanie w narzędziu idzie przez suitę
-(OAuth); klienci bez OAuth — token osobisty (DP6, osobny krok).
+(OAuth); klienci bez OAuth — token osobisty (P3b, DP6; `tokens_html`), tylko w konsoli z logowaniem suity.
 """
 
 from __future__ import annotations
@@ -12,7 +12,11 @@ from __future__ import annotations
 import html
 import json
 import re
+import time
+from collections.abc import Iterable
 from typing import Any
+
+from pdi import personal_tokens
 
 PLACEHOLDER = "<nazwa-narzędzia>"
 _TOOL = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
@@ -134,3 +138,56 @@ def connect_html(public: str | None, *, tool: str, token: str) -> str:
         ),
     ]
     return "".join(parts)
+
+
+def _day(ts: float) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(ts))
+
+
+def tokens_html(
+    entries: Iterable[personal_tokens.Entry], *, scope: str, now: float, fresh: str | None = None, error: str = ""
+) -> str:
+    """Tokeny osobiste osoby (P3b): nowy pokazany raz, lista bez sekretów, odwołanie; zakres z roli przy wydaniu."""
+    what = "read and draft (you approve drafts here)" if scope == "draft" else "read only"
+    shown = ""
+    if fresh:
+        shown = (
+            '<div class="dis-card dd-card"><p><strong>Copy it now — it is shown only once.</strong></p>'
+            f"{_code(fresh)}<p>Send it as <code>Authorization: Bearer &lt;token&gt;</code> to the server address "
+            "above.</p></div>"
+        )
+    rows = []
+    for e in entries:
+        state = "revoked" if e.revoked else ("expired" if e.expires_at <= now else f"until {_day(e.expires_at)}")
+        action = (
+            f'<form method="post" action="/connect/tokens/{_e(e.id)}/revoke"><button class="dis-btn dis-btn--sm '
+            'dis-btn--danger">Revoke</button></form>'
+            if e.active(now)
+            else ""
+        )
+        rows.append(
+            f"<tr><td>{_e(e.label)}</td><td>{_e(e.id)}</td><td>{_e(e.scope)}</td><td>{_e(_day(e.created_at))}</td>"
+            f"<td>{_e(state)}</td><td>{action}</td></tr>"
+        )
+    table = (
+        "<table><thead><tr><th>Name</th><th>ID</th><th>Scope</th><th>Created</th><th>Valid</th><th></th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>"
+        if rows
+        else "<p><small>No personal tokens yet.</small></p>"
+    )
+    days = "".join(
+        f'<option value="{d}"{" selected" if d == 30 else ""}>{d} days</option>' for d in personal_tokens.DAYS
+    )
+    form = (
+        '<form method="post" action="/connect/tokens"><label class="dis-field"><span class="dis-label">Name (the '
+        f'tool)</span><input name="label" maxlength="{personal_tokens.MAX_LABEL}" required placeholder="cursor">'
+        "</label>"
+        f'<label class="dis-field"><span class="dis-label">Valid for</span><select name="days">{days}</select></label>'
+        '<button class="dis-btn dis-btn--sm">Create token</button></form>'
+    )
+    problem = f'<p class="dd-err">{_e(error)}</p>' if error else ""
+    return _step(
+        "Personal tokens (clients without suite sign-in)",
+        f"<p>For a tool that cannot sign in through the suite. Your token can <strong>{_e(what)}</strong> — never "
+        "record a decision. Revoke it when you stop using the tool.</p>" + problem + shown + form + table,
+    )

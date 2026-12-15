@@ -35,6 +35,7 @@ from pdi import (
     guardian,
     hints,
     mcp_auth,
+    personal_tokens,
     pr_state,
     problem_capture,
     process,
@@ -251,12 +252,18 @@ class _PdiServer(MCPServer):
 class _AuthorizedServer(_PdiServer):
     """Serwer HTTP z tokenami suity: lista i wywołania narzędzi według roli osoby z tokenu."""
 
-    def __init__(self, config: mcp_auth.McpAuthConfig, http: Http | None, apps: Apps) -> None:
+    def __init__(
+        self,
+        config: mcp_auth.McpAuthConfig,
+        http: Http | None,
+        apps: Apps,
+        personal: Callable[[], personal_tokens.PersonalTokens | None] | None = None,
+    ) -> None:
         super().__init__(
             "pdi",
             instructions=INSTRUCTIONS,
             extensions=[apps],
-            token_verifier=mcp_auth.SuiteTokenVerifier(config, http=http),
+            token_verifier=mcp_auth.SuiteTokenVerifier(config, http=http, personal=personal),
             auth=AuthSettings(
                 issuer_url=AnyHttpUrl(config.issuer),
                 resource_server_url=AnyHttpUrl(config.resource_url),
@@ -287,22 +294,23 @@ class _AuthorizedServer(_PdiServer):
             return mcp_auth.Caller(sub="", name="", kind="person", access=None, reason="Sign in to the suite first.")
         return mcp_auth.caller(token.claims, self.pdi_auth)
 
-    def _allowed(self, who: mcp_auth.Caller, annotations: ToolAnnotations | None) -> bool:
-        read_only = bool(annotations and annotations.read_only_hint)
-        return who.access == "write" or (who.access == "read" and read_only)
+    def _allowed(self, who: mcp_auth.Caller, name: str, annotations: ToolAnnotations | None) -> bool:
+        return mcp_auth.allowed(who, name, read_only=bool(annotations and annotations.read_only_hint))
 
     async def list_tools(self) -> list[Any]:
         who = self._caller()
-        return [t for t in await super().list_tools() if self._allowed(who, t.annotations)]
+        return [t for t in await super().list_tools() if self._allowed(who, t.name, t.annotations)]
 
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
         who = self._caller()
         if who.access is None:
             raise ToolError(who.reason)
         tool = self._tool_manager.get_tool(name)
-        if tool is not None and not self._allowed(who, tool.annotations):
+        if tool is not None and not self._allowed(who, name, tool.annotations):
             if who.kind == "agent":
                 raise ToolError("Agents only read in pdi: a person approves and records decisions.")
+            if who.access == "draft":
+                raise ToolError("A personal token reads and drafts; approve and record in the pdi console.")
             raise ToolError("Recording needs the role editor or admin in DI Decision; your role only reads.")
         reset = mcp_auth.current_caller.set(who)
         try:
@@ -361,7 +369,7 @@ def build_server(
     server = (
         _PdiServer("pdi", instructions=INSTRUCTIONS, extensions=[apps])
         if auth is None
-        else _AuthorizedServer(auth, http, apps)
+        else _AuthorizedServer(auth, http, apps, lambda: personal_tokens.PersonalTokens.for_root(registry().root))
     )
 
     def open_inbox() -> Inbox:
@@ -1064,8 +1072,12 @@ def main(argv: list[str] | None = None) -> None:
         host=config.listen,
         transport_security=config.transport_security(),
     )
+
     # API do odczytu dla tf i DI Definition (DA4 krok 3): ten sam adres i ten sam token suity, tylko odczyt.
-    app.router.routes.extend(read_api.routes(config, mcp_auth.SuiteTokenVerifier(config)))
+    def personal() -> personal_tokens.PersonalTokens:
+        return personal_tokens.PersonalTokens.for_root(Registry.from_env().root)
+
+    app.router.routes.extend(read_api.routes(config, mcp_auth.SuiteTokenVerifier(config, personal=personal)))
     print(f"pdi MCP: {config.resource_url} (tokeny z {config.issuer})", file=sys.stderr)  # noqa: T201
     uvicorn.run(app, host=config.listen, port=config.port, log_level="warning", proxy_headers=False)
 

@@ -23,7 +23,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from pdi import console, console_assets, suite_apps, suite_connections, suite_login
+from pdi import console, console_assets, personal_tokens, suite_apps, suite_connections, suite_login
 from pdi.dispatch import DispatchConfig
 from pdi.inbox import Inbox
 from pdi.registry import Registry
@@ -1004,3 +1004,40 @@ def test_connect_page_shows_any_reader_how_to_plug_pdi_in(
     status, _, page, _ = suite_console.request("GET", "/connect?tool=cursor", cookie=session)
     assert status == 200 and "https://mcp.example.com/mcp" in page and 'href="/connect"' in page
     assert "tool: &quot;cursor&quot;" in page
+
+
+def test_personal_tokens_are_issued_once_listed_and_revoked_on_connect(
+    suite_console: Console, registry: Registry
+) -> None:
+    """P3b (DP6): token osobisty dla klienta bez OAuth — pokazany raz, zakres z roli, odwołanie od razu."""
+    store = personal_tokens.PersonalTokens.for_root(registry.root, env={})
+    suite_console.fake.claims = _person(["editor"])
+    session = suite_console.sign_in()[2]
+
+    status, _, page, _ = suite_console.request("GET", "/connect", cookie=session)
+    assert status == 200 and 'action="/connect/tokens"' in page
+    status, headers, page, _ = suite_console.request(
+        "POST", "/connect/tokens", cookie=session, form={"label": "cursor", "days": "30"}
+    )
+    secret = re.search(r"pdi_pat_[A-Za-z0-9_-]+", page)
+    assert status == 200 and secret is not None and "only once" in page
+    assert headers.get("cache-control") == "no-store"
+    entry = store.check(secret.group(0))
+    assert entry is not None and entry.scope == "draft" and entry.label == "cursor"
+    status, _, page, _ = suite_console.request("GET", "/connect", cookie=session)
+    assert "cursor" in page and secret.group(0) not in page and entry.id in page
+
+    status, headers, _, _ = suite_console.request("POST", f"/connect/tokens/{entry.id}/revoke", cookie=session, form={})
+    assert status == 303 and store.check(secret.group(0)) is None
+    assert suite_console.request("POST", "/connect/tokens", cookie=session, form={"label": "", "days": "30"})[0] == 400
+
+    suite_console.fake.claims = _person(["viewer"], sub="sub-2", name="Ala Test")
+    viewer = suite_console.sign_in()[2]
+    status, _, page, _ = suite_console.request(
+        "POST", "/connect/tokens", cookie=viewer, form={"label": "notes", "days": "7"}
+    )
+    found = re.search(r"pdi_pat_[A-Za-z0-9_-]+", page)
+    assert status == 200 and found is not None
+    read_only = store.check(found.group(0))
+    assert read_only is not None and read_only.scope == "read"
+    assert suite_console.request("POST", f"/connect/tokens/{read_only.id}/revoke", cookie=session, form={})[0] == 404

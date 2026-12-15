@@ -9,6 +9,9 @@ dostępu sprawdzany tutaj: RS256 z kluczem z JWKS wystawcy (nigdy wskazanym prze
 Dostęp jak w konsoli (`suite_login.access`): członek organizacji `PDI_SUITE_ORGANIZATION`; `editor` i `admin` mogą
 też zapisywać, `viewer` tylko czyta. Agent (DI4: `kind` agent z właścicielem) tylko czyta, bez względu na role.
 
+Token osobisty (`pdi_pat_…`, P3b, `pdi.personal_tokens`) dla klienta bez OAuth: wydany w konsoli, sprawdzany tu
+z pliku; daje odczyt i szkic (editor, admin przy wydaniu) albo tylko odczyt (viewer), nigdy zapis decyzji (`allowed`).
+
 Konto usługowe innej aplikacji suity (ADR 17 §2.4: token `client_credentials`, `client_id` = `azp`, użytkownik
 `service-account-<klient>`) tylko z klienta na liście `PDI_SERVICE_CLIENTS` i tylko w API do odczytu (`read_api`),
 z rolą `decisions-reader` w `resource_access.di-decision`; narzędzia MCP i konsola nigdy go nie przyjmują.
@@ -27,6 +30,7 @@ import anyio.to_thread
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 from mcp.server.transport_security import TransportSecuritySettings
 
+from pdi import personal_tokens
 from pdi.suite_login import (
     CLOCK_SKEW_SECONDS,
     Http,
@@ -56,7 +60,8 @@ REQUIRED_SCOPES = ["openid"]
 DISCOVERY_TTL_SECONDS = 3600
 JWKS_REFRESH_SECONDS = 300
 
-Access = Literal["write", "read"]
+# write — zapis (editor, admin przez suitę); draft — odczyt i szkic (token osobisty, P3b); read — tylko odczyt.
+Access = Literal["write", "draft", "read"]
 SERVICE_ROLE = "decisions-reader"
 
 
@@ -168,11 +173,25 @@ class Caller:
     reason: str = ""
 
 
+def allowed(who: Caller, tool: str, *, read_only: bool) -> bool:
+    """Czy `who` może wołać narzędzie: zapis — wszystko; szkic — odczyt i `present_decision_draft`; odczyt — odczyt."""
+    if who.access == "write":
+        return True
+    if who.access == "draft":
+        return read_only or tool in personal_tokens.DRAFT_TOOLS
+    return who.access == "read" and read_only
+
+
 def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
     sub = str(claims.get("sub") or "")
     name = next(
         (v for v in (claims.get("name"), claims.get("preferred_username")) if isinstance(v, str) and v.strip()), sub
     )
+    if claims.get(personal_tokens.CLAIM):
+        # Token osobisty (P3b): zakres nadany przy wydaniu w konsoli; claimy składa tylko SuiteTokenVerifier.
+        scope = claims.get("pdi_scope")
+        access: Access = "draft" if scope == "draft" else "read"
+        return Caller(sub=sub, name=name.strip()[:200], kind="person", access=access)
     if is_service(claims):
         # Narzędzia MCP są dla osób i agentów; aplikacja czyta tylko przez API (`service_caller`).
         return Caller(
@@ -191,7 +210,7 @@ def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
     if config.organization not in organizations(claims.get("organization")):
         return refused("Your suite account is not a member of the organization that uses this pdi.")
     if "admin" in roles or "editor" in roles:
-        access: Access = "write"
+        access = "write"
     elif "viewer" in roles:
         access = "read"
     else:
@@ -222,11 +241,17 @@ class SuiteTokenVerifier(TokenVerifier):
     """Sprawdza token dostępu suity; None (→ 401) dla każdego tokenu, którego nie przyjmuje. Bez tokenu w logach."""
 
     def __init__(
-        self, config: McpAuthConfig, *, http: Http | None = None, now: Callable[[], float] = time.time
+        self,
+        config: McpAuthConfig,
+        *,
+        http: Http | None = None,
+        now: Callable[[], float] = time.time,
+        personal: Callable[[], personal_tokens.PersonalTokens | None] | None = None,
     ) -> None:
         self.config = config
         self.http: Http = http or UrllibHttp()
         self.now = now
+        self.personal = personal
         self._discovery: tuple[dict[str, Any], float] | None = None
         self._keys: tuple[Any, float] | None = None
 
@@ -259,11 +284,32 @@ class SuiteTokenVerifier(TokenVerifier):
                 raise
             return signed_claims(token, self._fetch_keys())
 
+    def _personal(self, token: str) -> AccessToken | None:
+        store = self.personal() if self.personal is not None else None
+        entry = store.check(token) if store is not None else None
+        if entry is None:
+            return None
+        return AccessToken(
+            token=token,
+            client_id=personal_tokens.CLIENT_ID,
+            scopes=list(REQUIRED_SCOPES),
+            expires_at=int(entry.expires_at),
+            subject=entry.sub,
+            claims=personal_tokens.claims(entry),
+        )
+
     def check(self, token: str) -> AccessToken | None:
+        if token.startswith(personal_tokens.PREFIX):
+            try:
+                return self._personal(token)
+            except (OSError, RuntimeError):  # brak rejestru albo pliku: token nie przechodzi
+                return None
         try:
             claims = self._claims(token)
         except (SuiteSignInError, ValueError):
             return None
+        if personal_tokens.CLAIM in claims or "pdi_scope" in claims:
+            return None  # te claimy nadaje tylko pdi tokenowi osobistemu
         c = self.config
         exp = claims.get("exp")
         sub = claims.get("sub")
