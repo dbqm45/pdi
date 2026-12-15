@@ -646,6 +646,25 @@ tylko komenda `uv run --directory <pdi> sdlc mcp pdi|shipscope`, która przy sta
 żadnej wartości tam nie ma. Klucz `TOKEN_ENCRYPTION_KEY` ShipScope zostaje w jego `server/.env`, gdzie zapisuje go
 `npm run dev`.
 
+### Podpowiedzi po znaczeniu (P2b)
+
+Podpowiedzi „decyzje związane z tą prośbą” dopasowują słowa i pliki; z pakietem `pdi[semantic]` dochodzi znaczenie
+(parafrazy, polski ↔ angielski) z małego wielojęzycznego modelu liczonego lokalnie (DP9). Wektor prośby nie jest
+zapisywany; wektory decyzji, szkiców i pozycji skrzynki leżą w `embeddings/index.json` rejestru.
+
+```bash
+uv sync --extra semantic            # albo obraz: docker build --build-arg PDI_EXTRAS=semantic .
+export PDI_SEMANTIC=1               # bez tego (albo bez pakietu) zostają same słowa
+# PDI_SEMANTIC_MODEL  domyślnie sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+# PDI_SEMANTIC_MIN    próg podobieństwa, domyślnie 0.45
+# PDI_SEMANTIC_CACHE  katalog modelu (pierwsze użycie pobiera go z huggingface.co)
+uv run pdi-records hints --embed    # policz wektory z góry (po wdrożeniu albo zmianie modelu)
+uv run pdi-records hints --measures # pokazane / kliknięte / nietrafne, także osobno dla words, files i meaning
+```
+
+Model ładuje się kilka sekund raz na proces, potem prośba to milisekundy — włącz go w odbiorniku, zdalnym MCP
+i konsoli, nie w hooku uruchamianym przy każdej prośbie ([plan](docs/plan-przegladanie-decyzji.md), P2b).
+
 ## Kontener (odbiornik i zdalny MCP na serwerze)
 
 Na maszynie z Dockerem, za proxy TLS (Caddy suity albo inne): `Dockerfile` buduje jeden obraz, a `compose.yaml`

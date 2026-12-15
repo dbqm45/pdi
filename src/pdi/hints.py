@@ -29,7 +29,7 @@ import secrets
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from pdi import applies_to
+from pdi import applies_to, semantic
 from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
 from pdi.registry import Decision, Registry, project_slug
@@ -250,9 +250,9 @@ def decision_hints(
     wanted = content_stems(text or "")
     files = [p for p in paths or () if isinstance(p, str) and p]
     slug = project_slug(project) if project else None
-    found: dict[str, tuple[tuple[int, str], dict[str, Any]]] = {}
+    found: dict[str, tuple[tuple[float, str], dict[str, Any]]] = {}
 
-    def offer(score: int, when: str, hint: dict[str, Any]) -> None:
+    def offer(score: float, when: str, hint: dict[str, Any]) -> None:
         key = (score, when)
         if hint["ref"] not in found or key > found[hint["ref"]][0]:
             if hint["ref"] in found and "replaces" in found[hint["ref"]][1]:
@@ -260,12 +260,27 @@ def decision_hints(
             found[hint["ref"]] = (key, hint)
 
     decisions = {d["id"]: d for d in registry.decisions()} if registry.root.is_dir() else {}
+    ready = registry.root.is_dir()
+    pending = [e for e in DecisionDrafts(registry).all() if e.get("status") == "pending"] if ready else []
+    items = Inbox(registry).items() if ready else []
+    meaning = _meaning(registry, text or "", decisions, pending, items)
+
+    def signals(words: list[str], hit_files: list[str], ref: str) -> list[str]:
+        return [
+            *(["words"] if len(words) >= MIN_WORDS else []),
+            *(["files"] if hit_files else []),
+            *(["meaning"] if ref in meaning else []),
+        ]
+
+    def score(words: list[str], hit_files: list[str], ref: str) -> float:
+        return len(words) + (MIN_WORDS if hit_files else 0) + (MIN_WORDS + meaning[ref] if ref in meaning else 0)
+
     for d in decisions.values():
         if not _in_project(d, slug):
             continue
         hit_files = (applies_to.matched(d, files, ()) or {}).get("paths", []) if files else []
         words = _matched(wanted, _decision_text(d))
-        if len(words) < MIN_WORDS and not hit_files:
+        if not signals(words, hit_files, d["id"]):
             continue
         current, replaces = d, None
         for _ in range(20):  # łańcuch zastąpień do decyzji obowiązującej
@@ -284,54 +299,58 @@ def decision_hints(
             "matched": hit_files or words,
             "action": "review",
             "url": _console(f"/decisions/{current['id']}"),
-            "signals": [*(["words"] if len(words) >= MIN_WORDS else []), *(["files"] if hit_files else [])],
+            "signals": signals(words, hit_files, d["id"]),
         }
+        if d["id"] in meaning:
+            hint["similarity"] = meaning[d["id"]]
         if replaces:
             hint["replaces"] = replaces
-        offer(len(words) + (MIN_WORDS if hit_files else 0), hint["at"], hint)
+        offer(score(words, hit_files, d["id"]), hint["at"], hint)
 
-    if registry.root.is_dir():
-        for entry in DecisionDrafts(registry).all():
-            draft = entry.get("decision") or {}
-            if entry.get("status") != "pending" or not _in_project(draft, slug):
-                continue
-            words = _matched(wanted, _decision_text(draft))
-            if len(words) < MIN_WORDS:
-                continue
-            offer(
-                len(words),
-                str(entry.get("presented_at") or ""),
-                {
-                    "state": "in_progress",
-                    "kind": "draft",
-                    "ref": entry["id"],
-                    "statement": _short(draft.get("statement")),
-                    "at": str(entry.get("presented_at") or "")[:10],
-                    "matched": words,
-                    "action": "add",
-                    "url": _console(f"/drafts/{entry['id']}"),
-                    "signals": ["words"],
-                },
-            )
-        for item in Inbox(registry).items():
-            words = _matched(wanted, " ".join(_strings({k: v for k, v in item.items() if k != "id"})))
-            if len(words) < MIN_WORDS:
-                continue
-            offer(
-                len(words),
-                str(item.get("received_at") or ""),
-                {
-                    "state": "in_progress",
-                    "kind": str(item.get("kind") or "item"),
-                    "ref": str(item["id"]),
-                    "statement": _short(item.get("summary") or item.get("statement") or item.get("kind")),
-                    "at": str(item.get("received_at") or "")[:10],
-                    "matched": words,
-                    "action": "review",
-                    "url": _console(f"/inbox/{item['id']}"),
-                    "signals": ["words"],
-                },
-            )
+    for entry in pending:
+        draft = entry.get("decision") or {}
+        if not _in_project(draft, slug):
+            continue
+        words = _matched(wanted, _decision_text(draft))
+        if not signals(words, [], entry["id"]):
+            continue
+        offer(
+            score(words, [], entry["id"]),
+            str(entry.get("presented_at") or ""),
+            {
+                "state": "in_progress",
+                "kind": "draft",
+                "ref": entry["id"],
+                "statement": _short(draft.get("statement")),
+                "at": str(entry.get("presented_at") or "")[:10],
+                "matched": words,
+                "action": "add",
+                "url": _console(f"/drafts/{entry['id']}"),
+                "signals": signals(words, [], entry["id"]),
+                **({"similarity": meaning[entry["id"]]} if entry["id"] in meaning else {}),
+            },
+        )
+    for item in items:
+        ref = str(item["id"])
+        words = _matched(wanted, _item_text(item))
+        if not signals(words, [], ref):
+            continue
+        offer(
+            score(words, [], ref),
+            str(item.get("received_at") or ""),
+            {
+                "state": "in_progress",
+                "kind": str(item.get("kind") or "item"),
+                "ref": ref,
+                "statement": _short(item.get("summary") or item.get("statement") or item.get("kind")),
+                "at": str(item.get("received_at") or "")[:10],
+                "matched": words,
+                "action": "review",
+                "url": _console(f"/inbox/{item['id']}"),
+                "signals": signals(words, [], ref),
+                **({"similarity": meaning[ref]} if ref in meaning else {}),
+            },
+        )
 
     ranked = [h for _, h in sorted(found.values(), key=lambda kv: kv[0], reverse=True)][: max(0, limit)]
     shown_id = _log(registry, source, ranked)
@@ -340,6 +359,54 @@ def decision_hints(
             if h.get("url"):
                 h["url"] = _console(f"/hints/{shown_id}/{h['ref']}")
     return {"hints": ranked, "count": len(ranked), "text": render(ranked), "shown": shown_id}
+
+
+def _item_text(item: Mapping[str, Any]) -> str:
+    return " ".join(_strings({k: v for k, v in item.items() if k != "id"}))
+
+
+class NoModel(RuntimeError):
+    """Brak modelu wektorowego: PDI_SEMANTIC=1 i pakiet pdi[semantic]."""
+
+
+def embed_all(registry: Registry) -> dict[str, Any]:
+    """Wektory wszystkich decyzji, czekających szkiców i pozycji skrzynki (po wdrożeniu albo zmianie modelu)."""
+    embedder = semantic.from_env()
+    if embedder is None:
+        raise NoModel("No embedding model: set PDI_SEMANTIC=1 and install pdi[semantic] (fastembed).")
+    decisions = {d["id"]: d for d in registry.decisions()}
+    pending = [e for e in DecisionDrafts(registry).all() if e.get("status") == "pending"]
+    known = semantic.vectors(registry, embedder, _texts(decisions, pending, Inbox(registry).items()))
+    return {"model": embedder.name, "items": len(known)}
+
+
+def _texts(
+    decisions: Mapping[str, Decision], pending: list[dict[str, Any]], items: list[dict[str, Any]]
+) -> dict[str, str]:
+    texts = {ref: _decision_text(d) for ref, d in decisions.items()}
+    texts |= {e["id"]: _decision_text(e.get("decision") or {}) for e in pending}
+    texts |= {str(i["id"]): _item_text(i) for i in items}
+    return texts
+
+
+def _meaning(
+    registry: Registry,
+    text: str,
+    decisions: Mapping[str, Decision],
+    pending: list[dict[str, Any]],
+    items: list[dict[str, Any]],
+) -> dict[str, float]:
+    """P2b(b): podobieństwo po znaczeniu powyżej progu (ID → podobieństwo); bez modelu albo przy błędzie — nic."""
+    embedder = semantic.from_env()
+    if embedder is None or not text.strip():
+        return {}
+    try:
+        known = semantic.vectors(registry, embedder, _texts(decisions, pending, items))
+        scores = semantic.similarities(embedder, text, known)
+    except Exception:  # model to dodatek: podpowiedzi zostają na słowach
+        return {}
+    floor = semantic.threshold()
+    return {ref: s for ref, s in scores.items() if s >= floor}
 
 
 def render(found: list[dict[str, Any]]) -> str:
