@@ -11,10 +11,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never PATH=/app/.venv/bin:$PATH
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --locked --no-dev --no-install-project
+# PDI_EXTRAS=semantic: podpowiedzi także po znaczeniu (P2b, DP9; fastembed + ONNX, model pobierany przy pierwszym
+# użyciu do PDI_SEMANTIC_CACHE). Domyślnie pusto: obraz bez modelu, podpowiedzi na słowach.
+ARG PDI_EXTRAS=""
+RUN uv sync --locked --no-dev --no-install-project ${PDI_EXTRAS:+--extra $PDI_EXTRAS}
 COPY contract ./contract
 COPY src ./src
-RUN uv sync --locked --no-dev
+RUN uv sync --locked --no-dev ${PDI_EXTRAS:+--extra $PDI_EXTRAS}
 
 RUN useradd --system --uid 10001 --home-dir /data pdi && mkdir -p /data/registry && chown -R pdi /data
 USER pdi
