@@ -156,3 +156,34 @@ def test_the_guardian_queue_answers_like_pdi_records_guardian_pending(api: str, 
     assert body["count"] == 1 and body["signals"][0]["signal"]["id"] == "evt-m1"
     status, _, body = get(f"{api}/guardian/pending", service(["decisions-reader"]))
     assert status == 403
+
+
+def post(url: str, payload: dict[str, Any], bearer: str) -> tuple[int, dict[str, str], Any]:
+    data = json.dumps(payload).encode()
+    headers = {"authorization": f"Bearer {bearer}", "content-type": "application/json"}
+    request = urllib.request.Request(url, data=data, headers=headers, method="POST")  # noqa: S310 — lokalny serwer
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:  # noqa: S310
+            return response.status, dict(response.headers), json.loads(response.read())
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), json.loads(e.read())
+
+
+def test_hints_take_the_prompt_in_the_body_never_in_the_url(api: str, registry: Registry) -> None:
+    """P2, DP8: tekst prośby idzie w treści POST (adresy trafiają do logów pośredników), odpowiedź jak pdi.hints."""
+    saved = registry.record(draft(statement="Kolejka zadań w Postgresie zamiast Redisa.", why="Jedna baza mniej."))
+    viewer = token({"organization": in_org(["viewer"])})
+
+    status, headers, body = post(f"{api}/hints", {"text": "Redis jako kolejka zadań?", "source": "hook"}, viewer)
+
+    assert status == 200 and headers.get("cache-control") == "no-store"
+    assert [h["ref"] for h in body["hints"]] == [saved["id"]] and body["count"] == 1
+    assert '"source": "hook"' in (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
+    assert post(f"{api}/hints", {"text": 5}, viewer)[0] == 400
+    request = urllib.request.Request(  # noqa: S310 — lokalny serwer testu
+        f"{api}/hints?text=Redis", headers={"authorization": f"Bearer {viewer}"}
+    )
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(request, timeout=5)  # noqa: S310 — lokalny serwer testu
+    assert refused.value.code == 405
+    assert post(f"{api}/hints", {"text": "Redis kolejka"}, service(["decisions-reader"]))[0] == 403

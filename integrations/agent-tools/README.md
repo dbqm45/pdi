@@ -3,6 +3,8 @@
 Każde narzędzie, które łączy się z serwerem MCP (Cursor, Copilot CLI, Claude Desktop, claude.ai, VS Code, plugin albo
 framework przepływów w Claude Code itp.), może zapisywać decyzje w pdi, a więc w rejestrze suity. pdi nie musi znać
 tego narzędzia: widzi klienta MCP, który woła `present_decision_draft`, `record_decision` i `find_decisions`.
+Przed odpowiedzią na prośbę o zmianę narzędzie woła `decision_hints`: pdi mówi, co w tym obszarze już zapadło
+albo jest w trakcie (fragment reguł niżej).
 Claude Code ma własną instrukcję z komendami: [`../claude-code/README.md`](../claude-code/README.md).
 
 ## 1. Podłącz serwer pdi

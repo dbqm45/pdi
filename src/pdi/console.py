@@ -83,6 +83,7 @@ from pdi import (
     drafts,
     escalate,
     guardian,
+    hints,
     operating_model,
     plan_choice,
     pr_state,
@@ -102,7 +103,7 @@ from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox, ItemClosed, ItemNotFound
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
-from pdi.registry import Decision, InvalidDecision, Registry
+from pdi.registry import Decision, DecisionNotFound, InvalidDecision, Registry
 from pdi.waiting import ChannelsConfig
 
 DEFAULT_HOST = "127.0.0.1"
@@ -2020,6 +2021,73 @@ def _draft_body(deps: Deps, draft_id: str, token: str, *, decides: bool) -> str:
     )
 
 
+def _hints_form(token: str, text: str = "", project: str = "") -> str:
+    """P2: „Zanim zdecydujesz” — POST, żeby tekst nie trafił do adresu (DP8); dla każdej roli, także viewer."""
+    return (
+        '<form method="post" action="/decisions/hints"><h2>Before you decide</h2>'
+        f'<input type="hidden" name="t" value="{_escape(token)}">'
+        "<label>What are you about to decide or change? "
+        f'<textarea name="text" rows="3" maxlength="{hints.MAX_TEXT}">{_escape(text)}</textarea></label>'
+        f'<label>Project <input name="project" value="{_escape(project)}"></label>'
+        "<button>Check decisions</button></form>"
+    )
+
+
+def _hints_body(deps: Deps, token: str, text: str, project: str) -> str:
+    found = hints.decision_hints(deps.registry, text, project=project or None, source="console")
+    q = f"?t={token}" if token else ""
+    rows = []
+    for h in found["hints"]:
+        if h["state"] == "decided":
+            href, state = f"/decisions/{h['ref']}{q}", "Decided"
+        elif h["kind"] == "draft":
+            href, state = f"/drafts/{h['ref']}{q}", "In progress"
+        else:
+            href, state = f"/inbox/{h['ref']}{q}", "In progress"
+        was = f" <small>(replaces {_escape(h['replaces'])})</small>" if h.get("replaces") else ""
+        rows.append(
+            f'<tr><td>{state}</td><td><a href="{_escape(href)}">{_escape(h["ref"])}</a>{was}</td>'
+            f"<td>{_escape(h['kind'])}</td><td>{_escape(h['statement'])}</td><td>{_escape(h['at'])}</td>"
+            f"<td><small>{_escape(', '.join(h['matched']))}</small></td></tr>"
+        )
+    result = (
+        "<table><thead><tr><th>State</th><th>ID</th><th>Kind</th><th>Statement</th><th>Day</th><th>Matched</th>"
+        f"</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+        if rows
+        else "<p>Nothing decided or in progress matches this.</p>"
+    )
+    back = f'<p><a href="/decisions{q}">All decisions</a></p>'
+    return f"<h1>Decision log</h1>{_hints_form(token, text, project)}{result}{back}"
+
+
+def _decision_page(deps: Deps, decision_id: str, token: str) -> str | None:
+    """Strona jednej decyzji (cel linków z podpowiedzi; pełny widok w P1)."""
+    try:
+        d = deps.registry.get(decision_id)
+    except DecisionNotFound:
+        return None
+    q = f"?t={token}" if token else ""
+    chain = "".join(
+        f'<p>{label}: <a href="/decisions/{_escape(d[key])}{q}">{_escape(d[key])}</a></p>'
+        for key, label in (("supersedes", "Replaces"), ("superseded_by", "Replaced by"))
+        if d.get(key)
+    )
+    assumptions = "".join(
+        f"<li>{_escape(a.get('statement'))}"
+        + (f" <small>— invalidated if: {_escape(a.get('invalidated_if'))}</small>" if a.get("invalidated_if") else "")
+        + "</li>"
+        for a in d.get("assumptions") or ()
+    )
+    return (
+        f"<h1>{_escape(d['id'])}</h1><p><strong>{_escape(d.get('statement'))}</strong></p>"
+        f"<p>{_escape(d.get('why'))}</p>"
+        f"<p><small>{_escape(d.get('kind'))} · {_escape(d.get('status'))} · {_escape(d.get('decided_at'))} · "
+        f"{_escape(d.get('decided_by'))}{' · ' + _escape(d['project']) if d.get('project') else ''}</small></p>"
+        f"{chain}{'<h2>Assumptions</h2><ul>' + assumptions + '</ul>' if assumptions else ''}"
+        f'<p><a href="/decisions{q}">Decision log</a></p>'
+    )
+
+
 def _decisions_body(deps: Deps, token: str) -> str:
     rows = []
     for d in deps.registry.decisions()[-100:]:
@@ -2033,7 +2101,7 @@ def _decisions_body(deps: Deps, token: str) -> str:
             f"<td>{_escape(d.get('decided_at'))}</td></tr>"
         )
     return (
-        "<h1>Decision log</h1>"
+        f"<h1>Decision log</h1>{_hints_form(token)}"
         "<table><thead><tr><th>ID</th><th>Type</th><th>Statement</th><th>Change</th><th>Day</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table>"
     )
@@ -2944,7 +3012,15 @@ def make_server(
                     crumb = _gate_title(item_now) + (f" · {item_now['change']}" if item_now.get("change") else "")
                     return self._html(200, self._page(crumb, body))
                 if path == "/decisions":
-                    return self._html(200, self._page("Decision log", _decisions_body(deps, token)))
+                    return self._html(
+                        200, self._page("Decision log", _decisions_body(deps, token if suite is None else ""))
+                    )
+                one_decision = re.match(r"^/decisions/(DEC-[0-9]{1,9})$", path)
+                if one_decision is not None:
+                    page = _decision_page(deps, one_decision.group(1), token if suite is None else "")
+                    if page is None:
+                        return self._html(404, "<h1>404</h1><p>No such decision.</p>")
+                    return self._html(200, self._page(one_decision.group(1), page))
                 if path == "/autonomy":
                     return self._html(200, self._page("Autonomy", _autonomy_body(deps, token)))
                 if path == "/operating-model":
@@ -3072,6 +3148,7 @@ def make_server(
             reorder = re.match(r"^/discuss/([A-Za-z0-9._-]{1,128})/(up|down)$", url.path)  # T5
             room_results = suite is not None and url.path == "/discuss/results"  # wyniki pokoju sprintdecka
             logout = suite is not None and url.path == "/logout"
+            hints_ask = url.path == "/decisions/hints"  # P2: każda rola
             draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject)$", url.path)
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
@@ -3094,6 +3171,7 @@ def make_server(
                 and reorder is None
                 and not room_results
                 and not logout
+                and not hints_ask
             ):
                 return self._html(404, "<h1>404</h1>")
             origin = self.headers.get("origin") or ""
@@ -3113,7 +3191,11 @@ def make_server(
                 if self.session is None:
                     return self._redirect("/login")
                 # Odpowiedzieć może każdy zapytany, także z rolą viewer; resztę zmian robi editor albo admin.
-                if self.session.access != "decide" and not (team is not None and team.group(2) == "answer"):
+                if (
+                    self.session.access != "decide"
+                    and not (team is not None and team.group(2) == "answer")
+                    and not hints_ask
+                ):
                     return self._html(403, "<h1>403</h1><p>Only an editor or admin in DI Decision decides.</p>")
             length = self.headers.get("content-length", "")
             if not length.isdigit() or int(length) > MAX_BODY:
@@ -3131,6 +3213,11 @@ def make_server(
             if suite is None and not _token_ok(token, one("t")):
                 return self._html(404, "<h1>404</h1>")
             self.token_ok = suite is None
+            if hints_ask:
+                text = one("text")[: hints.MAX_TEXT]
+                project = _sanitize_text(one("project"), limit=100)
+                body_html = _hints_body(deps, token if suite is None else "", text, project)
+                return self._html(200, self._page("Decision log", body_html))
             if agents_action is not None:
                 try:
                     if agents_action.group(1) == "pause":

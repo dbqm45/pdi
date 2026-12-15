@@ -127,6 +127,11 @@ Narzędzia i ograniczenia: `packages/mcp/README.md` w ci_for_sdlc, `adapters/mcp
   jest w tekście. Czego w rozmowie nie ma, to nie jest dopisywane, tylko dopytywane. Po Twoim „tak” powstaje `PRB`
   ze statusem `new` (reporter podajesz Ty); tekstu rozmowy pdi nie zapisuje.
 - „Co już zdecydowaliśmy o …?” — Claude wywołuje `find_decisions`.
+- Podpowiedzi (P2): na początku prośby Claude woła `decision_hints` i mówi, czy w tym obszarze decyzja już zapadła
+  albo jest w trakcie (szkic, skrzynka) — najwyżej 3 pozycje, cisza, gdy nic nie pasuje. To samo bez modelu:
+  `echo "treść" | pdi-records hints --project <repo>`, w suicie `POST /api/v1/hints` (treść w body, nigdy w adresie),
+  w konsoli pole „Before you decide” w Decision log. Tekst prośby nie jest zapisywany; `hints/shown.jsonl` ma tylko
+  liczbę i ID. W tf hook `UserPromptSubmit` robi to bez udziału modelu (`TF_DECISION_HINTS=0` wyłącza).
 - „Które decyzje są gotowe do automatyzacji?” — `autonomy_report`: dla każdego typu decyzji odsetek szkiców AI
   zatwierdzonych bez zmian i rekomendacja poziomu (próg: 95% z ostatnich 30). `propose_autonomy_changes` wkłada
   propozycje do skrzynki; zmiana poziomu to Twoja decyzja (przycisk w Skrzynce konsoli), zapisana w `autonomy.yaml` rejestru.

@@ -30,7 +30,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from pdi import context, guardian, mcp_auth, session_inbox
+from pdi import context, guardian, hints, mcp_auth, session_inbox
 from pdi.changes import ChangeNotFound
 from pdi.registry import InvalidDecision, Registry
 
@@ -112,6 +112,11 @@ def routes(
             who = await _caller(request, services)
             if isinstance(who, JSONResponse):
                 return who
+            if request.method == "POST":
+                try:
+                    request.state.payload = await request.json()
+                except ValueError:
+                    return JSONResponse({"error": "the body must be JSON"}, status_code=400)
             try:
                 body = await anyio.to_thread.run_sync(lambda: answer(request, registry()))
             except (BadRequest, ValueError, InvalidDecision) as e:
@@ -143,12 +148,28 @@ def routes(
             raise BadRequest("change: CHG-n")
         return context.reconstruct(reg, change, paths=_many(request, "path"), components=_many(request, "component"))
 
+    def decision_hints(request: Request, reg: Registry) -> Any:
+        """P2, DP8: tekst prośby tylko w treści POST — adres trafia do logów pośredników."""
+        payload = request.state.payload
+        if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+            raise BadRequest("text: the words of the prompt (a string)")
+        paths = payload.get("paths") or []
+        project = payload.get("project")
+        if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
+            raise BadRequest("paths: a list of file paths")
+        if project is not None and not isinstance(project, str):
+            raise BadRequest("project: a string")
+        raw_source = payload.get("source")
+        source = raw_source if isinstance(raw_source, str) else "api"
+        return hints.decision_hints(reg, payload["text"], project=project, paths=paths, source=source)
+
     def guardian_pending(request: Request, reg: Registry) -> Any:
         return guardian.pending_report(reg)
 
     return [
         Route(f"{PREFIX}/inbox", _endpoint(inbox), methods=["GET"]),
         Route(f"{PREFIX}/guardian/pending", _endpoint(guardian_pending), methods=["GET"]),
+        Route(f"{PREFIX}/hints", _endpoint(decision_hints), methods=["POST"]),
         Route(f"{PREFIX}/decisions/changes", _endpoint(decision_changes, services=True), methods=["GET"]),
         Route(f"{PREFIX}/context", _endpoint(change_context), methods=["GET"]),
     ]

@@ -12,9 +12,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
-from pdi.mcp_server import build_server
+from pdi.mcp_server import INSTRUCTIONS, build_server
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
+from tests.conftest import draft
 from tests.drafting import record_via_draft
 from tests.test_inbox import gate_event, metric_event, released_event, stage_event
 
@@ -43,6 +44,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
 
     assert set(tools) == {
         "present_decision_draft",
+        "decision_hints",
         "record_decision",
         "find_decisions",
         "get_decision",
@@ -185,7 +187,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 38
+    assert len(listed.tools) == 39
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -514,3 +516,17 @@ async def test_a_decision_from_an_agent_tool_names_it(server: Any, registry: Reg
         await server.call_tool("present_decision_draft", make_draft(source={"kind": "agent"}))
     with pytest.raises(ToolError):  # lower case, no spaces
         await server.call_tool("present_decision_draft", make_draft(source={"kind": "agent", "tool": "Cursor IDE"}))
+
+
+async def test_decision_hints_tells_the_model_what_was_decided_in_the_area(server: Any, registry: Registry) -> None:
+    """P2: podpowiedź do tekstu prośby — narzędzie tylko do odczytu, ta sama odpowiedź co pdi.hints."""
+    saved = registry.record(draft(statement="Kolejka zadań w Postgresie zamiast Redisa.", why="Jedna baza mniej."))
+
+    tools = {t.name: t for t in await server.list_tools()}
+    assert tools["decision_hints"].annotations.read_only_hint is True
+    found = await call(server, "decision_hints", {"text": "Dodajmy Redis jako kolejkę zadań"})
+
+    assert [h["ref"] for h in found["hints"]] == [saved["id"]] and "zapadła" in found["text"]
+    log = (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
+    assert '"source": "mcp"' in log and "Dodajmy" not in log
+    assert "decision_hints" in INSTRUCTIONS

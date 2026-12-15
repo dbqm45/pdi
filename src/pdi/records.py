@@ -14,6 +14,7 @@
   decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON;
 - `inbox [--since ZNACZNIK] [--change CHG …] [--limit N]` — skrzynka dla sesji lokalnej tf (L3 + L10): pozycje
   czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`);
+- `hints` — decyzje związane z prośbą, tekst prośby ze stdin (P2, docs/plan-przegladanie-decyzji.md; JSON).
 - `guardian pending|log|measures|resume` — strażnik założeń (docs/plan-straznik-zalozen.md): sygnały czekające na
   ocenę modelu z decyzjami-kandydatami, wszystkie oceny z logu strażnika, miary (trafność, szum, obciążenie) albo
   wznowienie po zatrzymaniu z DM9 (`--reason`), jako JSON (`pdi.guardian`; DM8: hook i komenda).
@@ -26,7 +27,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, guardian, madr, operating_model, service_catalog, session_inbox
+from pdi import agents_pause, guardian, hints, madr, operating_model, service_catalog, session_inbox
 from pdi.inbox import Inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
@@ -63,8 +64,18 @@ def main(argv: list[str] | None = None) -> None:
     )
     watch.add_argument("action", choices=["pending", "log", "measures", "resume"])
     watch.add_argument("--reason", default="", help="resume: co zmieniono w metodzie po zatrzymaniu (DM9)")
+    hint = sub.add_parser("hints", help="decyzje związane z prośbą: tekst prośby ze stdin (P2; JSON)")
+    hint.add_argument("--project", help="nazwa bieżącego repo albo projektu")
+    hint.add_argument("--path", action="append", default=[], help="plik, który zmiana ruszy (można powtórzyć)")
+    hint.add_argument("--source", default="cli", help="kto pyta, do miar (np. hook)")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "hints":
+        found = hints.decision_hints(
+            registry, sys.stdin.read(), project=args.project, paths=args.path, source=args.source
+        )
+        print(json.dumps(found, ensure_ascii=False))
+        return
     if args.command == "guardian":
         if args.action == "resume":
             try:

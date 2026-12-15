@@ -27,6 +27,7 @@ from pdi import console, console_assets, suite_apps, suite_connections, suite_lo
 from pdi.dispatch import DispatchConfig
 from pdi.inbox import Inbox
 from pdi.registry import Registry
+from tests.conftest import draft
 
 ISSUER = "http://localhost:8180/realms/suite"
 CONFIG = suite_login.SuiteConfig(
@@ -927,3 +928,30 @@ def test_expired_and_broken_session_entries_are_skipped(tmp_path: Path) -> None:
 
 def stat_mode(path: Path) -> int:
     return path.stat().st_mode & 0o777
+
+
+def test_before_you_decide_answers_any_reader_and_links_the_decision_page(
+    suite_console: Console, registry: Registry
+) -> None:
+    """P2: pole „Zanim zdecydujesz” w Decision log (POST, tekst nie w adresie), także dla viewer; strona decyzji."""
+    saved = registry.record(draft(statement="Kolejka zadań w Postgresie zamiast Redisa.", why="Jedna baza mniej."))
+    suite_console.fake.claims = _person(["viewer"])
+    _, _, session = suite_console.sign_in()
+
+    status, _, page, _ = suite_console.request("GET", "/decisions", cookie=session)
+    assert status == 200 and 'action="/decisions/hints"' in page and 'method="post"' in page
+    form = {"t": "", "text": "Dodajmy Redis jako kolejkę zadań", "project": ""}
+    status, _, page, _ = suite_console.request("POST", "/decisions/hints", cookie=session, form=form)
+    assert status == 200 and f'href="/decisions/{saved["id"]}"' in page and "Decided" in page
+    assert "Dodajmy Redis jako kolejkę zadań" in page  # pole zostaje wypełnione
+    log = (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
+    assert '"source": "console"' in log and "Dodajmy" not in log
+    status, _, page, _ = suite_console.request(
+        "POST", "/decisions/hints", cookie=session, form={"t": "", "text": "literówka w stopce"}
+    )
+    assert status == 200 and "Nothing decided or in progress" in page
+
+    status, _, page, _ = suite_console.request("GET", f"/decisions/{saved['id']}", cookie=session)
+    assert status == 200 and "Kolejka zadań w Postgresie" in page and "Jedna baza mniej." in page
+    assert suite_console.request("GET", "/decisions/DEC-9999", cookie=session)[0] == 404
+    assert suite_console.request("GET", "/decisions/hints", cookie=session)[0] == 404
