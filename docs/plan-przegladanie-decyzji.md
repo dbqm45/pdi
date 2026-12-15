@@ -1,6 +1,6 @@
 # Przeglądanie i porządkowanie decyzji w DI Suite — plan
 
-**Data:** 2026-12-15 · **Status:** propozycja; decyzje DP1–DP6 do podjęcia przez właściciela, kroki nie zaczęte
+**Data:** 2026-12-15 · **Status:** propozycja; decyzje DP1–DP8 do podjęcia przez właściciela, kroki nie zaczęte
 
 ## Cel
 
@@ -8,8 +8,10 @@ Decyzje zapisane w pdi (DI Decision) mają być **czytelne dla człowieka w UI s
 miejsca pracy**, które łączy się z suitą:
 
 1. przeglądanie w konsoli DI Decision według obszaru i czasu, z historią zmian kursu;
-2. porządkowanie: duplikaty i sprzeczności przy zapisie, tematy, okresowy przegląd przestarzałych decyzji, eksport;
-3. podłączenie pdi w dowolnym narzędziu (MCP) oraz w Slacku, potem w Confluence i Jirze.
+2. **podpowiedzi w trakcie pracy z modelem AI**, gdziekolwiek: gdy prośba człowieka dotyka obszaru, w którym decyzja
+   już zapadła albo właśnie zapada, pdi mówi to od razu i proponuje: przejrzyj, dodaj, zastąp;
+3. porządkowanie: duplikaty i sprzeczności przy zapisie, tematy, okresowy przegląd przestarzałych decyzji, eksport;
+4. podłączenie pdi w dowolnym narzędziu (MCP) oraz w Slacku, potem w Confluence i Jirze.
 
 Praca idzie w tym repo (pdi jako warstwa decyzji suity). Niezależnie od
 [planu wydzielenia rdzenia](plan-wydzielenie-rdzenia.md): to, co powstanie tutaj, kopia przejmie przy jej kroku K1.
@@ -19,6 +21,7 @@ Praca idzie w tym repo (pdi jako warstwa decyzji suity). Niezależnie od
 | Obszar | Stan |
 |---|---|
 | Konsola `/decisions` („Decision log”) | tabela ostatnich 100 decyzji: ID, typ, treść, CHG, dzień; bez filtrów, strony decyzji, historii zastąpień |
+| Podpowiedzi | tylko instrukcja serwera MCP i fragment `CLAUDE.md`: „zanim zaproponujesz rozwiązanie, sprawdź `find_decisions`” — zależy od tego, czy model sam o tym pomyśli; decyzji „w trakcie” (szkice, skrzynka) nie widać wcale; w tf `decision_cache.py search` tylko ręcznie |
 | Wyszukiwanie | `Registry.find`: słowa, `tags`, `since`, `status`, `kind`, `project`, `app`, `applies_to` — tylko dla agenta (MCP `find_decisions`) i `read_api` |
 | Dane do porządkowania | w kontrakcie już są: `project`, `kind`, `decision_type`, `tags`, `applies_to`, `supersedes`/`superseded_by`, `assumptions`, `consequences`, `confirmation` |
 | Zapis z narzędzi | zdalny serwer MCP z logowaniem suity (claude.ai, Claude Desktop), lokalny (Claude Code), dowolne narzędzie MCP (`integrations/agent-tools/`, `source.kind: agent`) |
@@ -28,19 +31,20 @@ Praca idzie w tym repo (pdi jako warstwa decyzji suity). Niezależnie od
 
 ## Kroki
 
-Kolejność: najpierw to, co człowiek zobaczy w suicie (P1), potem podłączenie (P2), potem jakość rejestru (P3–P6),
-na końcu nowe kanały (P7–P8). Każdy krok: test przed kodem, pełne sprawdzenia zielone, merge za zgodą.
+Kolejność: najpierw to, co człowiek zobaczy w suicie (P1), potem podpowiedzi (P2) i podłączenie (P3), potem jakość
+rejestru (P4–P7), na końcu nowe kanały (P8–P9). Każdy krok: test przed kodem, pełne sprawdzenia zielone, merge za zgodą.
 
 | Krok | Co | Gdzie | Zależy od |
 |---|---|---|---|
 | **P1** | **Rejestr w konsoli:** filtry (projekt, rodzaj, typ, status, okres, tekst), grupowanie po obszarze (projekt → typ decyzji / komponent z `applies_to`), oś czasu po miesiącach; **strona decyzji** `/decisions/DEC-n` z pełną treścią, założeniami, opcjami, źródłem i łańcuchem zastąpień (co zastąpiła, czym zastąpiona); odczyt dla innych aplikacji suity: `GET /api/v1/decisions` i `/api/v1/decisions/{id}` | pdi | — |
-| **P2** | **Podłącz gdziekolwiek:** widok „Connect” w konsoli — adres zdalnego MCP, kroki dla Claude (claude.ai, Desktop, Code), Cursor, Copilot CLI i innych klientów MCP, fragment instrukcji do `AGENTS.md` z nazwą narzędzia; dla klientów bez OAuth — token osobisty (DP6) | pdi | P1 |
-| **P3** | **Duplikaty i sprzeczności przy zapisie:** `present_decision_draft` zwraca podobne obowiązujące decyzje (ten sam projekt/obszar, wspólne słowa, `applies_to`); karta i strona szkicu je pokazują; człowiek wybiera: zastąp DEC-n (`supersedes`), zapisz obok, anuluj. Sprzeczność ocenia model z cytatem z obu decyzji, pdi sprawdza cytaty (wzorzec A5/strażnika), decyduje człowiek (DP3) | pdi | P1 |
-| **P4** | **Przegląd okresowy:** lista „do przeglądu” w konsoli i `pdi-records review`: decyzje starsze niż próg dla rodzaju bez potwierdzenia, z założeniami bez sygnału, z obszarem zmienionym po decyzji; przyciski „nadal obowiązuje” (data przeglądu), „zastąp” (szkic z `supersedes`), „wycofaj” (DR5) (DP4) | pdi | P1 |
-| **P5** | **Tematy:** grupowanie decyzji w tematy przez `tags` (bez zmiany kontraktu, DP2); model proponuje tematy dla decyzji bez tagów, człowiek zatwierdza w konsoli; widok rejestru według tematów | pdi | P1, P3 |
-| **P6** | **Eksport:** strona „stan decyzji projektu” (Markdown/HTML, obowiązujące według obszaru, z historią zmian) z konsoli i `pdi-records export`; MADR jak dziś | pdi | P1 |
-| **P7** | **Slack:** skrót przy wiadomości „Record decision” w aplikacji DI Channels → wątek trafia do pdi jako prośba o szkic → szkic z cytatami (A5) czeka na zatwierdzenie w konsoli; link do zapisanej decyzji wraca do wątku (DP5) | di-channels + di-contract + pdi | P3 |
-| **P8** | **Confluence i Jira:** aplikacja Atlassian (Forge): w Jirze panel decyzji powiązanych z zadaniem i „Record decision” z komentarza; w Confluence makro listy decyzji (filtry jak P1) i „Record decision” z zaznaczonego tekstu (DP6) | nowe repo + pdi (`read_api`) | P1, P7 |
+| **P2** | **Podpowiedzi w trakcie pracy:** jedna funkcja pdi `decision_hints(tekst, projekt?, ścieżki?)` — dla tekstu prośby zwraca najwyżej 3 trafne pozycje albo nic: **zapadła** (obowiązujące decyzje z obszaru, także zastąpione z linkiem do następczyni), **w trakcie** (szkic czekający na zatwierdzenie, otwarta pozycja skrzynki: bramka, szkic z rozmowy, konsultacja, eskalacja, alert strażnika, przegląd), z proponowanym ruchem: przejrzyj / dodaj do trwającej / zastąp. Dostępna jako narzędzie MCP `decision_hints` (każdy klient MCP; instrukcja serwera: wołaj na początku prośby o rozwiązanie), `GET /api/v1/hints` i `pdi-records hints`. W Claude Code — hook `UserPromptSubmit` w tf mode-pdi dokleja 1–3 linie do kontekstu bez czekania na model; w Cursorze i innych — reguła z `integrations/agent-tools/`; w konsoli suity — pole „Zanim zdecydujesz” z tymi samymi podpowiedziami (DP7, DP8) | pdi + tf (hook) | P1 |
+| **P3** | **Podłącz gdziekolwiek:** widok „Connect” w konsoli — adres zdalnego MCP, kroki dla Claude (claude.ai, Desktop, Code), Cursor, Copilot CLI i innych klientów MCP, fragment instrukcji do `AGENTS.md` z nazwą narzędzia; dla klientów bez OAuth — token osobisty (DP6) | pdi | P1 |
+| **P4** | **Duplikaty i sprzeczności przy zapisie:** `present_decision_draft` zwraca podobne obowiązujące decyzje (ten sam projekt/obszar, wspólne słowa, `applies_to`); karta i strona szkicu je pokazują; człowiek wybiera: zastąp DEC-n (`supersedes`), zapisz obok, anuluj. Sprzeczność ocenia model z cytatem z obu decyzji, pdi sprawdza cytaty (wzorzec A5/strażnika), decyduje człowiek (DP3) | pdi | P1, P2 |
+| **P5** | **Przegląd okresowy:** lista „do przeglądu” w konsoli i `pdi-records review`: decyzje starsze niż próg dla rodzaju bez potwierdzenia, z założeniami bez sygnału, z obszarem zmienionym po decyzji; przyciski „nadal obowiązuje” (data przeglądu), „zastąp” (szkic z `supersedes`), „wycofaj” (DR5) (DP4) | pdi | P1 |
+| **P6** | **Tematy:** grupowanie decyzji w tematy przez `tags` (bez zmiany kontraktu, DP2); model proponuje tematy dla decyzji bez tagów, człowiek zatwierdza w konsoli; widok rejestru według tematów | pdi | P1, P4 |
+| **P7** | **Eksport:** strona „stan decyzji projektu” (Markdown/HTML, obowiązujące według obszaru, z historią zmian) z konsoli i `pdi-records export`; MADR jak dziś | pdi | P1 |
+| **P8** | **Slack:** skrót przy wiadomości „Record decision” w aplikacji DI Channels → wątek trafia do pdi jako prośba o szkic → szkic z cytatami (A5) czeka na zatwierdzenie w konsoli; link do zapisanej decyzji wraca do wątku (DP5) | di-channels + di-contract + pdi | P2, P4 |
+| **P9** | **Confluence i Jira:** aplikacja Atlassian (Forge): w Jirze panel decyzji powiązanych z zadaniem i „Record decision” z komentarza; w Confluence makro listy decyzji (filtry jak P1) i „Record decision” z zaznaczonego tekstu (DP6) | nowe repo + pdi (`read_api`) | P1, P2, P8 |
 
 ## Do decyzji
 
@@ -52,11 +56,14 @@ na końcu nowe kanały (P7–P8). Każdy krok: test przed kodem, pełne sprawdze
 | **DP4** | Progi przeglądu i zapis wyniku | progi w operating modelu (domyślnie: `technical` 6 mies., `product`/`intent` 3 mies., reszta 12 mies.); wynik „nadal obowiązuje” jako wpis w historii decyzji, bez zmiany jej treści |
 | **DP5** | Slack: przez DI Channels czy osobna aplikacja Slack w pdi | przez DI Channels (jedna aplikacja Slack w suicie); nowe zdarzenie w di-contract dla prośby o szkic |
 | **DP6** | Confluence/Jira i klienci MCP bez OAuth | jedna aplikacja Forge w nowym repo; token osobisty o ograniczonym zakresie (tylko szkic i odczyt), wydawany w konsoli |
+| **DP7** | Kiedy podpowiedź się pokazuje | tylko powyżej progu trafności, najwyżej 3 pozycje, cisza, gdy nic nie pasuje; dopasowanie deterministyczne (słowa, projekt, `applies_to`, tagi), bez wywołania modelu; miary: pokazane / kliknięte / „nietrafne” w konsoli, próg do kalibracji jak u strażnika |
+| **DP8** | Prywatność tekstu prośby | tekst prośby służy tylko do dopasowania i nie jest zapisywany; w logu tylko liczby (ile pozycji, które ID); hook w tf wysyła go tylko do pdi suity, z którą jest połączony, i można go wyłączyć (`TF_DECISION_HINTS=0`) |
 
 ## Ryzyka
 
 | Ryzyko | Co z nim robimy |
 |---|---|
+| Podpowiedzi przy każdej prośbie stają się szumem i ludzie je ignorują | DP7: próg, limit 3, cisza domyślnie, miary trafności od pierwszego dnia |
 | Wykrywanie duplikatów i sprzeczności daje szum (jak strażnik bez kalibracji) | podobieństwo tylko jako podpowiedź; sprzeczność wymaga cytatów; miary trafności jak u strażnika |
 | Przegląd okresowy zamienia się w spam | lista w konsoli, nie powiadomienia; powiadomienie tylko w dziennym skrócie |
 | P7–P8 wymagają zmian w innych repo | osobna zgoda na dołączenie repo i zmianę kontraktu przed krokiem |
