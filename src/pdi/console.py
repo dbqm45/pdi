@@ -92,6 +92,7 @@ from pdi import (
     plan_choice,
     pr_state,
     process,
+    review,
     service_catalog,
     sprintdeck,
     stale,
@@ -336,6 +337,7 @@ MENU = (
     ("inbox", "/inbox", "Gate inbox"),
     ("problems", "/problems", "Problem reports"),
     ("decisions", "/decisions", "Decision log"),
+    ("review", "/review", "Review"),
     ("board", "/board", "Change trace"),
     ("autonomy", "/autonomy", "Autonomy"),
     ("connect", "/connect", "Connect"),
@@ -2075,6 +2077,69 @@ def _overlap_html(deps: Deps, entry: dict[str, Any], hidden: str, base: str, q: 
     return table + contradictions
 
 
+_REVIEW_REASONS = {
+    "age": "past its review date",
+    "silent_assumptions": "load-bearing assumptions with no signal",
+    "area_changed": "a later decision on the same code",
+}
+
+
+def _review_body(deps: Deps, token: str, *, decides: bool) -> str:
+    """P5 (DP4): obowiązujące decyzje do przeglądu z powodami; decydujący wybiera wynik."""
+    try:
+        found = review.due(deps.registry)
+        months = review.thresholds(deps.registry)
+    except review.InvalidReviewConfig as e:
+        return f'<h1>Review</h1><p class="dd-err">{_escape(str(e))}</p>'
+    q = f"?t={_escape(token)}" if token else ""
+    hidden = f'<input type="hidden" name="t" value="{_escape(token)}">' if token else ""
+    cards = []
+    for f in found:
+        why = []
+        for r in f["reasons"]:
+            detail = r["detail"]
+            if r["code"] == "area_changed":
+                detail = ", ".join(f'<a href="/decisions/{_escape(x)}{q}">{_escape(x)}</a>' for x in detail)
+            else:
+                detail = _escape(detail)
+            why.append(f"<li>{_escape(_REVIEW_REASONS.get(r['code'], r['code']))} <small>({detail})</small></li>")
+        base = f"/review/{_escape(f['id'])}"
+        actions = ""
+        if decides:
+            actions = (
+                f'<form method="post" action="{base}/confirm">{hidden}'
+                '<label class="dis-field"><span class="dis-label">Note (optional)</span>'
+                f'<input name="note" maxlength="{review.MAX_NOTE}"></label>'
+                '<button class="dis-btn dis-btn--sm" type="submit">Still in force</button></form>'
+                f'<form method="post" action="{base}/replace">{hidden}'
+                '<label class="dis-field"><span class="dis-label">What holds now</span>'
+                f'<input name="statement" maxlength="{review.MAX_STATEMENT}" required></label>'
+                '<label class="dis-field"><span class="dis-label">Why</span>'
+                f'<textarea name="why" rows="2" maxlength="{review.MAX_WHY}" required></textarea></label>'
+                '<button class="dis-btn dis-btn--sm" type="submit">Replace</button></form>'
+                f'<form method="post" action="{base}/withdraw">{hidden}'
+                '<label class="dis-field"><span class="dis-label">Why withdraw</span>'
+                f'<textarea name="why" rows="2" maxlength="{review.MAX_WHY}" required></textarea></label>'
+                '<button class="dis-btn dis-btn--sm dis-btn--danger" type="submit">Withdraw</button></form>'
+            )
+        reviewed = f" · last reviewed {_escape(f['last_reviewed'])}" if f["last_reviewed"] else ""
+        cards.append(
+            f'<div class="dis-card dd-card"><p><a href="/decisions/{_escape(f["id"])}{q}"><strong>'
+            f"{_escape(f['id'])}</strong></a> {_escape(f['statement'])}</p>"
+            f"<p><small>{_escape(f['kind'])} · {_escape(f.get('project') or 'general')} · decided "
+            f"{_escape(f['decided_at'])}{reviewed} · due {_escape(f['due_on'])}</small></p>"
+            f"<ul>{''.join(why)}</ul>{actions}</div>"
+        )
+    terms = ", ".join(f"{_escape(k)} {v} mo." for k, v in months.items())
+    return (
+        "<h1>Review</h1><p><small>Decisions in force that need a look: past their review date, with load-bearing "
+        "assumptions nobody has checked against a signal, or with a later decision on the same code. "
+        f"Review terms: {terms} (<code>review.yaml</code>). “Still in force” is noted in the decision's history; "
+        "replacing or withdrawing records a new decision that supersedes it.</small></p>"
+        + ("".join(cards) or "<p>Nothing to review.</p>")
+    )
+
+
 def _hints_form(token: str, text: str = "", project: str = "") -> str:
     """P2: „Zanim zdecydujesz” — POST, żeby tekst nie trafił do adresu (DP8); dla każdej roli, także viewer."""
     return (
@@ -3042,6 +3107,10 @@ def make_server(
                     if page is None:
                         return self._html(404, "<h1>404</h1><p>No such decision.</p>")
                     return self._html(200, self._page(one_decision.group(1), page))
+                if path == "/review":  # P5: decyzje do przeglądu, każda rola; przyciski tylko dla decydujących
+                    decides = suite is None or (self.session is not None and self.session.access == "decide")
+                    body = _review_body(deps, token if suite is None else "", decides=decides)
+                    return self._html(200, self._page("Review", body))
                 if path == "/connect":  # P3: jak podłączyć pdi w narzędziu z MCP, dla każdej roli
                     return self._html(200, self._page("Connect", self._connect_body(params.get("tool", ""))))
                 if path == "/autonomy":
@@ -3211,6 +3280,7 @@ def make_server(
                 re.match(r"^/connect/tokens(?:/(pat-[0-9a-f]{8})/revoke)?$", url.path) if suite is not None else None
             )
             draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject|replace)$", url.path)
+            review_action = re.match(r"^/review/(DEC-[0-9]{1,9})/(confirm|replace|withdraw)$", url.path)  # P5
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
                 re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
@@ -3225,6 +3295,7 @@ def make_server(
                 and absence is None
                 and agents_action is None
                 and draft_action is None
+                and review_action is None
                 and match is None
                 and triage is None
                 and stale_review is None
@@ -3303,6 +3374,8 @@ def make_server(
                 return self._om_rule(bool(om_rule.group(1)), one)
             if draft_action is not None:
                 return self._draft_action(draft_action.group(1), draft_action.group(2), one)
+            if review_action is not None:
+                return self._review_action(review_action.group(1), review_action.group(2), one)
             if team is not None:
                 return self._team(team.group(1), team.group(2), fields, one)
             if room_results:
@@ -3538,6 +3611,27 @@ def make_server(
             t = f"?t={_escape(one('t'))}" if suite is None else ""
             info += f'<p><a href="/drafts{t}">all drafts</a></p>'
             return self._html(200, self._page("Draft", info))
+
+        def _review_action(self, decision_id: str, action: str, one: Callable[[str], str]) -> None:
+            """P5: wynik przeglądu decyzji — nadal obowiązuje, zastąp albo wycofaj (DR5); rola decydująca wyżej."""
+            by = {"name": self._decider(), **({"sub": self.session.sub} if self.session is not None else {})}
+            try:
+                if action == "confirm":
+                    review.confirm(deps.registry, decision_id, by=by, note=one("note"))
+                elif action == "replace":
+                    review.replace(deps.registry, decision_id, statement=one("statement"), why=one("why"), by=by)
+                else:
+                    review.withdraw(deps.registry, decision_id, why=one("why"), by=by)
+            except review.ReviewRefused as e:
+                code = 400 if "Podaj" in str(e) else 404 if "Nie ma" in str(e) else 409
+                return self._html(code, f"<h1>{code}</h1><p>{_escape(str(e))}</p>")
+            except (InvalidDecision, CannotSupersede) as e:
+                return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
+            self.send_response(303)  # po POST: GET listy przeglądu
+            self.send_header("location", f"/review?t={token}" if suite is None else "/review")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
 
         def _stale(self, problem_id: str, one: Callable[[str], str]) -> None:
             """DV6: decyzja o porzuconym zgłoszeniu — ten sam `ProblemStore.review_stale` co MCP."""

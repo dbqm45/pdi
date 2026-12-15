@@ -15,6 +15,7 @@
 - `inbox [--since ZNACZNIK] [--change CHG …] [--limit N]` — skrzynka dla sesji lokalnej tf (L3 + L10): pozycje
   czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`);
 - `hints` — decyzje związane z prośbą, tekst prośby ze stdin (P2, docs/plan-przegladanie-decyzji.md; JSON).
+- `review` — obowiązujące decyzje do przeglądu z powodami i progami (P5, DP4; JSON).
 - `guardian pending|log|measures|resume` — strażnik założeń (docs/plan-straznik-zalozen.md): sygnały czekające na
   ocenę modelu z decyzjami-kandydatami, wszystkie oceny z logu strażnika, miary (trafność, szum, obciążenie) albo
   wznowienie po zatrzymaniu z DM9 (`--reason`), jako JSON (`pdi.guardian`; DM8: hook i komenda).
@@ -27,7 +28,7 @@ import json
 import sys
 from pathlib import Path
 
-from pdi import agents_pause, guardian, hints, madr, operating_model, service_catalog, session_inbox
+from pdi import agents_pause, guardian, hints, madr, operating_model, review, service_catalog, session_inbox
 from pdi.inbox import Inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
 
@@ -68,8 +69,18 @@ def main(argv: list[str] | None = None) -> None:
     hint.add_argument("--project", help="nazwa bieżącego repo albo projektu")
     hint.add_argument("--path", action="append", default=[], help="plik, który zmiana ruszy (można powtórzyć)")
     hint.add_argument("--source", default="cli", help="kto pyta, do miar (np. hook)")
+    check = sub.add_parser("review", help="decyzje do przeglądu: po terminie, ciche założenia, zmieniony obszar (P5)")
+    check.add_argument("--project", help="tylko decyzje tego projektu")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     registry = Registry.from_env()
+    if args.command == "review":
+        try:
+            to_review = review.due(registry, project=args.project)
+            months = review.thresholds(registry)
+        except review.InvalidReviewConfig as e:
+            sys.exit(str(e))
+        print(json.dumps({"due": to_review, "count": len(to_review), "thresholds": months}, ensure_ascii=False))
+        return
     if args.command == "hints":
         found = hints.decision_hints(
             registry, sys.stdin.read(), project=args.project, paths=args.path, source=args.source

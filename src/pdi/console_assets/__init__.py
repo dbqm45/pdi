@@ -25,6 +25,7 @@ MENU_ICONS = {
     "inbox": '<path d="M4 5h16v14H4z"/><path d="M4 13h4l1.5 3h5l1.5-3h4"/>',
     "problems": '<path d="M12 4 3 19h18L12 4z"/><path d="M12 10v4"/><path d="M12 16.5v.5"/>',
     "decisions": '<path d="M6 4h12v16H6z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h3"/>',
+    "review": '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
     "board": '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/>'
     '<path d="M6 8v8"/><path d="M18 10c0 4-6 3-10 5"/>',
     "autonomy": '<path d="M4 7h8"/><path d="M16 7h4"/><circle cx="14" cy="7" r="2"/>'

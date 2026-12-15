@@ -543,6 +543,7 @@ def test_menu_links_keep_the_token(registry: Registry) -> None:
             "/inbox",
             "/problems",
             "/decisions",
+            "/review",
             "/board",
             "/autonomy",
             "/connect",
