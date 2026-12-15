@@ -565,3 +565,8 @@ def source_label(source: Mapping[str, Any]) -> str:
     """Źródło decyzji do wyświetlenia: `agent (cursor)` dla narzędzia agentowego (kontrakt 0.30.0), inaczej sam kind."""
     kind = str(source.get("kind", ""))
     return f"{kind} ({source['tool']})" if kind == "agent" and source.get("tool") else kind
+
+
+# Publiczne nazwy dla widoków rejestru (P1, pdi.decision_views) — ten sam tekst wyszukiwania i ten sam skrót co find.
+searchable_text = _searchable_text
+summary = _summary

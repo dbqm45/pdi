@@ -77,6 +77,7 @@ from pdi import (
     change_files,
     console_assets,
     consult,
+    decision_views,
     delays,
     di_quality,
     dispatch_local,
@@ -103,7 +104,7 @@ from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox, ItemClosed, ItemNotFound
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
-from pdi.registry import Decision, DecisionNotFound, InvalidDecision, Registry
+from pdi.registry import Decision, InvalidDecision, Registry
 from pdi.waiting import ChannelsConfig
 
 DEFAULT_HOST = "127.0.0.1"
@@ -2061,50 +2062,14 @@ def _hints_body(deps: Deps, token: str, text: str, project: str) -> str:
 
 
 def _decision_page(deps: Deps, decision_id: str, token: str) -> str | None:
-    """Strona jednej decyzji (cel linków z podpowiedzi; pełny widok w P1)."""
-    try:
-        d = deps.registry.get(decision_id)
-    except DecisionNotFound:
-        return None
-    q = f"?t={token}" if token else ""
-    chain = "".join(
-        f'<p>{label}: <a href="/decisions/{_escape(d[key])}{q}">{_escape(d[key])}</a></p>'
-        for key, label in (("supersedes", "Replaces"), ("superseded_by", "Replaced by"))
-        if d.get(key)
-    )
-    assumptions = "".join(
-        f"<li>{_escape(a.get('statement'))}"
-        + (f" <small>— invalidated if: {_escape(a.get('invalidated_if'))}</small>" if a.get("invalidated_if") else "")
-        + "</li>"
-        for a in d.get("assumptions") or ()
-    )
-    return (
-        f"<h1>{_escape(d['id'])}</h1><p><strong>{_escape(d.get('statement'))}</strong></p>"
-        f"<p>{_escape(d.get('why'))}</p>"
-        f"<p><small>{_escape(d.get('kind'))} · {_escape(d.get('status'))} · {_escape(d.get('decided_at'))} · "
-        f"{_escape(d.get('decided_by'))}{' · ' + _escape(d['project']) if d.get('project') else ''}</small></p>"
-        f"{chain}{'<h2>Assumptions</h2><ul>' + assumptions + '</ul>' if assumptions else ''}"
-        f'<p><a href="/decisions{q}">Decision log</a></p>'
-    )
+    """Strona jednej decyzji (P1): pdi.decision_views."""
+    return decision_views.decision_html(deps.registry, decision_id, token)
 
 
-def _decisions_body(deps: Deps, token: str) -> str:
-    rows = []
-    for d in deps.registry.decisions()[-100:]:
-        links = d.get("links") or {}
-        chg = _escape(links.get("chg") or "")
-        rows.append(
-            f'<tr><td><span class="dis-tag">{_escape(d["id"])}</span></td>'
-            f"<td>{_escape(d.get('decision_type'))}</td>"
-            f"<td>{_escape(_sanitize_text(d.get('statement'), limit=160))}</td>"
-            f"<td>{chg}</td>"
-            f"<td>{_escape(d.get('decided_at'))}</td></tr>"
-        )
-    return (
-        f"<h1>Decision log</h1>{_hints_form(token)}"
-        "<table><thead><tr><th>ID</th><th>Type</th><th>Statement</th><th>Change</th><th>Day</th></tr></thead>"
-        f"<tbody>{''.join(rows)}</tbody></table>"
-    )
+def _decisions_body(deps: Deps, token: str, filters: decision_views.Filters | None = None) -> str:
+    """Decision log (P1): pole „Before you decide” i rejestr z filtrami, obszarami i osią czasu."""
+    body = decision_views.register_html(deps.registry, filters or decision_views.Filters(), token)
+    return f"<h1>Decision log</h1>{_hints_form(token)}{body}"
 
 
 def _autonomy_body(deps: Deps, token: str) -> str:
@@ -3012,9 +2977,12 @@ def make_server(
                     crumb = _gate_title(item_now) + (f" · {item_now['change']}" if item_now.get("change") else "")
                     return self._html(200, self._page(crumb, body))
                 if path == "/decisions":
-                    return self._html(
-                        200, self._page("Decision log", _decisions_body(deps, token if suite is None else ""))
-                    )
+                    try:
+                        chosen = decision_views.Filters.parse(params)
+                    except decision_views.BadFilter as e:
+                        return self._html(400, self._page("Decision log", f"<h1>Decision log</h1><p>{_escape(e)}</p>"))
+                    body = _decisions_body(deps, token if suite is None else "", chosen)
+                    return self._html(200, self._page("Decision log", body))
                 one_decision = re.match(r"^/decisions/(DEC-[0-9]{1,9})$", path)
                 if one_decision is not None:
                     page = _decision_page(deps, one_decision.group(1), token if suite is None else "")

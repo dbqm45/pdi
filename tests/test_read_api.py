@@ -187,3 +187,22 @@ def test_hints_take_the_prompt_in_the_body_never_in_the_url(api: str, registry: 
         urllib.request.urlopen(request, timeout=5)  # noqa: S310 — lokalny serwer testu
     assert refused.value.code == 405
     assert post(f"{api}/hints", {"text": "Redis kolejka"}, service(["decisions-reader"]))[0] == 403
+
+
+def test_decisions_list_and_one_for_other_suite_apps(api: str, registry: Registry) -> None:
+    """P1: rejestr dla innych aplikacji suity — filtry jak w konsoli, decyzja z łańcuchem zastąpień."""
+    queue = registry.record(draft(statement="Kolejka zadań w Postgresie.", kind="technical", project="sklep"))
+    price = registry.record(draft(statement="Próg 199 zł.", project="sklep"))
+    newer = registry.supersede(price["id"], draft(statement="Próg 249 zł.", project="sklep"))
+    viewer = token({"organization": in_org(["viewer"])})
+
+    status, headers, body = get(f"{api}/decisions?project=sklep&status=recorded&limit=1", viewer)
+    assert status == 200 and headers.get("cache-control") == "no-store"
+    assert body["count"] == 2 and body["truncated"] is True and body["facets"]["projects"] == ["sklep"]
+    assert [d["id"] for d in get(f"{api}/decisions?q=kolejka", viewer)[2]["decisions"]] == [queue["id"]]
+    status, _, one = get(f"{api}/decisions/{price['id']}", viewer)
+    assert status == 200 and one["chain"] == {"replaces": [], "replaced_by": [newer["id"]]}
+    assert get(f"{api}/decisions/DEC-9999", viewer)[0] == 404
+    assert get(f"{api}/decisions?from=wczoraj", viewer)[0] == 400
+    assert get(f"{api}/decisions", service(["decisions-reader"]))[0] == 403
+    assert get(f"{api}/decisions/changes", service(["decisions-reader"]))[0] == 200  # trasa kopii nadal działa

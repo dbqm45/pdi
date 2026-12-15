@@ -955,3 +955,39 @@ def test_before_you_decide_answers_any_reader_and_links_the_decision_page(
     assert status == 200 and "Kolejka zadań w Postgresie" in page and "Jedna baza mniej." in page
     assert suite_console.request("GET", "/decisions/DEC-9999", cookie=session)[0] == 404
     assert suite_console.request("GET", "/decisions/hints", cookie=session)[0] == 404
+
+
+def test_decision_log_filters_groups_by_area_and_time_and_shows_the_chain(
+    suite_console: Console, registry: Registry
+) -> None:
+    """P1: rejestr w konsoli — filtry, obszary, oś czasu, strona decyzji z łańcuchem zastąpień; także dla viewer."""
+    queue = registry.record(
+        draft(
+            statement="Kolejka zadań w Postgresie.",
+            kind="technical",
+            project="sklep",
+            decided_at="2026-09-03",
+            applies_to={"components": ["jobs"]},
+            options=[{"option": "Postgres", "chosen": True}, {"option": "Redis", "chosen": False, "note": "drugi"}],
+            assumptions=[{"statement": "Mało zadań.", "load_bearing": True, "invalidated_if": "ponad 100/s"}],
+        )
+    )
+    price = registry.record(draft(statement="Próg 199 zł.", project="sklep"))
+    newer = registry.supersede(price["id"], draft(statement="Próg 249 zł.", project="sklep"))
+    suite_console.fake.claims = _person(["viewer"])
+    session = suite_console.sign_in()[2]
+
+    status, _, page, _ = suite_console.request("GET", "/decisions?project=sklep&view=area", cookie=session)
+    assert status == 200 and '<form method="get" action="/decisions">' in page
+    assert "<h2>sklep</h2>" in page and "<h3>jobs" in page and f'href="/decisions/{queue["id"]}"' in page
+    status, _, page, _ = suite_console.request("GET", "/decisions?view=time&q=postgres", cookie=session)
+    assert status == 200 and "<h2>2026-09" in page and price["id"] not in page
+    status, _, page, _ = suite_console.request("GET", "/decisions?status=superseded", cookie=session)
+    assert price["id"] in page and queue["id"] not in page
+    status, _, page, _ = suite_console.request("GET", "/decisions?from=wczoraj", cookie=session)
+    assert status == 400 and "YYYY-MM" in page
+
+    status, _, page, _ = suite_console.request("GET", f"/decisions/{price['id']}", cookie=session)
+    assert status == 200 and "Change of course" in page and f'href="/decisions/{newer["id"]}"' in page
+    status, _, page, _ = suite_console.request("GET", f"/decisions/{queue['id']}", cookie=session)
+    assert "chosen:" in page and "Redis" in page and "ponad 100/s" in page and "load-bearing" in page

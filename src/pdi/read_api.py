@@ -8,6 +8,8 @@ zdalnego MCP (`pdi-mcp --http`, ten sam adres i ten sam token suity):
 - `GET /api/v1/decisions/changes?since=&project=&app=&scope=&limit=` — jak `pdi-records changes`
   (`Registry.changes_since`);
 - `GET /api/v1/context?change=&path=&component=` — jak narzędzie MCP `change_context` (`context.reconstruct`);
+- `GET /api/v1/decisions?project=&kind=&type=&status=&from=&to=&q=&limit=` i `GET /api/v1/decisions/{id}` — rejestr
+  jak w konsoli (P1, `decision_views`): skróty z liczbą i wartościami filtrów; decyzja z łańcuchem zastąpień;
 - `GET /api/v1/guardian/pending` — kolejka strażnika założeń, jak `pdi-records guardian pending` i narzędzie MCP
   `guardian_pending` (hook startu sesji w tf, DM8).
 
@@ -30,7 +32,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from pdi import context, guardian, hints, mcp_auth, session_inbox
+from pdi import context, decision_views, guardian, hints, mcp_auth, session_inbox
 from pdi.changes import ChangeNotFound
 from pdi.registry import InvalidDecision, Registry
 
@@ -42,6 +44,10 @@ MAX_LIMIT = 1000
 
 
 class BadRequest(ValueError):
+    pass
+
+
+class NotFound(LookupError):
     pass
 
 
@@ -121,7 +127,7 @@ def routes(
                 body = await anyio.to_thread.run_sync(lambda: answer(request, registry()))
             except (BadRequest, ValueError, InvalidDecision) as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=400)
-            except ChangeNotFound as e:
+            except (ChangeNotFound, NotFound) as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=404)
             return JSONResponse(body, headers={"cache-control": "no-store"})
 
@@ -163,6 +169,17 @@ def routes(
         source = raw_source if isinstance(raw_source, str) else "api"
         return hints.decision_hints(reg, payload["text"], project=project, paths=paths, source=source)
 
+    def decisions(request: Request, reg: Registry) -> Any:
+        """P1: rejestr z filtrami jak w konsoli (project, kind, type, status, from, to, q)."""
+        raw = {k: v for k in ("project", "kind", "type", "status", "from", "to", "q") if (v := _one(request, k))}
+        return decision_views.listing(reg, decision_views.Filters.parse(raw), limit=_limit(request))
+
+    def decision(request: Request, reg: Registry) -> Any:
+        found = decision_views.one(reg, request.path_params["decision_id"])
+        if found is None:
+            raise NotFound("No such decision.")
+        return found
+
     def guardian_pending(request: Request, reg: Registry) -> Any:
         return guardian.pending_report(reg)
 
@@ -171,5 +188,7 @@ def routes(
         Route(f"{PREFIX}/guardian/pending", _endpoint(guardian_pending), methods=["GET"]),
         Route(f"{PREFIX}/hints", _endpoint(decision_hints), methods=["POST"]),
         Route(f"{PREFIX}/decisions/changes", _endpoint(decision_changes, services=True), methods=["GET"]),
+        Route(f"{PREFIX}/decisions", _endpoint(decisions), methods=["GET"]),
+        Route(f"{PREFIX}/decisions/{{decision_id:str}}", _endpoint(decision), methods=["GET"]),
         Route(f"{PREFIX}/context", _endpoint(change_context), methods=["GET"]),
     ]
