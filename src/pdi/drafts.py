@@ -46,7 +46,7 @@ def digest(decision: Decision, supersedes: str | None) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _stamp(at: datetime) -> str:
+def stamp(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -72,7 +72,7 @@ class DecisionDrafts:
             "sha256": digest(decision, supersedes),
             "decision": decision,
             "supersedes": supersedes,
-            "presented_at": _stamp(self.registry.now()),
+            "presented_at": stamp(self.registry.now()),
             "presented_by": presented_by,
         }
         for _ in range(20):
@@ -105,8 +105,8 @@ class DecisionDrafts:
 
     def approve(self, draft_id: str, sha256: str, *, by: dict[str, str]) -> dict[str, Any]:
         entry = self._pending(draft_id, sha256)
-        entry.update(status="approved", approved_by=by, approved_at=_stamp(self.registry.now()))
-        self._save(entry)
+        entry.update(status="approved", approved_by=by, approved_at=stamp(self.registry.now()))
+        self.save(entry)
         return entry
 
     def reject(self, draft_id: str, sha256: str, *, by: dict[str, str], reason: str) -> dict[str, Any]:
@@ -114,9 +114,38 @@ class DecisionDrafts:
         if not reason:
             raise DraftRefused("Podaj powód odrzucenia — wróci do agenta, żeby poprawił szkic.")
         entry = self._pending(draft_id, sha256)
-        entry.update(status="rejected", rejected_by=by, rejected_at=_stamp(self.registry.now()), rejected_reason=reason)
-        self._save(entry)
+        entry.update(status="rejected", rejected_by=by, rejected_at=stamp(self.registry.now()), rejected_reason=reason)
+        self.save(entry)
         return entry
+
+    def approve_replacing(self, draft_id: str, sha256: str, supersedes: str, *, by: dict[str, str]) -> dict[str, Any]:
+        """Wybór człowieka przy podobnej decyzji (P4): ta sama treść jako zastąpienie `supersedes`.
+
+        `supersedes` należy do skrótu, więc powstaje nowy szkic z tą samą decyzją, od razu zatwierdzony przez tę
+        osobę; stary jest odrzucony z powodem, który mówi agentowi, co zapisać (nowy draft_id i sha256).
+        """
+        entry = self._pending(draft_id, sha256)
+        if entry.get("supersedes"):
+            raise DraftRefused(f"Szkic {draft_id} już zastępuje {entry['supersedes']}.")
+        replacement = self.present(
+            dict(entry["decision"]), supersedes=supersedes, presented_by=entry.get("presented_by")
+        )
+        replacement.update(
+            replaces_draft=draft_id, status="approved", approved_by=by, approved_at=stamp(self.registry.now())
+        )
+        self.save(replacement)
+        entry.update(
+            status="rejected",
+            rejected_by=by,
+            rejected_at=stamp(self.registry.now()),
+            replaced_by_draft=replacement["id"],
+            rejected_reason=(
+                f"Człowiek zatwierdził tę treść jako zastąpienie {supersedes}: zapisz {replacement['id']} "
+                f"(record_decision z draft_id {replacement['id']} i sha256 {replacement['sha256']})."
+            ),
+        )
+        self.save(entry)
+        return replacement
 
     # --- zapis w rejestrze ---
 
@@ -150,8 +179,8 @@ class DecisionDrafts:
         except Exception:
             lock.unlink()
             raise
-        entry.update(status="recorded", decision_id=saved["id"], recorded_at=_stamp(self.registry.now()))
-        self._save(entry)
+        entry.update(status="recorded", decision_id=saved["id"], recorded_at=stamp(self.registry.now()))
+        self.save(entry)
         return saved
 
     # --- pomocnicze ---
@@ -179,7 +208,7 @@ class DecisionDrafts:
     def _path(self, draft_id: str) -> Path:
         return self.dir / f"{draft_id}.yaml"
 
-    def _save(self, entry: dict[str, Any]) -> None:
+    def save(self, entry: dict[str, Any]) -> None:
         tmp = self._path(entry["id"]).with_suffix(".tmp")
         tmp.write_text(yaml.safe_dump(entry, allow_unicode=True, sort_keys=False), encoding="utf-8")
         with contextlib.suppress(OSError):

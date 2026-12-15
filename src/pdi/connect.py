@@ -34,6 +34,9 @@ RULES = """\
 - Gdy w rozmowie zapadnie decyzja (wybór między opcjami, odrzucenie podejścia, ustalony próg), zaproponuj jej zapis.
   Po zgodzie człowieka wywołaj `present_decision_draft` z `source: {kind: "agent", tool: "<nazwa-narzędzia>",
   excerpt: <krótki cytat z rozmowy>}` i `drafted_by: "ai"`. Pisz tylko to, co padło w rozmowie.
+- Wynik `present_decision_draft` ma `similar` — obowiązujące decyzje podobne do szkicu: pokaż je człowiekowi (w konsoli
+  wybierze: zastąp, zapisz obok, odrzuć). Gdy szkic którejś przeczy, wywołaj `flag_contradiction` z dosłownym cytatem
+  ze szkicu i z decyzji; czy to sprzeczność, rozstrzyga człowiek.
 - Szkic zatwierdza człowiek (konsola pdi albo karta w rozmowie). Po zatwierdzeniu w konsoli wywołaj
   `record_decision` z `draft_id` i `sha256`. Nigdy nie zapisuj decyzji bez zgody człowieka."""
 
