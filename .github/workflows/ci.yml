@@ -63,7 +63,7 @@ jobs:
   # The container image of every commit on main whose tests passed: smoke-tested (the receiver answers, the remote
   # MCP server serves its OAuth resource metadata for the public address, the console sends a visitor without a
   # session to /login) and pushed to GitHub Container Registry as
-  # ghcr.io/dbqm45/pdi :latest and :sha-<commit>. No version tag: pdi has no release workflow yet. Plain docker
+  # ghcr.io/dbqm45/pdi :latest and :sha-<commit>. Built with pdi[semantic] (meaning-based hints, on with PDI_SEMANTIC=1). No version tag: pdi has no release workflow yet. Plain docker
   # commands, no third-party actions; dbqm45/di-deploy runs this image.
   image:
     needs: test
@@ -79,11 +79,12 @@ jobs:
           persist-credentials: false
       - name: Build
         run: |
-          docker build --tag pdi:candidate \
+          docker build --tag pdi:candidate --build-arg PDI_EXTRAS=semantic \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" .
       - name: Smoke test
         run: |
+          docker run --rm pdi:candidate python -c "import fastembed"  # pdi[semantic] w obrazie (P2b)
           docker run -d --name receiver --network host -e PDI_TF_SIGNING_SECRET=smoke pdi:candidate
           docker run -d --name mcp --network host -e PDI_SUITE_ISSUER=https://id.smoke.invalid/realms/suite \
             -e PDI_SUITE_ORGANIZATION=smoke -e PDI_MCP_PUBLIC_URL=https://mcp.smoke.invalid -e PDI_MCP_LISTEN=127.0.0.1 \
