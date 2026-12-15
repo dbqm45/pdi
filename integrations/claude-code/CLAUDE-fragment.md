@@ -11,3 +11,6 @@
   (`present_decision_draft` z `supersedes`) zamiast cichej zmiany kursu.
 - Decyzje zapisujesz tylko na prośbę człowieka (`/record-decision`): szkic (`present_decision_draft`), zatwierdzenie
   przez człowieka w konsoli pdi, dopiero potem `record_decision`.
+- Wynik `present_decision_draft` ma `similar` — obowiązujące decyzje podobne do szkicu: pokaż je człowiekowi (w konsoli
+  wybierze: zastąp, zapisz obok, odrzuć). Gdy szkic którejś przeczy, wywołaj `flag_contradiction` z dosłownym cytatem
+  ze szkicu i z decyzji; czy to sprzeczność, rozstrzyga człowiek.

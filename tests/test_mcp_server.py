@@ -46,6 +46,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "present_decision_draft",
         "decision_hints",
         "record_decision",
+        "flag_contradiction",
         "find_decisions",
         "get_decision",
         "list_inbox",
@@ -187,7 +188,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 39
+    assert len(listed.tools) == 40
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -532,3 +533,34 @@ async def test_decision_hints_tells_the_model_what_was_decided_in_the_area(serve
     assert "decision_hints" in INSTRUCTIONS
     flat = " ".join(INSTRUCTIONS.split())
     assert "synonim" in flat and "po polsku i po angielsku" in flat  # parafrazy i język mostkuje model
+
+
+async def test_a_draft_shows_similar_decisions_and_the_model_can_flag_a_contradiction(
+    server: Any, registry: Registry
+) -> None:
+    """P4 (DP3): podobne obowiązujące decyzje w wyniku szkicu; sprzeczność z cytatami sprawdzonymi przez pdi."""
+    saved = registry.record(
+        draft(statement="Kolejka zadań w Postgresie zamiast Redisa.", why="Jedna baza mniej dla workerów.")
+    )
+    shown = await call(
+        server,
+        "present_decision_draft",
+        draft(statement="Kolejka zadań workerów przechodzi na Redisa.", why="Postgres nie nadąża."),
+    )
+    assert [s["id"] for s in shown["similar"]] == [saved["id"]] and "flag_contradiction" in shown["next"]
+
+    tools = {t.name: t for t in await server.list_tools()}
+    assert tools["flag_contradiction"].annotations.read_only_hint is False
+    args = {"draft_id": shown["draft_id"], "decision_id": saved["id"], "reasoning": "Wraca odrzucony Redis."}
+    with pytest.raises(ToolError, match="dosłowny"):
+        await server.call_tool("flag_contradiction", {**args, "draft_quote": "zostajemy przy Postgresie",
+                                                      "decision_quote": "w Postgresie zamiast Redisa"})  # fmt: skip
+    flagged = await call(
+        server,
+        "flag_contradiction",
+        {**args, "draft_quote": "przechodzi na Redisa", "decision_quote": "w Postgresie zamiast Redisa"},
+    )
+    assert flagged["contradiction"]["decision_id"] == saved["id"]
+    entry = DecisionDrafts(registry).get(shown["draft_id"])
+    assert entry["status"] == "pending" and entry["sha256"] == shown["sha256"] and entry["contradictions"]
+    assert "flag_contradiction" in INSTRUCTIONS

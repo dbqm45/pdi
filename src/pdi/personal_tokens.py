@@ -3,8 +3,9 @@
 Osoba zalogowana w konsoli DI Decision wydaje sobie token na stronie Connect i wkleja go w narzędziu, które nie umie
 OAuth (nagłówek `Authorization: Bearer pdi_pat_…`). Zakres jest węższy niż logowanie przez suitę (DP6):
 
-- `draft` (rola editor albo admin w chwili wydania) — odczyt i wystawienie szkicu (`present_decision_draft`); szkic
-  zatwierdza człowiek w konsoli, a zapisu decyzji (`record_decision`) i innych narzędzi zapisu token nie daje;
+- `draft` (rola editor albo admin w chwili wydania) — odczyt, wystawienie szkicu (`present_decision_draft`) i zgłoszenie
+  sprzeczności przy nim (`flag_contradiction`); szkic zatwierdza człowiek w konsoli, a zapisu decyzji
+  (`record_decision`) i innych narzędzi zapisu token nie daje;
 - `read` (rola viewer) — tylko odczyt.
 
 Token jest pokazany raz; w pliku jest tylko skrót SHA-256, właściciel, nazwa, zakres i ważność. Ważność 7, 30 albo
@@ -35,7 +36,7 @@ MAX_ACTIVE = 10
 MAX_LABEL = 80
 CLIENT_ID = "pdi-personal-token"
 CLAIM = "pdi_personal_token"  # claim tylko z tego modułu; token suity z nim jest odrzucany (mcp_auth)
-DRAFT_TOOLS = frozenset({"present_decision_draft"})
+DRAFT_TOOLS = frozenset({"present_decision_draft", "flag_contradiction"})
 Scope = Literal["read", "draft"]
 
 

@@ -48,6 +48,7 @@ async def test_a_host_with_mcp_apps_gets_the_card_and_its_app_only_tools(registr
         # the draft is written by a model: the card puts it on the page as text, never as HTML
         assert "innerHTML" not in card.text
         assert "textContent" in card.text
+        assert "similarBox" in card.text  # P4: podobne decyzje na karcie
 
 
 async def test_a_host_without_mcp_apps_never_sees_the_approval_tools(registry: Registry, make_draft: Draft) -> None:

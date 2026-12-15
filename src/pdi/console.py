@@ -87,6 +87,7 @@ from pdi import (
     guardian,
     hints,
     operating_model,
+    overlap,
     personal_tokens,
     plan_choice,
     pr_state,
@@ -106,7 +107,7 @@ from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox, ItemClosed, ItemNotFound
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
-from pdi.registry import Decision, InvalidDecision, Registry
+from pdi.registry import CannotSupersede, Decision, DecisionNotFound, InvalidDecision, Registry
 from pdi.waiting import ChannelsConfig
 
 DEFAULT_HOST = "127.0.0.1"
@@ -2009,6 +2010,8 @@ def _draft_body(deps: Deps, draft_id: str, token: str, *, decides: bool) -> str:
         actions = "<p><small>Only an editor or admin in DI Decision approves decisions.</small></p>"
     supersedes = entry.get("supersedes")
     extra = ""
+    if status == "pending":
+        extra += _overlap_html(deps, entry, hidden, base, f"?t={_escape(token)}" if token else "", decides=decides)
     if supersedes:
         extra += f"<p>Supersedes <strong>{_escape(supersedes)}</strong>.</p>"
     if entry.get("rejected_reason"):
@@ -2023,6 +2026,53 @@ def _draft_body(deps: Deps, draft_id: str, token: str, *, decides: bool) -> str:
         f"<pre>{_escape(raw)}</pre><p><small>SHA-256: <code>{_escape(entry.get('sha256'))}</code></small></p>"
         f"{actions}"
     )
+
+
+def _overlap_html(deps: Deps, entry: dict[str, Any], hidden: str, base: str, q: str, *, decides: bool) -> str:
+    """P4 (DP3): podobne obowiązujące decyzje i sprzeczności zgłoszone przez model; wybiera człowiek."""
+    decision = entry.get("decision") or {}
+    near = overlap.similar(deps.registry, decision, entry.get("supersedes"))
+    flagged = overlap.contradictions(entry)
+    if not near and not flagged:
+        return ""
+    rows = []
+    for hit in near:
+        choice = ""
+        if decides and not entry.get("supersedes"):
+            choice = (
+                f'<form method="post" action="{base}/replace">{hidden}'
+                f'<input type="hidden" name="supersedes" value="{_escape(hit["id"])}">'
+                f'<button class="dis-btn dis-btn--sm" type="submit">Approve as replacing {_escape(hit["id"])}'
+                "</button></form>"
+            )
+        rows.append(
+            f'<tr><td><a href="/decisions/{_escape(hit["id"])}{q}">{_escape(hit["id"])}</a></td>'
+            f"<td>{_escape(hit['statement'])}</td><td>{_escape(hit['decided_at'])}</td>"
+            f"<td><small>{_escape(', '.join(hit['matched']))}</small></td><td>{choice}</td></tr>"
+        )
+    table = (
+        "<h2>Similar decisions in force</h2><p><small>Is this the same thing decided again? Replace the earlier "
+        "decision with this draft, approve it to record alongside, or reject it.</small></p>"
+        "<table><thead><tr><th>Decision</th><th>Statement</th><th>Decided</th><th>Matched</th><th></th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>"
+        if rows
+        else ""
+    )
+    items = "".join(
+        f'<li><strong><a href="/decisions/{_escape(c.get("decision_id"))}{q}">{_escape(c.get("decision_id"))}</a>'
+        f"</strong>: {_escape(c.get('reasoning'))}<br><small>Draft says:</small> "
+        f"<q>{_escape(c.get('draft_quote'))}</q><br><small>{_escape(c.get('decision_id'))} says:</small> "
+        f"<q>{_escape(c.get('decision_quote'))}</q><br><small>flagged by "
+        f"{_escape((c.get('flagged_by') or {}).get('name'))} · {_escape(c.get('flagged_at'))}</small></li>"
+        for c in flagged
+    )
+    contradictions = (
+        "<h2>Possible contradictions</h2><p><small>Proposed by the agent; pdi checked that both quotes are really "
+        f"there. Whether they contradict is your call.</small></p><ul>{items}</ul>"
+        if items
+        else ""
+    )
+    return table + contradictions
 
 
 def _hints_form(token: str, text: str = "", project: str = "") -> str:
@@ -3160,7 +3210,7 @@ def make_server(
             token_action = (  # P3b: tokeny osobiste osoby z sesji suity, każda rola (zakres z roli)
                 re.match(r"^/connect/tokens(?:/(pat-[0-9a-f]{8})/revoke)?$", url.path) if suite is not None else None
             )
-            draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject)$", url.path)
+            draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject|replace)$", url.path)
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
                 re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
@@ -3466,6 +3516,16 @@ def make_server(
                         f"<h1>Draft {_escape(draft_id)} approved</h1><p>The agent can now record it with "
                         "<code>record_decision</code> — within an hour, exactly this content.</p>"
                     )
+                elif action == "replace":  # P4: ta sama treść jako zastąpienie podobnej decyzji
+                    target = one("supersedes")
+                    if not re.match(r"^DEC-[0-9]{1,9}$", target):
+                        return self._html(400, "<h1>400</h1><p>Choose the decision to replace.</p>")
+                    new = store.approve_replacing(draft_id, one("sha256"), target, by=by)
+                    info = (
+                        f"<h1>Draft {_escape(draft_id)} approved as replacing {_escape(target)}</h1><p>It is now "
+                        f"<strong>{_escape(new['id'])}</strong>; the agent learns that from {_escape(draft_id)} and "
+                        "records it with <code>record_decision</code> — within an hour, exactly this content.</p>"
+                    )
                 else:
                     if not one("reason").strip():
                         return self._html(400, "<h1>400</h1><p>Say why — the reason goes back to the agent.</p>")
@@ -3473,7 +3533,7 @@ def make_server(
                     info = f"<h1>Draft {_escape(draft_id)} rejected</h1><p>The agent gets your reason.</p>"
             except drafts.DraftNotFound:
                 return self._html(404, "<h1>404</h1><p>No such draft.</p>")
-            except drafts.DraftRefused as e:
+            except (drafts.DraftRefused, InvalidDecision, DecisionNotFound, CannotSupersede) as e:
                 return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
             t = f"?t={_escape(one('t'))}" if suite is None else ""
             info += f'<p><a href="/drafts{t}">all drafts</a></p>'

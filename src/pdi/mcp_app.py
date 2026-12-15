@@ -56,6 +56,8 @@ DRAFT_CARD_HTML = """<!doctype html>
   <section id="assumptionsBox" hidden><h2>Assumptions</h2><ul id="assumptions"></ul></section>
   <section id="evidenceBox" hidden><h2>Evidence</h2><ul id="evidence"></ul></section>
   <section id="consequencesBox" hidden><h2>Consequences</h2><ul id="consequences"></ul></section>
+  <section id="similarBox" hidden><h2>Similar decisions in force</h2><ul id="similar"></ul>
+    <p class="id">Same thing decided before? Replace it or record alongside in the pdi console draft page.</p></section>
   <div class="actions" id="actions">
     <button class="primary" id="approve">Approve and record</button>
     <button id="revise">Ask for changes</button>
@@ -109,6 +111,7 @@ DRAFT_CARD_HTML = """<!doctype html>
     fill('assumptions', 'assumptionsBox', d.assumptions, (a) => [`${text(a.statement)} (invalid if: ${text(a.invalidated_if)})`, a.load_bearing ? 'load-bearing' : '']);
     fill('evidence', 'evidenceBox', d.evidence, (e) => [text(e.text), e.epistemic_status]);
     fill('consequences', 'consequencesBox', d.consequences, (c) => [text(c.text), c.effect]);
+    fill('similar', 'similarBox', data.similar, (x) => [`${text(x.id)} — ${text(x.statement)}`, text(x.decided_at)]);
     $('wait').hidden = true;
     $('card').hidden = false;
     size();

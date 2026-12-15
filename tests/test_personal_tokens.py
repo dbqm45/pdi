@@ -128,7 +128,8 @@ async def test_pt07_over_mcp_a_draft_token_drafts_but_never_records(
         return names, shown, recorded
 
     names, shown, recorded = await session_call(served, secret, run)
-    assert "present_decision_draft" in names and "find_decisions" in names and "record_decision" not in names
+    assert "present_decision_draft" in names and "flag_contradiction" in names and "find_decisions" in names
+    assert "record_decision" not in names
     assert shown.is_error is False and shown.structured_content["draft_id"]
     assert recorded.is_error is True and "console" in recorded.content[0].text
     assert registry.decisions() == []

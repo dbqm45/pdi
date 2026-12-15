@@ -174,7 +174,7 @@ class Caller:
 
 
 def allowed(who: Caller, tool: str, *, read_only: bool) -> bool:
-    """Czy `who` może wołać narzędzie: zapis — wszystko; szkic — odczyt i `present_decision_draft`; odczyt — odczyt."""
+    """Czy `who` może wołać narzędzie: zapis — wszystko; szkic — odczyt i `DRAFT_TOOLS`; odczyt — odczyt."""
     if who.access == "write":
         return True
     if who.access == "draft":
