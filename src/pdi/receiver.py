@@ -6,9 +6,12 @@ tylko `tests.completed`, kontrakt 0.28.0) i `di-channels` (DI Channels, tylko `p
 `PDI_CI_FOR_SDLC_SIGNING_SECRET`, `PDI_DI_QUALITY_SIGNING_SECRET`, `PDI_DI_CHANNELS_SIGNING_SECRET`. Podpis
 wszędzie ten sam: `v1=<hex HMAC-SHA256(sekret nadawcy, "<timestamp>.<body>")>`. Ścieżka nadawcy bez ustawionego
 sekretu odpowiada 404. `GET /events/<nadawca>` z nagłówkiem `<prefiks>-event: ping` i podpisem nad pustą treścią
-odpowiada 200: tak ShipScope sprawdza połączenie z pdi (Settings → pdi, co godzinę). Z `PDI_SHIPSCOPE_URL`
-i `PDI_SHIPSCOPE_TOKEN` odbiornik czyta przy starcie i raz dziennie stan połączenia w ShipScope i wypisuje go na stderr;
-ten odczyt jest dla ShipScope potwierdzeniem, że pdi go czyta. Z `PDI_SUITE_CONNECTIONS_SECRET`
+odpowiada 200: tak ShipScope sprawdza połączenie z pdi (Settings → pdi, co godzinę). Dziennik działań agentów
+(AN15, kontrakt 0.39.0): `POST /audit/tf` z paczką `{"records": [wpisy agent-audit-event]}`, nagłówkiem
+`x-pdi-event: agent.audit` i podpisem sekretem tf jak przy zdarzeniach (`pdi.agent_audit`); bez sekretu tf 404.
+Z `PDI_SHIPSCOPE_URL` i `PDI_SHIPSCOPE_TOKEN` odbiornik czyta przy starcie i raz dziennie stan połączenia
+w ShipScope i wypisuje go na stderr; ten odczyt jest dla ShipScope potwierdzeniem, że pdi go czyta.
+Z `PDI_SUITE_CONNECTIONS_SECRET`
 i `PDI_SUITE_ORGANIZATION` `GET /api/suite/connections?organization=<alias>` podaje konsoli suity stan
 połączenia z GitHubem (`pdi.suite_connections`, podpis `X-DI-*` nad ścieżką z zapytaniem). Formularz zgłoszeń (F3):
 `GET /problems/new?t=<PDI_FORM_TOKEN>` i `POST /problems` (`pdi.form`), bez tokenu 404. Biblioteka standardowa, jeden
@@ -29,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pdi import agents_pause, form, suite_connections, suite_operating_model
+from pdi import agent_audit, agents_pause, form, suite_connections, suite_operating_model
 from pdi.dispatch import DispatchConfig
 from pdi.hints import _console
 from pdi.impact import ShipScopeConfig, read_connection
@@ -42,6 +45,8 @@ from pdi.waiting import ChannelsConfig
 PATH = "/events/shipscope"
 PREFIX = "/events/"
 AGENTS_STATUS = "/agents/status"
+AUDIT_PATH = "/audit/tf"
+AUDIT_EVENT = "agent.audit"
 # Nadawca → (zmienna z sekretem, prefiks nagłówków).
 SENDERS = {
     "shipscope": ("PDI_SHIPSCOPE_SIGNING_SECRET", "x-shipscope"),
@@ -51,6 +56,7 @@ SENDERS = {
     "di-channels": ("PDI_DI_CHANNELS_SIGNING_SECRET", "x-pdi"),
 }
 MAX_BODY = 64 * 1024
+MAX_AUDIT_BODY = 512 * 1024  # paczka do agent_audit.MAX_BATCH wpisów
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 SHIPSCOPE_CHECK_SECONDS = 24 * 3600
@@ -71,9 +77,11 @@ def make_server(
     console: suite_connections.ConsoleLink | None = None,
     dispatch: DispatchConfig | None = None,
     admin: suite_operating_model.AdminLink | None = None,
+    organization: str | None = None,
 ) -> HTTPServer:
     """Serwer HTTP odbiornika; `secrets`: nadawca → sekret podpisu; `form_token` włącza formularz zgłoszeń;
-    `port=0` wybiera wolny port (testy)."""
+    `port=0` wybiera wolny port (testy); `organization` — organizacja suity tej instalacji (dziennik agentów
+    odrzuca wpisy innej)."""
 
     def token_ok(given: str) -> bool:
         return bool(form_token) and hmac.compare_digest(given.encode(), str(form_token).encode())
@@ -87,6 +95,8 @@ def make_server(
         def do_POST(self) -> None:  # noqa: N802 — nazwa wymagana przez http.server
             if self.path == "/problems":
                 return self._form_post()
+            if self.path == AUDIT_PATH:
+                return self._audit()
             sender = self.path.removeprefix(PREFIX) if self.path.startswith(PREFIX) else ""
             if sender not in SENDERS or sender not in secrets:
                 known = ", ".join(PREFIX + s for s in SENDERS if s in secrets)
@@ -152,6 +162,40 @@ def make_server(
                     return self._answer(404, {"error": "Nie ma takiej strony."})
                 return self._html(200, form.form_page(given))
             self._answer(405, {"error": "Tylko POST."})
+
+        def _audit(self) -> None:
+            """Paczka wpisów dziennika agentów od tf (AN15): podpis sekretem tf nad `<timestamp>.<treść>`."""
+            if "tf" not in secrets:
+                return self._answer(404, {"error": "Nie ma takiej strony."})
+            if self.headers.get("x-pdi-event") != AUDIT_EVENT:
+                return self._answer(400, {"error": f"Nagłówek x-pdi-event musi być {AUDIT_EVENT}."})
+            length = self.headers.get("content-length", "")
+            if not length.isdigit():
+                return self._answer(411, {"error": "Brak Content-Length."})
+            if int(length) > MAX_AUDIT_BODY:
+                return self._answer(413, {"error": f"Treść większa niż {MAX_AUDIT_BODY} bajtów."})
+            body = self.rfile.read(int(length))
+            try:
+                verify_signature(
+                    secrets["tf"],
+                    self.headers.get("x-pdi-timestamp"),
+                    body,
+                    self.headers.get("x-pdi-signature"),
+                    now=clock(),
+                )
+            except BadSignature as e:
+                return self._answer(401, {"error": str(e)})
+            try:
+                batch = json.loads(body)
+            except (ValueError, UnicodeDecodeError):
+                return self._answer(400, {"error": "Treść nie jest poprawnym JSON."})
+            if not isinstance(batch, dict) or set(batch) != {"records"}:
+                return self._answer(400, {"error": 'Treść musi być obiektem {"records": [...]}.'})
+            try:
+                result = agent_audit.record_batch(inbox.registry, batch["records"], organization=organization)
+            except agent_audit.BadBatch as e:
+                return self._answer(400, {"error": str(e)})
+            self._answer(200, result)
 
         def _agents_status(self, query: str) -> None:
             """Wyłącznik agentów (AN6) dla tf: podpis sekretem tf nad `<timestamp>.<ścieżka z zapytaniem>`."""
@@ -361,12 +405,14 @@ def main() -> None:
         console=console,
         dispatch=DispatchConfig.from_env(),
         admin=admin,
+        organization=agent_audit.organization_from_env(),
     )
     shipscope = ShipScopeConfig.from_env()
     if shipscope.url:
         watch_shipscope(shipscope)
     paths = ", ".join([
         *(PREFIX + s for s in secrets),
+        *([AUDIT_PATH] if "tf" in secrets else []),
         *(["/problems/new"] if form_token else []),
         *([suite_connections.SUMMARY_PATH] if console else []),
         *([suite_operating_model.MODEL_PATH] if admin else []),
