@@ -17,6 +17,7 @@ PAGES = {
     "/inbox": "Gate inbox",
     "/problems": "Problem reports",
     "/decisions": "Decision log",
+    "/review": "Review",
     "/board": "Change trace",
     "/autonomy": "Autonomy",
     "/now": "Now",

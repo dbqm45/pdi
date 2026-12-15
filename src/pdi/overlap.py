@@ -37,7 +37,7 @@ def _prefix(pattern: str) -> str:
     return applies_to.normalize(pattern[:cut]).rstrip("/")
 
 
-def _same_code(draft: Mapping[str, Any], decision: Mapping[str, Any]) -> list[str]:
+def same_code(draft: Mapping[str, Any], decision: Mapping[str, Any]) -> list[str]:
     """Wzorce i komponenty decyzji, które dotyczą tego samego kodu co szkic."""
     mine = draft.get("applies_to") or {}
     theirs = decision.get("applies_to") or {}
@@ -81,7 +81,7 @@ def similar(
     for d in decisions.values():
         if not _in_project(d, slug):
             continue
-        code = _same_code(draft, d)
+        code = same_code(draft, d)
         words = _matched(wanted, _decision_text(d))
         if len(words) < MIN_SHARED and not code:
             continue

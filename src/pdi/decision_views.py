@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 
+from pdi import review
 from pdi.registry import (
     DecisionNotFound,
     Registry,
@@ -292,6 +293,17 @@ def _items(title: str, entries: list[str]) -> str:
     return f"<h2>{title}</h2><ul>{''.join(entries)}</ul>" if entries else ""
 
 
+def _reviews_html(registry: Registry, decision_id: str) -> str:
+    """Historia przeglądów (P5): „nadal obowiązuje” z datą, osobą i notatką; treść decyzji się nie zmienia."""
+    rows = [
+        f"<li>Still in force — {_e((r.get('by') or {}).get('name'))}, {_e(str(r.get('at') or '')[:10])}"
+        + (f" <small>— {_e(r['note'])}</small>" if r.get("note") else "")
+        + "</li>"
+        for r in review.history(registry, decision_id)
+    ]
+    return _items("Reviews", rows)
+
+
 def decision_html(registry: Registry, decision_id: str, token: str) -> str | None:
     """Strona jednej decyzji: pełna treść, opcje, założenia, dowody, skutki, źródło i łańcuch zastąpień."""
     d = one(registry, decision_id)
@@ -360,6 +372,7 @@ def decision_html(registry: Registry, decision_id: str, token: str) -> str | Non
         + _items("Applies to", applies)
         + (f"<p><small>Confirmation: {_e(d['confirmation'].get('how'))}</small></p>" if d.get("confirmation") else "")
         + (f"<p><small>Review by: {_e(d['review_by'])}</small></p>" if d.get("review_by") else "")
+        + _reviews_html(registry, d["id"])
         + (f"<p><small>Links: {linked}</small></p>" if linked else "")
         + (f"<p><small>Tags: {tags}</small></p>" if tags else "")
         + origin
