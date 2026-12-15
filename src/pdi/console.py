@@ -75,6 +75,7 @@ from pdi import (
     agents_pause,
     autonomy,
     change_files,
+    connect,
     console_assets,
     consult,
     decision_views,
@@ -335,6 +336,7 @@ MENU = (
     ("decisions", "/decisions", "Decision log"),
     ("board", "/board", "Change trace"),
     ("autonomy", "/autonomy", "Autonomy"),
+    ("connect", "/connect", "Connect"),
 )
 TEAM_MENU = (
     ("now", "/now", "Now"),
@@ -2989,6 +2991,13 @@ def make_server(
                     if page is None:
                         return self._html(404, "<h1>404</h1><p>No such decision.</p>")
                     return self._html(200, self._page(one_decision.group(1), page))
+                if path == "/connect":  # P3: jak podłączyć pdi w narzędziu z MCP, dla każdej roli
+                    body = connect.connect_html(
+                        os.environ.get("PDI_MCP_PUBLIC_URL"),
+                        tool=params.get("tool", "")[:64],
+                        token=token if suite is None else "",
+                    )
+                    return self._html(200, self._page("Connect", body))
                 if path == "/autonomy":
                     return self._html(200, self._page("Autonomy", _autonomy_body(deps, token)))
                 if path == "/operating-model":

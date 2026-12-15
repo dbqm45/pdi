@@ -1,0 +1,136 @@
+"""„Connect” — jak podłączyć pdi w dowolnym narzędziu z MCP (P3, docs/plan-przegladanie-decyzji.md).
+
+Strona konsoli `/connect` dla każdej roli: adres zdalnego serwera MCP suity (`PDI_MCP_PUBLIC_URL` + `/mcp`), kroki dla
+claude.ai, Claude Desktop, Claude Code, Cursora, VS Code (GitHub Copilot) i innych klientów MCP oraz fragment reguł do
+`AGENTS.md` z nazwą narzędzia (`?tool=cursor`) — ten sam tekst co `integrations/agent-tools/AGENTS-fragment.md`
+(obraz kontenera nie ma katalogu `integrations/`, test pilnuje zgodności). Logowanie w narzędziu idzie przez suitę
+(OAuth); klienci bez OAuth — token osobisty (DP6, osobny krok).
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from typing import Any
+
+PLACEHOLDER = "<nazwa-narzędzia>"
+_TOOL = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+TOOLS = ("claude-ai", "claude-desktop", "cursor", "vscode", "copilot-cli", "windsurf", "zed")
+
+RULES = """\
+## Decyzje (pdi)
+- Na początku każdej prośby o rozwiązanie, plan, wybór albo zmianę wywołaj `decision_hints` (pdi) z treścią prośby
+  i jej sednem: główne pojęcia z synonimami po polsku i po angielsku (pdi dopasowuje słowa, nie znaczenie),
+  `project` = nazwa bieżącego repo i ścieżkami plików, o których mowa. Puste `hints` — nic o pdi nie mów. Inaczej
+  przed odpowiedzią powiedz krótko: co już zapadło (ID), co jest w trakcie (szkic, skrzynka) i zapytaj, czy człowiek
+  chce coś dodać albo przejrzeć decyzję. pdi nie zapisuje treści prośby — tylko liczbę i ID pokazanych podpowiedzi.
+- Zanim zaproponujesz rozwiązanie w obszarze, który mógł być już rozstrzygnięty, sprawdź `find_decisions` (pdi),
+  najpierw z `project` = nazwa bieżącego repo. Gdy propozycja przeczy wcześniejszej decyzji, powiedz to i podaj jej ID.
+- Gdy w rozmowie zapadnie decyzja (wybór między opcjami, odrzucenie podejścia, ustalony próg), zaproponuj jej zapis.
+  Po zgodzie człowieka wywołaj `present_decision_draft` z `source: {kind: "agent", tool: "<nazwa-narzędzia>",
+  excerpt: <krótki cytat z rozmowy>}` i `drafted_by: "ai"`. Pisz tylko to, co padło w rozmowie.
+- Szkic zatwierdza człowiek (konsola pdi albo karta w rozmowie). Po zatwierdzeniu w konsoli wywołaj
+  `record_decision` z `draft_id` i `sha256`. Nigdy nie zapisuj decyzji bez zgody człowieka."""
+
+
+def _e(value: Any) -> str:
+    return html.escape("" if value is None else str(value), quote=True)
+
+
+def server_url(public: str | None) -> str | None:
+    """Adres zasobu MCP z `PDI_MCP_PUBLIC_URL` (sam adres https, jak w mcp_auth) albo None."""
+    base = (public or "").strip().rstrip("/")
+    return f"{base}/mcp" if base.startswith("https://") else None
+
+
+def tool_name(raw: str) -> str:
+    """Nazwa narzędzia do `source.tool` (kontrakt 0.30.0) albo symbol zastępczy, gdy pusta lub niepoprawna."""
+    name = (raw or "").strip().lower()
+    return name if _TOOL.match(name) else PLACEHOLDER
+
+
+def rules(tool: str) -> str:
+    return RULES.replace(PLACEHOLDER, tool_name(tool))
+
+
+def _code(text: str) -> str:
+    return f"<pre><code>{_e(text)}</code></pre>"
+
+
+def _step(title: str, body: str) -> str:
+    return f'<section class="dis-card dd-card"><h2>{_e(title)}</h2>{body}</section>'
+
+
+def connect_html(public: str | None, *, tool: str, token: str) -> str:
+    url = server_url(public)
+    q = f'<input type="hidden" name="t" value="{_e(token)}">' if token else ""
+    chosen = tool_name(tool)
+    picker = (
+        f'<form method="get" action="/connect">{q}<label class="dis-field"><span class="dis-label">Your tool</span>'
+        f'<input name="tool" list="dd-tools" value="{_e("" if chosen == PLACEHOLDER else chosen)}" '
+        'placeholder="cursor"></label><datalist id="dd-tools">'
+        + "".join(f'<option value="{t}">' for t in TOOLS)
+        + '</datalist><button class="dis-btn dis-btn--sm">Show</button></form>'
+    )
+    parts = [
+        "<h1>Connect</h1>",
+        "<p>Plug DI Decision into any AI tool that speaks MCP: it shows what was already decided or is being decided "
+        "while you work, and drafts new decisions for you to approve here.</p>",
+    ]
+    if url is None:
+        parts.append(
+            _step(
+                "Remote server not set",
+                "<p>The suite's remote MCP address is not set on this server (<code>PDI_MCP_PUBLIC_URL</code>). "
+                "Ask the suite admin, or run pdi locally — Local below.</p>",
+            )
+        )
+    else:
+        cursor = json.dumps({"mcpServers": {"pdi": {"url": url}}}, indent=2)
+        vscode = json.dumps({"servers": {"pdi": {"type": "http", "url": url}}}, indent=2)
+        parts += [
+            _step(
+                "Server address",
+                f"<p>{_code(url)}</p><p>Each tool signs you in through the suite (OAuth). "
+                "Saving a decision needs the editor or admin role in DI Decision; a viewer reads.</p>",
+            ),
+            _step(
+                "claude.ai and Claude Desktop",
+                "<p>Settings → Connectors → Add custom connector → paste the "
+                "address above → Connect, then sign in to the suite.</p>",
+            ),
+            _step(
+                "Claude Code",
+                _code(f"claude mcp add --transport http pdi {url}")
+                + "<p>Then <code>/mcp</code> in a session → pdi → Authenticate.</p>",
+            ),
+            _step(
+                "Cursor",
+                "<p><code>~/.cursor/mcp.json</code> (or <code>.cursor/mcp.json</code> in a project):</p>"
+                + _code(cursor),
+            ),
+            _step("VS Code (GitHub Copilot)", "<p><code>.vscode/mcp.json</code> in a project:</p>" + _code(vscode)),
+            _step(
+                "Other MCP clients",
+                "<p>Add a remote MCP server (Streamable HTTP) with the address above; it "
+                "signs in through the suite. A client without OAuth will use a personal token — coming next.</p>",
+            ),
+        ]
+    parts += [
+        _step(
+            "Tell the agent when to use pdi",
+            picker
+            + "<p>Add this to <code>AGENTS.md</code>, <code>CLAUDE.md</code> or your tool's rules file:</p>"
+            + _code(rules(tool)),
+        ),
+        _step(
+            "Local (your own register, no suite)",
+            _code(
+                'PDI_REGISTRY_PATH="$HOME/pdi-decisions" PDI_DECIDED_BY="<you>" uv run --directory "$HOME/pdi" pdi-mcp'
+            )
+            + "<p>As a stdio MCP server in the tool's settings; install steps in pdi's "
+            "<code>integrations/claude-code/README.md</code>.</p>",
+        ),
+    ]
+    return "".join(parts)
