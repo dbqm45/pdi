@@ -220,6 +220,11 @@ do której kusiłoby je dokleić.
 
 ### 3.1 `ai-gateway` — bramka wywołań modeli
 
+> **Stan 2026-12-15: usługa nie powstaje** (decyzja DS5 w [`decyzje.md`](decyzje.md), AN14 w
+> [planie budowy suity](plan-budowy-suity.md)). Model dla aplikacji suity wskazuje organizacja: własny gateway albo API
+> dostawcy. Z czterech zadań poniżej (a) lista modeli pochodzi z gatewaya organizacji, (b) polityka danych to R2 / G2,
+> (c) koszt liczy gateway organizacji, (d) log wywołań to dziennik AN15. Opis niżej zostaje jako historia.
+
 **Po co.** Dziś każde repo woła dostawcę modeli wprost (`@anthropic-ai/sdk` w aiux, `ai/providers.ts` w ci_for_sdlc,
 Claude Code w tf, Bedrock w ci_for_sdlc T4). Nie ma jednego miejsca, w którym: (a) obowiązuje lista zatwierdzonych
 modeli i regionów, (b) obowiązuje polityka danych (co wolno wysłać: dane klientów? logi OCPP z ID tokenów RFID?),
@@ -592,7 +597,7 @@ nazwy ShipScope i Quorum stają się nazwami kodowymi repozytoriów, nie nazwami
 | evdt-service-shipscope (ShipScope) | **Delivery Intelligence Release** | DI Release | co naprawdę jest u użytkowników, metryki przepływu |
 | evdt-shipscope-flags | **Delivery Intelligence Release Control** | DI Release Control | przełączniki per serwis i środowisko, kolejność, audyt |
 | tf | **Delivery Intelligence Agent Factory** | DI Agent Factory | standard, skille i zabezpieczenia agentów w każdym repo |
-| ai-gateway | **Delivery Intelligence Model Gateway** | DI Model Gateway | jeden punkt wywołań modeli: polityka danych, koszt, log |
+| ai-gateway | **Delivery Intelligence Model Gateway** | DI Model Gateway | jeden punkt wywołań modeli: polityka danych, koszt, log (nie powstaje: DS5, 2026-12-15) |
 | ai-registry | **Delivery Intelligence AI Registry** | DI AI Registry | inwentarz systemów AI, klasa ryzyka, dziennik agentów, księga wartości |
 | assistant | **Delivery Intelligence Assistant** | DI Assistant | kanał dla biznesu nad tymi samymi danymi, z nadzorem człowieka |
 | channels (dopisane 2026-11-21; nazwa robocza, D-P10) | **Delivery Intelligence Channels** | DI Channels | jedna aplikacja Slack/Teams dla całej suity: powiadomienia, pytania i decyzje tam, gdzie ludzie pracują |

@@ -431,7 +431,7 @@ obszary IT są zapisane niżej jako opcja do rozważenia po zakończeniu tego pl
 | AN11 | **Jakość wyszukiwania decyzji.** D4 (zrobione) rozszerzyło `find_decisions`, ale nikt nie mierzy, czy znajduje właściwą decyzję (dopisane 2026-12-11 po artykule „AI Engineering Interview Questions”) | agent dostaje decyzje z wyszukiwarki (DV3, `pdi-decisions` w tf); decyzja nieznaleziona to decyzja zignorowana, a błąd wyszukiwania wygląda wtedy jak błąd agenta | zestaw wzorcowy ok. 50 pytań z oczekiwanym numerem DEC (w tym zastąpione, synonimy, kody komponentów); trafienie w pierwszej piątce (Recall@5) i pozycja pierwszego trafienia (MRR) per pytanie, nie tylko średnia; test bez sieci w `tests/`, spadek blokuje zmianę wyszukiwania; zestaw rośnie z pytań, na które wyszukiwarka nie znalazła odpowiedzi (AN9) | przy najbliższej zmianie `find_decisions` |
 | AN12 | **Źródło każdego ustalenia i odrzucone decyzje z komentarzy w DI Definition** (dopisane 2026-12-11 po artykule V. Mysore „SDD at Scale: Jira → specs”) | decyzje zapisane w komentarzach zgłoszenia („odrzuciliśmy X”, „tego nie robimy”) nie trafiają do kryteriów, a intake fabryki czyta tylko tytuł, opis i kryteria — agent może zbudować odrzucony wariant | najpierw deterministyczny filtr szumu (boty, „+1”, zmiany statusu), potem model; każde ustalenie, kryterium i odrzucona decyzja ze źródłem (komentarz, autor, data); osobna lista odrzuconych decyzji i non-goals; przekazanie do tf przez kontrakt, intake fabryki bierze je stamtąd (plan tf `2026-12-11-przeglad-skilli-i-reprodukcja-bledu.md` pkt 10); treść komentarzy zostaje danymi (AN5) | po D5; pole w kontrakcie razem z najbliższym wydaniem dotykającym DI Definition |
 | AN13 | **Wspólny format wyniku ewaluacji** (dopisane 2026-12-15 z [oceny pokrycia](ocena-pokrycia-2026-12-15.md), obszar 02) | DI Quality, DI Definition i fabryka zapisują wyniki ewaluacji każda po swojemu; bramka B5 i porównanie w czasie potrzebują jednego kształtu | schemat `eval-result` w kontrakcie (zestaw, wersja, próg, wynik, koszt, model, który odpowiedział); DI Quality jako miejsce wyników ewaluacji obok wyników testów; `eval_gate.py` fabryki i zestawy DI Definition oraz qa-platform (`evals/assist/`) zapisują wynik w tym kształcie | z kontraktem przy następnym wydaniu; po pierwszym płatnym przebiegu zestawu `--assist` |
-| AN14 | **Rola DI Model Gateway po decyzji z 2026-12-01** (dopisane 2026-12-15, obszar 03) | plan programu (§3.1) zakłada bramę z kluczami i limitem kosztu, a decyzja z 2026-12-01 (plan tf `2026-12-01-suite-etap-1.md`) mówi, że suita nie daje dostępu do modeli i za nie nie płaci | decyzja: usługa bramy (polityka danych i log wywołań przy dostępie firmy) albo tylko lista modeli z ustawień firmy plus log `llm-call` wysyłany przez aplikacje **[decyzja]** | przed G1 planu programu |
+| AN14 | **Rola DI Model Gateway po decyzji z 2026-12-01** (dopisane 2026-12-15, obszar 03; **rozstrzygnięte tego samego dnia: DS5** w [`decyzje.md`](decyzje.md)) | plan programu (§3.1) zakładał bramę z kluczami i limitem kosztu, a decyzja z 2026-12-01 (plan tf `2026-12-01-suite-etap-1.md`) mówi, że suita nie daje dostępu do modeli i za nie nie płaci; dziś model ustawia się w każdej aplikacji osobno | brama nie powstaje; model wskazuje organizacja (DS5). Kroki: (1) schemat `model-connection` w kontrakcie (adres, wykryty protokół, model domyślny i szybki, wynik sprawdzenia; bez sekretu); (2) ustawienie w DI Identity i strona w Admin Console: lista modeli z `GET /v1/models` gatewaya, „Sprawdź model”, ostrzeżenie, gdy modelu nie ma już na liście; (3) DI Definition jako pierwsza aplikacja (ma już `ai/providers.ts`), potem DI Channels, `qa --assist` i drugi model DI Decision, każda z zapasem na swoje zmienne środowiska; (4) opis dla organizacji, jak ustawić gateway, by ufał tokenom suity (JWKS); do tego czasu klucz zostaje w aplikacji | po AN15 (dziennik zapisuje model); przed G1 planu programu |
 | AN15 | **Inwentarz AI i dziennik agentów przed DI AI Registry** (dopisane 2026-12-15, obszary 03, 04, 07) | bez wpisu o systemie AI i jego klasie wg Aktu o AI nie wolno uruchomić pilotażu na żywych danych; bez dziennika audyt nie wie, który agent co zmienił | schematy `ai-system` (rodzaj, wersja, właściciel, gdzie działa, klasa ryzyka, klasa danych, źródła) i `agent-audit-event` (agent z DI Identity, właściciel-człowiek, model, narzędzie, zmiana, kto zatwierdził) w kontrakcie; inwentarz jako plik w rejestrze DI Decision (jak `service-catalog.yaml`), dziennik przyjmowany przez DI Decision z eksportu fabryki; DI AI Registry przejmuje oba, gdy powstanie | pierwsze 6 tygodni (zmiana kolejności wobec planu programu, §7) |
 | AN16 | **Uprawnienia agentów na poziomie organizacji** (dopisane 2026-12-15, obszar 03) | dziś autonomia i zakazy są per repozytorium (`autonomy.operations` fabryki); agent jest już podmiotem w DI Identity (DI4), ale bez zakresu na systemy | macierz agent → system → operacja (`read` / `propose` / `execute`) w DI Identity przy podmiocie agenta, kopiowana do fabryki przy `tf update` (T8 planu programu), zamiast w DI AI Registry (R4) | po AN15 |
 | AN17 | **Wymagane checki w produktach** (dopisane 2026-12-15, obszar 02) | przegląd AI (`ai-review/verdict`) i bramka ewaluacji działają, ale nie wiadomo, w których repozytoriach są wymagane przy scalaniu | lista: które produkty mają oba checki w ochronie gałęzi; brakujące ustawia właściciel **[serwer]** | teraz, bez kodu |
@@ -621,7 +621,8 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 - **DI Quality:** w planie programu go nie ma; tutaj jest pytaniem nr 7.
 - **Inwentarz AI, dziennik agentów i uprawnienia agentów** (2026-12-15): plan programu umieszcza je w DI AI Registry
   (R1, R3, R4); ten plan zaczyna od schematów w kontrakcie, inwentarza i dziennika w DI Decision oraz uprawnień w
-  DI Identity (AN15, AN16), a DI AI Registry przejmuje je później. Rola DI Model Gateway czeka na decyzję AN14.
+  DI Identity (AN15, AN16), a DI AI Registry przejmuje je później. DI Model Gateway nie powstaje: model wskazuje
+  organizacja, własnym gatewayem albo API dostawcy (DS5, AN14).
 - **Stan kopii kontraktu, tożsamości i połączenia DI Release z DI Release Control** nie jest w planie programu
   opisany; §1 tego dokumentu go dopisuje.
 
@@ -990,11 +991,11 @@ organizacji) są w ocenie, §3.
 | 02 | pierwszy płatny przebieg zestawu `--assist` | qa-platform `docs/plan-scenario-draft.pl.md`, D5 **[decyzja]** (koszt i dane dostępowe właściciela) |
 | 02 | przegląd AI i bramka ewaluacji jako wymagane checki | **nowe: AN17** **[serwer]** |
 | 03 | centralny dziennik działań agentów | **nowe: AN15** (wcześniej T7 / R3 planu programu) |
-| 03 | rola DI Model Gateway | **nowe: AN14** **[decyzja]** |
+| 03 | rola DI Model Gateway | **nowe: AN14**, rozstrzygnięte w DS5 (model wskazuje organizacja) |
 | 03 | uprawnienia agentów na poziomie organizacji | **nowe: AN16** (wcześniej T8 / R4 planu programu) |
 | 03 | sandbox dla agentów operacyjnych na danych produkcyjnych | T12 planu programu |
 | 04 | inwentarz systemów AI z klasą wg Aktu o AI | **nowe: AN15** (wcześniej R1 / R2 planu programu) |
-| 04 | polityka danych dla modeli | R2 / G2 planu programu, po AN14 |
+| 04 | polityka danych dla modeli | R2 / G2 planu programu, przy połączeniu z modelem z AN14 |
 | 04 | DPIA jako artefakt fazy | P6 / R7 planu programu |
 | 04 | bramka `operational-ai` | P3 planu programu (operating model ją dziś wyłącza) |
 | 05 | kanał dla ludzi spoza wytwarzania | DI Assistant jako akcja DI Channels: CH4, §3.7 planu programu |
@@ -1006,8 +1007,9 @@ organizacji) są w ocenie, §3.
 | 06 | flaga `ai-feature` z etapami | FL1 planu programu |
 | 07 | change failure rate i MTTR | AN2 (czeka na G8) **[decyzja]** |
 | 07 | koszt i efekt w jednym widoku, punkt odniesienia przed pilotażem | AN3 (później R5 planu programu) |
-| 07 | adopcja agentów | G3 / R5 planu programu; z dziennika AN15, jeśli brama nie powstanie (AN14) |
+| 07 | adopcja agentów | G3 / R5 planu programu; z dziennika AN15 (brama nie powstaje, DS5) |
 | 07 | zatwierdzanie bez czytania, przegląd przebiegów, pytania niezadane | AN8, AN9, AN10 |
 | 07 | metryki modeli w produkcji | R6 planu programu |
 
-Kolejność z oceny na najbliższe 6 tygodni: AN15 (inwentarz i dziennik), AN14 (decyzja o bramie), AN3 z decyzją G8.
+Kolejność z oceny na najbliższe 6 tygodni: AN15 (inwentarz i dziennik), AN14 (decyzja zapadła 2026-12-15, DS5; kroki po
+AN15), AN3 z decyzją G8.
