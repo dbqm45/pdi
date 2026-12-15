@@ -34,7 +34,7 @@ def test_h01_nothing_related_is_silence(registry: Registry, make_draft: Draft) -
 
     found = hints.decision_hints(registry, "Popraw literówkę w stopce strony głównej")
 
-    assert found == {"hints": [], "count": 0, "text": ""}
+    assert {k: found[k] for k in ("hints", "count", "text")} == {"hints": [], "count": 0, "text": ""}
 
 
 def test_h02_a_decision_in_the_area_is_shown_with_the_words_that_matched(registry: Registry, make_draft: Draft) -> None:
@@ -137,9 +137,12 @@ def test_h11_links_to_the_console_when_its_address_is_known(
     saved = registry.record(make_draft(statement=QUEUE, why=QUEUE_WHY, kind="technical"))
     monkeypatch.setenv("PDI_CONSOLE_URL", "https://decision.example.com/")
 
-    [hint] = hints.decision_hints(registry, "Redis jako kolejka zadań?")["hints"]
+    found = hints.decision_hints(registry, "Redis jako kolejka zadań?")
+    [hint] = found["hints"]
 
-    assert hint["url"] == f"https://decision.example.com/decisions/{saved['id']}"
+    # przez konsolę, która zapisze kliknięcie (DP7) i przekieruje na stronę decyzji
+    assert hint["url"] == f"https://decision.example.com/hints/{found['shown']}/{saved['id']}"
+    assert hints.target(saved["id"]) == f"/decisions/{saved['id']}"
 
 
 def test_h12_an_empty_or_huge_prompt_is_handled(registry: Registry, make_draft: Draft) -> None:
@@ -175,6 +178,11 @@ def test_h14_pdi_records_hints_reads_the_prompt_from_stdin(
     answer = json.loads(capsys.readouterr().out)
     assert [h["ref"] for h in answer["hints"]] == [saved["id"]] and answer["text"].startswith("pdi")
     assert '"source": "hook"' in (registry.root / "hints" / "shown.jsonl").read_text(encoding="utf-8")
+    assert answer["hints"][0]["signals"] == ["words", "files"]
+
+    main(["hints", "--measures"])
+    measures = json.loads(capsys.readouterr().out)
+    assert (measures["requests"], measures["shown"], measures["by_signal"]["files"]["shown"]) == (1, 1, 1)
 
 
 def test_h15_the_calling_model_bridges_synonyms_and_languages(registry: Registry, make_draft: Draft) -> None:
@@ -184,3 +192,26 @@ def test_h15_the_calling_model_bridges_synonyms_and_languages(registry: Registry
     assert hints.decision_hints(registry, "Przenieśmy zadania w tle do bazy")["count"] == 0
     widened = "Przenieśmy zadania w tle do bazy. Sedno: kolejka zadań w tle, background jobs queue, Postgres"
     assert [h["ref"] for h in hints.decision_hints(registry, widened)["hints"]] == [saved["id"]]
+
+
+def test_h13_clicks_and_irrelevant_marks_count_only_for_what_was_shown(registry: Registry, make_draft: Draft) -> None:
+    """DP7, P2b: pokazane / kliknięte / nietrafne, według sygnału; bez tekstu prośby w logach."""
+    saved = registry.record(make_draft(statement=QUEUE, why=QUEUE_WHY, kind="technical"))
+    other = registry.record(make_draft(statement="Próg darmowej dostawy 199 zł.", why="Marża."))
+    first = hints.decision_hints(registry, "Redis jako kolejka zadań?", source="hook")
+    second = hints.decision_hints(registry, "Kolejka zadań w Redisie, tajny plan", source="mcp")
+    hints.decision_hints(registry, "literówka w stopce")
+
+    assert hints.feedback(registry, first["shown"], saved["id"], "click")
+    assert hints.feedback(registry, first["shown"], saved["id"], "click")  # drugi raz: to samo kliknięcie
+    assert hints.feedback(registry, second["shown"], saved["id"], "irrelevant")
+    assert not hints.feedback(registry, first["shown"], other["id"], "click"), "not shown there"
+    assert not hints.feedback(registry, "hs-000000000000", saved["id"], "click")
+    assert not hints.feedback(registry, "../../etc", saved["id"], "click")
+    assert not hints.feedback(registry, first["shown"], saved["id"], "like")
+
+    m = hints.metrics(registry)
+    assert (m["requests"], m["silent"], m["shown"], m["clicked"], m["irrelevant"]) == (3, 1, 2, 1, 1)
+    assert m["by_signal"] == {"words": {"shown": 2, "clicked": 1, "irrelevant": 1}}
+    logs = "".join(p.read_text(encoding="utf-8") for p in (registry.root / "hints").iterdir())
+    assert "tajny" not in logs and "Redis" not in logs
