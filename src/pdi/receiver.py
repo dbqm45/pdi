@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from pdi import agents_pause, form, suite_connections, suite_operating_model
 from pdi.dispatch import DispatchConfig
+from pdi.hints import _console
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import BadSignature, Inbox, InvalidEvent, verify_signature
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
@@ -125,6 +126,9 @@ def make_server(
             answer: dict[str, Any] = {"status": result["status"], "item": item["id"] if item else None}
             if "decision" in result:  # decision.recorded: numer DEC dla nadawcy (A2b)
                 answer["decision"] = result["decision"]
+                url = _console(f"/decisions/{result['decision']}")
+                if url:  # strona decyzji w konsoli: nadawca może podać link tam, skąd przyszła decyzja (P8)
+                    answer["decision_url"] = url
             if "problem" in result:  # problem.reported: numer PRB (powtórka zdarzenia zwraca ten sam)
                 answer["problem"] = result["problem"]
             if "execution_id" in result:  # tests.completed: który przebieg testów pdi zapisał
