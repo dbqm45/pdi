@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
 
-from pdi import review
+from pdi import review, topics
 from pdi.registry import (
     DecisionNotFound,
     Registry,
@@ -27,7 +27,7 @@ from pdi.registry import (
 
 KINDS = ("product", "technical", "process", "triage", "intent", "gate", "other")
 STATUSES = ("recorded", "superseded")
-VIEWS = ("list", "area", "time")
+VIEWS = ("list", "area", "time", "topic")
 GENERAL = "General"
 MAX_VALUE = 300
 _PERIOD = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?$")
@@ -50,12 +50,14 @@ class Filters:
     to: str = ""
     q: str = ""
     view: str = "list"
+    topic: str = ""  # P6: temat (tag, małe litery)
 
     @classmethod
     def parse(cls, raw: Mapping[str, str]) -> Filters:
         """Z parametrów adresu; nieznane klucze (np. token `t`) pomija, złe wartości odrzuca z powodem."""
         got = {
-            k: str(raw.get(k) or "").strip() for k in ("project", "kind", "type", "status", "from", "to", "q", "view")
+            k: str(raw.get(k) or "").strip()
+            for k in ("project", "kind", "type", "status", "from", "to", "q", "view", "topic")
         }
         for name, value in got.items():
             if len(value) > MAX_VALUE:
@@ -71,6 +73,10 @@ class Filters:
                 raise BadFilter(f"{name}: YYYY, YYYY-MM or YYYY-MM-DD")
         if got["view"] and got["view"] not in VIEWS:
             raise BadFilter(f"view: one of {', '.join(VIEWS)}")
+        try:
+            topic = topics.normalize(got["topic"]) if got["topic"] else ""
+        except topics.TopicRefused as e:
+            raise BadFilter(f"topic: {e}") from e
         return cls(
             project=project_slug(got["project"]) if got["project"] else "",
             kind=got["kind"],
@@ -80,6 +86,7 @@ class Filters:
             to=got["to"],
             q=got["q"],
             view=got["view"] or "list",
+            topic=topic,
         )
 
     def query(self, **change: str) -> str:
@@ -93,6 +100,7 @@ class Filters:
             "to": self.to,
             "q": self.q,
             "view": self.view if self.view != "list" else "",
+            "topic": self.topic,
             **change,
         }
         return urlencode({k: v for k, v in values.items() if v})
@@ -102,11 +110,15 @@ def _newest_first(d: Mapping[str, Any]) -> tuple[str, int]:
     return (str(d.get("decided_at") or ""), int(str(d["id"]).split("-")[1]))
 
 
-def select(decisions: Iterable[dict[str, Any]], f: Filters) -> list[dict[str, Any]]:
+def select(
+    decisions: Iterable[dict[str, Any]], f: Filters, topics_of: Mapping[str, list[str]] | None = None
+) -> list[dict[str, Any]]:
     """Decyzje spełniające wszystkie filtry, najnowsze najpierw; słowa `q` — wszystkie, także fragmenty słów."""
     words = [w.lower() for w in _WORD.findall(f.q)]
     out = []
     for d in decisions:
+        if f.topic and f.topic not in (topics_of or {}).get(d["id"], ()):
+            continue
         day = str(d.get("decided_at") or "")
         if f.project and d.get("project") != f.project:
             continue
@@ -144,6 +156,15 @@ def by_area(rows: list[dict[str, Any]]) -> list[tuple[str, list[tuple[str, list[
     return [(p, sorted(tree[p].items())) for p in order]
 
 
+def by_topic(rows: list[dict[str, Any]], topics_of: Mapping[str, list[str]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    """Temat → decyzje (decyzja z kilkoma tematami w każdym); bez tematu na końcu."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for d in rows:
+        for topic in topics_of.get(d["id"]) or [topics.NO_TOPIC]:
+            groups.setdefault(topic, []).append(d)
+    return sorted(groups.items(), key=lambda kv: (kv[0] == topics.NO_TOPIC, kv[0]))
+
+
 def by_month(rows: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
     months: dict[str, list[dict[str, Any]]] = {}
     for d in rows:
@@ -170,24 +191,28 @@ def chain(registry: Registry, decision_id: str) -> dict[str, list[str]]:
     return {"replaces": earlier, "replaced_by": later}
 
 
-def facets(decisions: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
+def facets(
+    decisions: Iterable[Mapping[str, Any]], topics_of: Mapping[str, list[str]] | None = None
+) -> dict[str, list[str]]:
     rows = list(decisions)
     return {
         "projects": sorted({str(d["project"]) for d in rows if d.get("project")}),
         "kinds": sorted({str(d["kind"]) for d in rows if d.get("kind")}),
         "types": sorted({str(d["decision_type"]) for d in rows if d.get("decision_type")}),
+        "topics": sorted({t for found in (topics_of or {}).values() for t in found}),
     }
 
 
 def listing(registry: Registry, f: Filters, *, limit: int = 200) -> dict[str, Any]:
     """Odpowiedź `GET /api/v1/decisions`: skróty decyzji (jak `find_decisions`), liczba, cięcie i wartości filtrów."""
     every = registry.decisions()
-    rows = select(every, f)
+    topics_of = topics.of_all(registry)
+    rows = select(every, f, topics_of)
     return {
-        "decisions": [summary(d) for d in rows[:limit]],
+        "decisions": [{**summary(d), "topics": topics_of.get(d["id"], [])} for d in rows[:limit]],
         "count": len(rows),
         "truncated": len(rows) > limit,
-        "facets": facets(every),
+        "facets": facets(every, topics_of),
     }
 
 
@@ -235,11 +260,12 @@ def filters_form(f: Filters, found: Mapping[str, list[str]], token: str) -> str:
         + _select("kind", "Kind", f.kind, KINDS)
         + _select("type", "Type", f.type, found["types"])
         + _select("status", "Status", f.status, STATUSES)
+        + _select("topic", "Topic", f.topic, found["topics"])
         + f'<label class="dis-field"><span class="dis-label">From</span><input name="from" value="{_e(f.since)}" '
         'placeholder="YYYY-MM"></label>'
         f'<label class="dis-field"><span class="dis-label">To</span><input name="to" value="{_e(f.to)}" '
         'placeholder="YYYY-MM"></label>'
-        + _select("view", "View", f.view if f.view != "list" else "", ("area", "time"))
+        + _select("view", "View", f.view if f.view != "list" else "", ("area", "time", "topic"))
         + '<button class="dis-btn dis-btn--sm">Show</button></form>'
     )
 
@@ -264,7 +290,8 @@ def _rows(rows: list[dict[str, Any]], token: str) -> str:
 def register_html(registry: Registry, f: Filters, token: str, *, limit: int = 200) -> str:
     """Treść `/decisions` pod polem „Before you decide”: filtry i lista, obszary albo oś czasu."""
     every = registry.decisions()
-    rows = select(every, f)
+    topics_of = topics.of_all(registry)
+    rows = select(every, f, topics_of)
     shown = rows[:limit]
     more = (
         f"<p><small>Showing {len(shown)} of {len(rows)} — narrow the filters.</small></p>" if len(rows) > limit else ""
@@ -279,6 +306,11 @@ def register_html(registry: Registry, f: Filters, token: str, *, limit: int = 20
                 f"<h3>{_e(area)} <small>({len(items)})</small></h3>{_rows(items, token)}" for area, items in areas
             ]
         result = "".join(parts)
+    elif f.view == "topic":
+        result = "".join(
+            f"<h2>{_e(topic)} <small>({len(items)})</small></h2>{_rows(items, token)}"
+            for topic, items in by_topic(shown, topics_of)
+        )
     elif f.view == "time":
         result = "".join(
             f"<h2>{_e(month)} <small>({len(items)})</small></h2>{_rows(items, token)}"
@@ -286,7 +318,15 @@ def register_html(registry: Registry, f: Filters, token: str, *, limit: int = 20
         )
     else:
         result = _rows(shown, token)
-    return f"{filters_form(f, facets(every), token)}<p><small>{len(rows)} decisions</small></p>{result}{more}"
+    waiting = len(topics.proposals(registry))
+    pending = (
+        f'<p><small><a href="{_e(_with_token("/decisions/topics", token))}">{waiting} topic proposals</a> '
+        "wait for a person.</small></p>"
+        if waiting
+        else ""
+    )
+    form = filters_form(f, facets(every, topics_of), token)
+    return f"{form}{pending}<p><small>{len(rows)} decisions</small></p>{result}{more}"
 
 
 def _items(title: str, entries: list[str]) -> str:
@@ -361,7 +401,7 @@ def decision_html(registry: Registry, decision_id: str, token: str) -> str | Non
     origin += "</small></p>"
     links = d.get("links") or {}
     linked = ", ".join(f"{_e(k)}: {_e(v)}" for k, v in sorted(links.items()))
-    tags = ", ".join(_e(t) for t in d.get("tags") or ())
+    tags = ", ".join(_e(t) for t in topics.of_one(registry, d))
     return (
         f"<h1>{_e(d['id'])}</h1><p><strong>{_e(d.get('statement'))}</strong></p><p>{_e(d.get('why'))}</p>"
         f"<p><small>{meta}</small></p>{history}"
@@ -374,7 +414,7 @@ def decision_html(registry: Registry, decision_id: str, token: str) -> str | Non
         + (f"<p><small>Review by: {_e(d['review_by'])}</small></p>" if d.get("review_by") else "")
         + _reviews_html(registry, d["id"])
         + (f"<p><small>Links: {linked}</small></p>" if linked else "")
-        + (f"<p><small>Tags: {tags}</small></p>" if tags else "")
+        + (f"<p><small>Topics: {tags}</small></p>" if tags else "")
         + origin
         + f'<p><a href="{_e(_with_token("/decisions", token))}">Decision log</a></p>'
     )

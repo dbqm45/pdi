@@ -100,6 +100,7 @@ from pdi import (
     suite_connections,
     suite_login,
     team_notify,
+    topics,
     waiting,
 )
 from pdi import trace as trace_mod
@@ -2077,6 +2078,43 @@ def _overlap_html(deps: Deps, entry: dict[str, Any], hidden: str, base: str, q: 
     return table + contradictions
 
 
+def _topics_body(deps: Deps, token: str, *, decides: bool) -> str:
+    """P6 (DP2): tematy proponowane przez model dla decyzji bez tagów; decyzja się nie zmienia."""
+    q = f"?t={_escape(token)}" if token else ""
+    hidden = f'<input type="hidden" name="t" value="{_escape(token)}">' if token else ""
+    cards = []
+    for p in topics.proposals(deps.registry):
+        ref = _escape(p.get("decision_id"))
+        try:
+            statement = deps.registry.get(str(p.get("decision_id"))).get("statement")
+        except LookupError:
+            statement = ""
+        actions = ""
+        if decides:
+            actions = (
+                f'<form method="post" action="/decisions/topics/{ref}/approve">{hidden}'
+                '<label class="dis-field"><span class="dis-label">Topics, comma separated</span>'
+                f'<input name="topics" value="{_escape(", ".join(p.get("topics") or ()))}" required></label>'
+                '<button class="dis-btn dis-btn--sm" type="submit">Approve</button></form>'
+                f'<form method="post" action="/decisions/topics/{ref}/reject">{hidden}'
+                '<button class="dis-btn dis-btn--sm dis-btn--danger" type="submit">Reject</button></form>'
+            )
+        proposed = " ".join(f'<span class="dis-tag">{_escape(t)}</span>' for t in p.get("topics") or ())
+        cards.append(
+            f'<div class="dis-card dd-card"><p><a href="/decisions/{ref}{q}"><strong>{ref}</strong></a> '
+            f"{_escape(_sanitize_text(statement, limit=200))}</p>"
+            f"<p>Proposed: {proposed}"
+            f"</p><p><small>{_escape(p.get('reasoning'))} — {_escape((p.get('by') or {}).get('name'))}, "
+            f"{_escape(str(p.get('at') or '')[:10])}</small></p>{actions}</div>"
+        )
+    return (
+        "<h1>Topic proposals</h1><p><small>An agent proposed topics for decisions without tags. Approving files the "
+        "decision under these topics (you can edit them); the decision itself does not change.</small></p>"
+        + ("".join(cards) or "<p>No proposals waiting.</p>")
+        + f'<p><a href="/decisions{q}">Decision log</a></p>'
+    )
+
+
 _REVIEW_REASONS = {
     "age": "past its review date",
     "silent_assumptions": "load-bearing assumptions with no signal",
@@ -3101,6 +3139,10 @@ def make_server(
                         return self._html(400, self._page("Decision log", f"<h1>Decision log</h1><p>{_escape(e)}</p>"))
                     body = _decisions_body(deps, token if suite is None else "", chosen)
                     return self._html(200, self._page("Decision log", body))
+                if path == "/decisions/topics":  # P6: propozycje tematów od modelu; zatwierdza decydujący
+                    decides = suite is None or (self.session is not None and self.session.access == "decide")
+                    body = _topics_body(deps, token if suite is None else "", decides=decides)
+                    return self._html(200, self._page("Decision log", body))
                 one_decision = re.match(r"^/decisions/(DEC-[0-9]{1,9})$", path)
                 if one_decision is not None:
                     page = _decision_page(deps, one_decision.group(1), token if suite is None else "")
@@ -3281,6 +3323,7 @@ def make_server(
             )
             draft_action = re.match(r"^/drafts/(DRF-[0-9]{1,9})/(approve|reject|replace)$", url.path)
             review_action = re.match(r"^/review/(DEC-[0-9]{1,9})/(confirm|replace|withdraw)$", url.path)  # P5
+            topic_action = re.match(r"^/decisions/topics/(DEC-[0-9]{1,9})/(approve|reject)$", url.path)  # P6
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
                 re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
@@ -3296,6 +3339,7 @@ def make_server(
                 and agents_action is None
                 and draft_action is None
                 and review_action is None
+                and topic_action is None
                 and match is None
                 and triage is None
                 and stale_review is None
@@ -3376,6 +3420,8 @@ def make_server(
                 return self._draft_action(draft_action.group(1), draft_action.group(2), one)
             if review_action is not None:
                 return self._review_action(review_action.group(1), review_action.group(2), one)
+            if topic_action is not None:
+                return self._topic_action(topic_action.group(1), topic_action.group(2), one)
             if team is not None:
                 return self._team(team.group(1), team.group(2), fields, one)
             if room_results:
@@ -3611,6 +3657,24 @@ def make_server(
             t = f"?t={_escape(one('t'))}" if suite is None else ""
             info += f'<p><a href="/drafts{t}">all drafts</a></p>'
             return self._html(200, self._page("Draft", info))
+
+        def _topic_action(self, decision_id: str, action: str, one: Callable[[str], str]) -> None:
+            """P6: człowiek zatwierdza tematy (może poprawić, po przecinku) albo odrzuca propozycję modelu."""
+            by = {"name": self._decider(), **({"sub": self.session.sub} if self.session is not None else {})}
+            try:
+                if action == "approve":
+                    names = [n for n in one("topics").split(",") if n.strip()]
+                    topics.approve(deps.registry, decision_id, names, by=by)
+                else:
+                    topics.reject(deps.registry, decision_id, by=by)
+            except topics.TopicRefused as e:
+                code = 409 if "obowiązuje" in str(e) else 404 if "Nie ma" in str(e) else 400
+                return self._html(code, f"<h1>{code}</h1><p>{_escape(str(e))}</p>")
+            self.send_response(303)  # po POST: GET listy propozycji
+            self.send_header("location", f"/decisions/topics?t={token}" if suite is None else "/decisions/topics")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
 
         def _review_action(self, decision_id: str, action: str, one: Callable[[str], str]) -> None:
             """P5: wynik przeglądu decyzji — nadal obowiązuje, zastąp albo wycofaj (DR5); rola decydująca wyżej."""
