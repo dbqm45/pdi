@@ -84,6 +84,7 @@ from pdi import (
     dispatch_local,
     drafts,
     escalate,
+    export,
     guardian,
     hints,
     operating_model,
@@ -2078,6 +2079,42 @@ def _overlap_html(deps: Deps, entry: dict[str, Any], hidden: str, base: str, q: 
     return table + contradictions
 
 
+def _export_body(deps: Deps, token: str, project: str | None) -> str:
+    """P7: obowiązujące decyzje według obszaru z historią; Markdown do pobrania tym samym adresem z `format=md`."""
+    found = export.state(deps.registry, project=project)
+    q = [f"project={_escape(found['project'])}"] if found["project"] else []
+    t = [f"t={_escape(token)}"] if token else []
+    md = "/decisions/export?" + "&amp;".join([*q, "format=md", *t])
+    back = "/decisions" + ("?" + "&amp;".join(t) if t else "")
+    hidden = f'<input type="hidden" name="t" value="{_escape(token)}">' if token else ""
+    form = (
+        f'<form method="get" action="/decisions/export">{hidden}<label class="dis-field"><span class="dis-label">'
+        f'Project</span><input name="project" value="{_escape(found["project"] or "")}"></label>'
+        '<button class="dis-btn dis-btn--sm">Show</button></form>'
+    )
+    parts = []
+    for area in found["areas"]:
+        parts.append(f"<h2>{_escape(area['project'])} / {_escape(area['area'])}</h2>")
+        for d in area["decisions"]:
+            history = "".join(
+                f"<li>Replaces {_escape(o['id'])} ({_escape(o.get('decided_at'))}) — {_escape(o.get('statement'))}</li>"
+                for o in d["history"]
+            )
+            meta = " · ".join(_escape(x) for x in (d.get("kind"), d.get("decided_at"), d.get("decided_by")) if x)
+            topics_line = f" · topics: {_escape(', '.join(d['topics']))}" if d["topics"] else ""
+            parts.append(
+                f'<h3><a href="/decisions/{_escape(d["id"])}{"?" + t[0] if t else ""}">{_escape(d["id"])}</a> — '
+                f"{_escape(d.get('statement'))}</h3><p>{_escape(d.get('why'))}</p>"
+                f"<p><small>{meta}{topics_line}</small></p>" + (f"<ul>{history}</ul>" if history else "")
+            )
+    title = "Decisions in force" + (f" — {_escape(found['project'])}" if found["project"] else "")
+    return (
+        f"<h1>{title}</h1>{form}<p><small>{found['count']} decisions in force, grouped by area, each with what it "
+        f'replaced. <a href="{md}">Markdown</a> to paste into a wiki, README or pull request. '
+        f'<a href="{back}">Decision log</a></small></p>' + ("".join(parts) or "<p>No decisions in force.</p>")
+    )
+
+
 def _topics_body(deps: Deps, token: str, *, decides: bool) -> str:
     """P6 (DP2): tematy proponowane przez model dla decyzji bez tagów; decyzja się nie zmienia."""
     q = f"?t={_escape(token)}" if token else ""
@@ -2224,8 +2261,13 @@ def _decision_page(deps: Deps, decision_id: str, token: str) -> str | None:
 
 def _decisions_body(deps: Deps, token: str, filters: decision_views.Filters | None = None) -> str:
     """Decision log (P1): pole „Before you decide” i rejestr z filtrami, obszarami i osią czasu."""
-    body = decision_views.register_html(deps.registry, filters or decision_views.Filters(), token)
-    return f"<h1>Decision log</h1>{_hints_form(token)}{body}"
+    chosen = filters or decision_views.Filters()
+    body = decision_views.register_html(deps.registry, chosen, token)
+    params = [f"project={_escape(chosen.project)}"] if chosen.project else []
+    params += [f"t={_escape(token)}"] if token else []
+    link = "/decisions/export" + ("?" + "&amp;".join(params) if params else "")
+    state = f'<p><small><a href="{link}">State of decisions</a> — what holds now, by area, to share.</small></p>'
+    return f"<h1>Decision log</h1>{_hints_form(token)}{state}{body}"
 
 
 def _autonomy_body(deps: Deps, token: str) -> str:
@@ -3138,6 +3180,16 @@ def make_server(
                     except decision_views.BadFilter as e:
                         return self._html(400, self._page("Decision log", f"<h1>Decision log</h1><p>{_escape(e)}</p>"))
                     body = _decisions_body(deps, token if suite is None else "", chosen)
+                    return self._html(200, self._page("Decision log", body))
+                if path == "/decisions/export":  # P7: stan decyzji projektu, każda rola
+                    fmt = params.get("format", "")
+                    if fmt not in ("", "md"):
+                        return self._html(400, "<h1>400</h1><p>format: md, or leave it out for this page.</p>")
+                    project = _sanitize_text(params.get("project", ""), limit=100) or None
+                    if fmt == "md":
+                        text = export.markdown(deps.registry, project=project)
+                        return self._raw(200, text.encode("utf-8"), "text/markdown; charset=utf-8", cache="no-store")
+                    body = _export_body(deps, token if suite is None else "", project)
                     return self._html(200, self._page("Decision log", body))
                 if path == "/decisions/topics":  # P6: propozycje tematów od modelu; zatwierdza decydujący
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
