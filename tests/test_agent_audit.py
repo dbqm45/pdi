@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import http.client
 import io
 import json
 import threading
@@ -164,7 +165,14 @@ def test_au8_refusals_of_the_route(server: HTTPServer) -> None:
     assert send(server, json.dumps({"records": [], "extra": 1}).encode())[0] == 400
     assert send(server, json.dumps({"records": {}}).encode())[0] == 400
     assert send(server, b"{")[0] == 400
-    assert send(server, b"x" * (MAX_AUDIT_BODY + 1))[0] == 413
+    # Odbiornik odmawia po samym nagłówku, więc wysyłamy tylko nagłówki: zapis 512 KB po odpowiedzi to zerwany potok.
+    conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+    conn.putrequest("POST", AUDIT_PATH)
+    conn.putheader("X-PDI-Event", AUDIT_EVENT)
+    conn.putheader("Content-Length", str(MAX_AUDIT_BODY + 1))
+    conn.endheaders()
+    assert conn.getresponse().status == 413
+    conn.close()
 
 
 def test_au9_without_the_tf_secret_the_route_is_404(registry: Registry) -> None:
