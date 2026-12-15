@@ -11,9 +11,12 @@ zdalnego MCP (`pdi-mcp --http`, ten sam adres i ten sam token suity):
 - `GET /api/v1/decisions?project=&kind=&type=&status=&from=&to=&q=&limit=` i `GET /api/v1/decisions/{id}` — rejestr
   jak w konsoli (P1, `decision_views`): skróty z liczbą i wartościami filtrów; decyzja z łańcuchem zastąpień;
 - `GET /api/v1/guardian/pending` — kolejka strażnika założeń, jak `pdi-records guardian pending` i narzędzie MCP
-  `guardian_pending` (hook startu sesji w tf, DM8).
+  `guardian_pending` (hook startu sesji w tf, DM8);
+- `GET /api/v1/related?issue=PAY-12` albo `?page=123` i `POST /api/v1/drafts` — aplikacja Forge w Jirze
+  i Confluence (P9, `pdi.atlassian`): decyzje powiązane z zadaniem albo stroną i szkic do zatwierdzenia w konsoli.
 
-Tylko odczyt. Token: `Authorization: Bearer` od wystawcy suity, sprawdzony tak samo jak w MCP
+Odczyt; jedyny zapis to szkic (`POST /drafts`), dla tokenu z zakresem szkicu albo zapisu, nigdy decyzja.
+Token: `Authorization: Bearer` od wystawcy suity, sprawdzony tak samo jak w MCP
 (`mcp_auth.SuiteTokenVerifier`); dostęp jak w MCP (`mcp_auth.caller`): członek organizacji z dowolną rolą w DI Decision
 (viewer, editor, admin), agent z właścicielem też. Konto usługowe innej aplikacji suity (klient z
 `PDI_SERVICE_CLIENTS` z rolą `decisions-reader`, `mcp_auth.service_caller`) czyta tylko `/decisions/changes` — kopię
@@ -32,7 +35,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from pdi import context, decision_views, guardian, hints, mcp_auth, session_inbox
+from pdi import atlassian, context, decision_views, guardian, hints, mcp_auth, session_inbox
 from pdi.changes import ChangeNotFound
 from pdi.registry import InvalidDecision, Registry
 
@@ -48,6 +51,10 @@ class BadRequest(ValueError):
 
 
 class NotFound(LookupError):
+    pass
+
+
+class Forbidden(PermissionError):
     pass
 
 
@@ -118,6 +125,7 @@ def routes(
             who = await _caller(request, services)
             if isinstance(who, JSONResponse):
                 return who
+            request.state.who = who
             if request.method == "POST":
                 try:
                     request.state.payload = await request.json()
@@ -127,6 +135,8 @@ def routes(
                 body = await anyio.to_thread.run_sync(lambda: answer(request, registry()))
             except (BadRequest, ValueError, InvalidDecision) as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=400)
+            except Forbidden as e:
+                return JSONResponse({"error": str(e)[:300]}, status_code=403)
             except (ChangeNotFound, NotFound) as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=404)
             return JSONResponse(body, headers={"cache-control": "no-store"})
@@ -183,6 +193,17 @@ def routes(
     def guardian_pending(request: Request, reg: Registry) -> Any:
         return guardian.pending_report(reg)
 
+    def related(request: Request, reg: Registry) -> Any:
+        """P9: panel w zadaniu Jiry i makro w Confluence."""
+        return atlassian.related(reg, issue=_one(request, "issue"), page=_one(request, "page"), limit=_limit(request))
+
+    def drafts(request: Request, reg: Registry) -> Any:
+        """P9: „Record decision” z Jiry albo Confluence — szkic, który człowiek zatwierdza w konsoli."""
+        who: mcp_auth.Caller = request.state.who
+        if who.access not in ("draft", "write") or who.kind == "service":
+            raise Forbidden("This token reads only; issue one with the draft scope on the Connect page.")
+        return atlassian.draft(reg, request.state.payload, by={"sub": who.sub, "name": who.name})
+
     return [
         Route(f"{PREFIX}/inbox", _endpoint(inbox), methods=["GET"]),
         Route(f"{PREFIX}/guardian/pending", _endpoint(guardian_pending), methods=["GET"]),
@@ -191,4 +212,6 @@ def routes(
         Route(f"{PREFIX}/decisions", _endpoint(decisions), methods=["GET"]),
         Route(f"{PREFIX}/decisions/{{decision_id:str}}", _endpoint(decision), methods=["GET"]),
         Route(f"{PREFIX}/context", _endpoint(change_context), methods=["GET"]),
+        Route(f"{PREFIX}/related", _endpoint(related), methods=["GET"]),
+        Route(f"{PREFIX}/drafts", _endpoint(drafts), methods=["POST"]),
     ]
