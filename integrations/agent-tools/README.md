@@ -14,6 +14,10 @@ W konfiguracji serwerów MCP narzędzia (każde ma ją w swoich ustawieniach) do
 - **Zdalny serwer suity** (po wdrożeniu `dbqm45/di-deploy`): adres `https://<MCP_DOMAIN>/mcp`. Narzędzie loguje
   przez suitę (OAuth). Decyzje z narzędzi wszystkich osób trafiają do jednego rejestru organizacji, a „kto
   zdecydował” pochodzi z tokenu. Zapis wymaga roli `editor` albo `admin` w DI Decision; agent suity tylko czyta.
+- **Narzędzie bez logowania OAuth:** w konsoli DI Decision → Connect → „Personal tokens” wydaj token
+  (`pdi_pat_…`, ważny 7, 30 albo 90 dni, pokazany raz) i ustaw w narzędziu nagłówek `Authorization: Bearer <token>`
+  dla adresu `https://<MCP_DOMAIN>/mcp`. Token czyta i wystawia szkice (rola editor/admin) albo tylko czyta (viewer);
+  decyzji nie zapisze — szkic zatwierdzasz w konsoli. Odwołanie w tym samym miejscu działa od razu.
 - **Lokalnie** (rejestr na Twoim komputerze): polecenie `uv run --directory <ścieżka do klonu pdi> pdi-mcp` ze
   zmiennymi `PDI_REGISTRY_PATH` (katalog rejestru) i `PDI_DECIDED_BY` (Twój podpis). Instalacja pdi:
   kroki 1–3 w [`../claude-code/README.md`](../claude-code/README.md).
