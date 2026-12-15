@@ -545,6 +545,7 @@ def test_menu_links_keep_the_token(registry: Registry) -> None:
             "/decisions",
             "/board",
             "/autonomy",
+            "/connect",
             "/now",
             "/discuss",
             "/drafts",

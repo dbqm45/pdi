@@ -991,3 +991,16 @@ def test_decision_log_filters_groups_by_area_and_time_and_shows_the_chain(
     assert status == 200 and "Change of course" in page and f'href="/decisions/{newer["id"]}"' in page
     status, _, page, _ = suite_console.request("GET", f"/decisions/{queue['id']}", cookie=session)
     assert "chosen:" in page and "Redis" in page and "ponad 100/s" in page and "load-bearing" in page
+
+
+def test_connect_page_shows_any_reader_how_to_plug_pdi_in(
+    suite_console: Console, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P3: „Connect” w menu konsoli, dla każdej roli; adres zdalnego MCP z PDI_MCP_PUBLIC_URL."""
+    monkeypatch.setenv("PDI_MCP_PUBLIC_URL", "https://mcp.example.com")
+    suite_console.fake.claims = _person(["viewer"])
+    session = suite_console.sign_in()[2]
+
+    status, _, page, _ = suite_console.request("GET", "/connect?tool=cursor", cookie=session)
+    assert status == 200 and "https://mcp.example.com/mcp" in page and 'href="/connect"' in page
+    assert "tool: &quot;cursor&quot;" in page
