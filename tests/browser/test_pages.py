@@ -29,6 +29,7 @@ from pdi.inbox import Inbox
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
 from tests.conftest import draft
+from tests.test_ai_views import seed_ai
 from tests.test_ask_team import people
 from tests.test_console import TOKEN, _problem_draft, _seed_runs, _write_change, _write_inbox_gate
 from tests.test_console_suite import APPS, Console, FakeIssuer, StubApps, _person
@@ -69,6 +70,7 @@ def _sample(registry: Registry) -> None:
     registry.record(draft(statement="Bramka B5 wymaga wyniku testów z DI Quality dla commita artefaktu."))
     DecisionDrafts(registry).present(draft(statement="Limit kosztu przebiegu zostaje na 10 USD."))
     _seed_runs(registry)
+    seed_ai(registry)
 
 
 @dataclass
@@ -236,6 +238,8 @@ LOCAL_PAGES = {
     "draft": "/drafts/DRF-1",
     "flow": "/flow",
     "operating-model": "/operating-model",
+    "ai": "/ai",
+    "ai-log": "/ai/log",
 }
 # Strony, które w trybie suity pokazują więcej albo co innego: osoba i rola w menu, pytanie do zespołu, eskalacja,
 # zatwierdzanie szkicu, reguły modelu operacyjnego; viewer widzi to samo bez formularzy decyzji.
@@ -249,6 +253,8 @@ SUITE_PAGES = {
     "suite-discuss": ("/discuss", "ola"),
     "suite-operating-model": ("/operating-model", "adm"),
     "suite-autonomy": ("/autonomy", "adm"),
+    "suite-ai-viewer": ("/ai", "viewer"),
+    "suite-ai-log-viewer": ("/ai/log", "viewer"),
 }
 
 

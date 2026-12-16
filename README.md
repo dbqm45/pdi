@@ -111,7 +111,14 @@ wynik; bez treści promptu i odpowiedzi) w `agent-audit/RRRR-MM.jsonl` w katalog
 <plik.jsonl|->`. Rekord o znanym już `id` jest pomijany (eksport można wysłać ponownie), rekord niezgodny ze schematem
 albo innej organizacji niż `PDI_SUITE_ORGANIZATION` jest odrzucany z numerem i powodem (bez wartości z rekordu),
 a system spoza inwentarza jest zapisywany i liczony w `unknown_ai_system`. `audit show [--agent --change --month
---limit]` pokazuje rekordy od najnowszych. DI AI Registry przejmie oba, gdy powstanie.
+--limit]` pokazuje rekordy od najnowszych. DI AI Registry przejmie oba, gdy powstanie. W konsoli oba pokazuje strona „AI inventory”
+(`/ai`, menu „Team”; `pdi.ai_views`), tylko do odczytu i dla każdej roli organizacji: zakładka „Inventory” z liczbami
+(systemy według etapu, bez klasy, po terminie przeglądu klasyfikacji, z danymi osobowymi), tabelą systemów (etap,
+klasa ryzyka z decyzją, dane, właściciel, gdzie działa, modele, liczba wpisów w dzienniku) i listą systemów, które są
+w dzienniku, a nie w inwentarzu; zakładka „Agent log” (`/ai/log`) z filtrami (agent, system, zmiana, miesiąc, wynik)
+i najnowszymi 200 wpisami (model, działanie, cel, wynik, kto zatwierdził albo poziom autonomii, link do śladu zmiany)
+oraz liczbą działań `execute` bez zatwierdzenia. Inwentarz zmienia się w pliku w rejestrze, a klasa ryzyka przez
+decyzję w rejestrze; edycja inwentarza w konsoli tylko dla admina to następny krok.
 
 **Operating model w konfiguracji (N1, OM3, kontrakt 0.34.0).** `operating-model.yaml` w katalogu rejestru (albo plik
 z `PDI_OPERATING_MODEL`) mówi, kto decyduje przy każdym typie decyzji (`gate.b3`, `triage`, `flag.stage_advance`…),

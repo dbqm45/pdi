@@ -73,6 +73,7 @@ import yaml
 from pdi import (
     agenda,
     agents_pause,
+    ai_views,
     autonomy,
     change_files,
     connect,
@@ -350,6 +351,7 @@ TEAM_MENU = (
     ("drafts", "/drafts", "Drafts"),
     ("flow", "/flow", "Flow"),
     ("operating-model", "/operating-model", "Operating model"),
+    ("ai", "/ai", "AI inventory"),
 )
 _MENU_OF_PATH = {"": "board", "trace": "board", "agents": "inbox", "gate": "inbox"}
 _MENU_KEYS = {key for key, _, _ in (*MENU, *TEAM_MENU)}
@@ -3269,6 +3271,13 @@ def make_server(
                 if path == "/operating-model":
                     body = _operating_model_body(deps, token, self.session, edit=params.get("type"))
                     return self._html(200, self._page("Operating model", body))
+                if path == "/ai":  # AN15: inwentarz AI, każda rola, tylko odczyt
+                    body = ai_views.inventory_html(deps.registry, token if suite is None else "", clock().date())
+                    return self._html(200, self._page("AI inventory", body))
+                if path == "/ai/log":  # AN15: dziennik działań agentów, każda rola, tylko odczyt
+                    filters = ai_views.log_filters(params)
+                    body = ai_views.log_html(deps.registry, token if suite is None else "", filters)
+                    return self._html(200, self._page("Agent log", body))
                 if path == "/flow":
                     body = _flow_body(deps, token, clock())
                     return self._html(200, self._page("Flow", body))

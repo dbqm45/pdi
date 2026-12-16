@@ -173,3 +173,8 @@ form.dd-inline { display: inline; margin: 0; }
 /* A page outside the shell: an error before sign-in or without the address token. */
 .dd-solo h1 { margin: 0 0 var(--space-3); font-size: var(--text-card-title-size); }
 .dd-solo p:last-child { margin: 0; }
+
+/* ---------- AI inventory: the Agent log's filters in one row, and long tool names that wrap ---------- */
+.dd-content form.dd-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.dd-content form.dd-filters .dis-field { flex: 1 1 160px; margin: 0; }
+.dd-content .dd-break { overflow-wrap: anywhere; }

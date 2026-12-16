@@ -11,6 +11,7 @@ import pytest
 from pdi import console, console_assets
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
+from tests.test_ai_views import seed_ai
 from tests.test_console import TOKEN, _get, _problem_draft, _serve, _write_change, _write_inbox_gate
 
 PAGES = {
@@ -25,6 +26,7 @@ PAGES = {
     "/drafts": "Drafts",
     "/flow": "Flow",
     "/operating-model": "Operating model",
+    "/ai": "AI inventory",
 }
 OWN_CSS = (console_assets.ROOT / "console.css").read_text(encoding="utf-8")
 TOKENS_CSS = (console_assets.DESIGN / "tokens.css").read_text(encoding="utf-8")
@@ -43,6 +45,7 @@ def site(registry: Registry) -> object:
     _write_change(registry, "CHG-1", waiting=["B2"], dispatch={"mode": "local", "status": "done", "phase": "design"})
     _write_inbox_gate(registry)
     ProblemStore(registry).record(_problem_draft())
+    seed_ai(registry)
     server, url = _serve(console.Deps(registry, checkout=None))
     yield url
     server.shutdown()
@@ -120,7 +123,7 @@ def test_a_preformatted_block_can_be_reached_from_the_keyboard() -> None:
 def test_the_pages_use_only_classes_the_stylesheet_has(site: str) -> None:
     known = set(re.findall(r"\.(-?[A-Za-z_][\w-]*)", _sheet().decode("utf-8")))
     used: set[str] = set()
-    for path in [*PAGES, "/trace/CHG-1", "/gate/evt-1"]:
+    for path in [*PAGES, "/ai/log", "/trace/CHG-1", "/gate/evt-1"]:
         page = _get(f"{site}{path}?t={TOKEN}")[1].decode("utf-8")
         for value in re.findall(r'class="([^"]*)"', page):
             used.update(value.split())
