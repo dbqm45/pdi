@@ -37,6 +37,9 @@ MENU_ICONS = {
     "connect": '<path d="M9 7V3"/><path d="M15 7V3"/><path d="M6 7h12v5a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
     "operating-model": '<path d="M9 4h6v4H9z"/><path d="M4 16h6v4H4z"/><path d="M14 16h6v4h-6z"/>'
     '<path d="M12 8v4"/><path d="M7 16v-2h10v2"/>',
+    "ai": '<rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4"/><path d="M14 3v4"/>'
+    '<path d="M10 17v4"/><path d="M14 17v4"/><path d="M3 10h4"/><path d="M3 14h4"/><path d="M17 10h4"/>'
+    '<path d="M17 14h4"/>',
 }
 
 
