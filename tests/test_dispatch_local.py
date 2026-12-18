@@ -1255,7 +1255,13 @@ def test_second_review_runs_for_requirements_with_provider_key_scoped_to_the_ste
     result, _ = execute(
         spec(checkout, tmp_path, phase="requirements"),
         run,
-        env={"OPENAI_API_KEY": "sk-x", "PDI_SECOND_MODEL": "openai:gpt-4o-mini"},
+        env={
+            "OPENAI_API_KEY": "sk-x",
+            "PDI_SECOND_MODEL": "openai:gpt-4o-mini",
+            "PDI_EVENTS_URL": "http://127.0.0.1:8787",
+            "PDI_TF_SIGNING_SECRET": "tf-secret",
+            "PDI_AI_GATEWAY_KEY": "gw-key",
+        },
     )
 
     assert result["status"] == "done"
@@ -1273,6 +1279,13 @@ def test_second_review_runs_for_requirements_with_provider_key_scoped_to_the_ste
     # Klucz nie trafia do kroków sąsiednich (persona i gate request) — na hoście scope tylko dla second-review.
     assert run.envs[phase_run_idx].get("OPENAI_API_KEY") is None
     assert run.envs[gate_idx].get("OPENAI_API_KEY") is None
+    # Model organizacji (AN14): adres i sekret odbiornika oraz klucz gatewaya ma krok przeglądu, persona nie.
+    assert review_env.get("PDI_EVENTS_URL") == "http://127.0.0.1:8787"
+    assert review_env.get("PDI_TF_SIGNING_SECRET") == "tf-secret"  # noqa: S105
+    assert review_env.get("PDI_AI_GATEWAY_KEY") == "gw-key"
+    for name in ("PDI_TF_SIGNING_SECRET", "PDI_AI_GATEWAY_KEY", "PDI_EVENTS_URL"):
+        assert run.envs[phase_run_idx].get(name) is None, name
+    assert run.envs[gate_idx].get("PDI_AI_GATEWAY_KEY") is None
 
 
 def test_second_review_skipped_for_intent_design_and_delivery(checkout: Path, tmp_path: Path) -> None:

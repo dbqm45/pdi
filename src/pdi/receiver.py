@@ -9,6 +9,8 @@ sekretu odpowiada 404. `GET /events/<nadawca>` z nagłówkiem `<prefiks>-event: 
 odpowiada 200: tak ShipScope sprawdza połączenie z pdi (Settings → pdi, co godzinę). Dziennik działań agentów
 (AN15, kontrakt 0.39.0): `POST /audit/tf` z paczką `{"records": [wpisy agent-audit-event]}`, nagłówkiem
 `x-pdi-event: agent.audit` i podpisem sekretem tf jak przy zdarzeniach (`pdi.agent_audit`); bez sekretu tf 404.
+Model organizacji dla drugiego przeglądu fabryki (AN14, kontrakt 0.40.1): `GET /model` z nagłówkiem
+`x-pdi-event: model.connection` i podpisem sekretem tf nad ścieżką (`pdi.suite_model`); bez sekretu tf 404.
 Z `PDI_SHIPSCOPE_URL` i `PDI_SHIPSCOPE_TOKEN` odbiornik czyta przy starcie i raz dziennie stan połączenia
 w ShipScope i wypisuje go na stderr; ten odczyt jest dla ShipScope potwierdzeniem, że pdi go czyta.
 Z `PDI_SUITE_CONNECTIONS_SECRET`
@@ -32,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pdi import agent_audit, agents_pause, form, suite_connections, suite_operating_model
+from pdi import agent_audit, agents_pause, form, suite_connections, suite_model, suite_operating_model
 from pdi.dispatch import DispatchConfig
 from pdi.hints import _console
 from pdi.impact import ShipScopeConfig, read_connection
@@ -78,10 +80,11 @@ def make_server(
     dispatch: DispatchConfig | None = None,
     admin: suite_operating_model.AdminLink | None = None,
     organization: str | None = None,
+    model: suite_model.SuiteModel | None = None,
 ) -> HTTPServer:
     """Serwer HTTP odbiornika; `secrets`: nadawca → sekret podpisu; `form_token` włącza formularz zgłoszeń;
     `port=0` wybiera wolny port (testy); `organization` — organizacja suity tej instalacji (dziennik agentów
-    odrzuca wpisy innej)."""
+    odrzuca wpisy innej); `model` — połączenie organizacji z modelem dla drugiego przeglądu (`GET /model`)."""
 
     def token_ok(given: str) -> bool:
         return bool(form_token) and hmac.compare_digest(given.encode(), str(form_token).encode())
@@ -149,6 +152,8 @@ def make_server(
             url = urlsplit(self.path)
             if url.path == AGENTS_STATUS:
                 return self._agents_status(url.query)
+            if url.path == suite_model.ROUTE:
+                return self._model()
             if url.path == suite_connections.SUMMARY_PATH:
                 return self._connections(url.query)
             if url.path == suite_operating_model.MODEL_PATH:
@@ -218,6 +223,26 @@ def make_server(
                 self._answer(200, agents_pause.status(inbox.registry, change))
             except ValueError as e:
                 self._answer(400, {"error": str(e)})
+
+        def _model(self) -> None:
+            """Model organizacji dla drugiego przeglądu (AN14): podpis sekretem tf nad `<timestamp>.<ścieżka>`."""
+            if "tf" not in secrets:
+                return self._answer(404, {"error": "Nie ma takiej strony."})
+            if self.headers.get("x-pdi-event") != suite_model.EVENT:
+                return self._answer(400, {"error": f"Nagłówek x-pdi-event musi być {suite_model.EVENT}."})
+            try:
+                verify_signature(
+                    secrets["tf"],
+                    self.headers.get("x-pdi-timestamp"),
+                    self.path.encode(),
+                    self.headers.get("x-pdi-signature"),
+                    now=clock(),
+                )
+            except BadSignature as e:
+                return self._answer(401, {"error": str(e)})
+            if model is None:  # bez logowania przez suitę: przebieg bierze własne zmienne środowiska
+                return self._answer(404, {"connection": None, "reason": "not_configured"})
+            self._answer(*model.answer())
 
         def _connections(self, query: str) -> None:
             """Stan połączenia z GitHubem dla konsoli suity: podpis nad `<timestamp>.<ścieżka z zapytaniem>`."""
@@ -394,6 +419,7 @@ def main() -> None:
     try:
         console = suite_connections.ConsoleLink.from_env()
         admin = suite_operating_model.AdminLink.from_env()
+        model_link = suite_model.ModelLink.from_env(os.environ)
     except ValueError as e:
         raise SystemExit(str(e)) from e
     server = make_server(
@@ -406,13 +432,14 @@ def main() -> None:
         dispatch=DispatchConfig.from_env(),
         admin=admin,
         organization=agent_audit.organization_from_env(),
+        model=suite_model.SuiteModel(model_link) if model_link else None,
     )
     shipscope = ShipScopeConfig.from_env()
     if shipscope.url:
         watch_shipscope(shipscope)
     paths = ", ".join([
         *(PREFIX + s for s in secrets),
-        *([AUDIT_PATH] if "tf" in secrets else []),
+        *([AUDIT_PATH, suite_model.ROUTE] if "tf" in secrets else []),
         *(["/problems/new"] if form_token else []),
         *([suite_connections.SUMMARY_PATH] if console else []),
         *([suite_operating_model.MODEL_PATH] if admin else []),

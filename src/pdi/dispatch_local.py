@@ -92,6 +92,11 @@ SECOND_REVIEW_ENV = (
     "PDI_SECOND_MODEL",
     "PDI_SECOND_MODEL_PRICE_IN",
     "PDI_SECOND_MODEL_PRICE_OUT",
+    # Model organizacji (AN14): krok pyta odbiornik pdi (`GET /model`, podpis sekretem tf), a przy uwierzytelnieniu
+    # `app_key` gatewaya bierze klucz PDI_AI_GATEWAY_KEY. Sekret odbiornika ma więc ten krok i `gate request`.
+    "PDI_EVENTS_URL",
+    "PDI_TF_SIGNING_SECRET",
+    "PDI_AI_GATEWAY_KEY",
 )
 
 # Pętla PR agenta tf po delivery (N2, docs/plan-n2-petla-pr.md): przegląd, poprawki i lokalna weryfikacja w kontenerze

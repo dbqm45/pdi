@@ -120,6 +120,19 @@ i najnowszymi 200 wpisami (model, działanie, cel, wynik, kto zatwierdził albo 
 oraz liczbą działań `execute` bez zatwierdzenia. Inwentarz zmienia się w pliku w rejestrze, a klasa ryzyka przez
 decyzję w rejestrze; edycja inwentarza w konsoli tylko dla admina to następny krok.
 
+**Model organizacji dla drugiego przeglądu (AN14, kontrakt 0.40.1, decyzja DS5).** Drugi przegląd wymagań
+i architektury (N1, `second_review.py` fabryki) biegnie w przebiegu fazy, który nie ma sekretu suity. Pyta więc
+odbiornik: `GET /model` z nagłówkami `X-PDI-Event: model.connection`, `X-PDI-Timestamp` i `X-PDI-Signature` (sekret
+`PDI_TF_SIGNING_SECRET` nad `<timestamp>.<ścieżka>`; `pdi.suite_model`). Odbiornik czyta połączenie organizacji
+`PDI_SUITE_ORGANIZATION` z usługi tożsamości (`/api/suite/model-connection`, token konta usługowego `di-decision`
+z rolą `di-identity:model-connection-reader`) i odpowiada: 200 z adresem gatewaya, sposobem uwierzytelnienia,
+protokołem i modelami (bez listy modeli, sprawdzeń i osoby, która je zmieniała), a przy `suite_token` także
+z tokenem klienta modelu `di-decision-model` (sekret `PDI_SUITE_MODEL_CLIENT_SECRET`, ważny 5 minut, bez żadnej roli
+w suicie); 404, gdy organizacja połączenia nie ustawiła albo nie wybrała modelu, i gdy odbiornik nie ma logowania przez
+suitę (przebieg bierze wtedy `PDI_SECOND_MODEL` i swoje klucze); 503 z powodem, gdy połączenia nie da się odczytać
+(drugi przegląd jest wtedy `unavailable`). Przy `app_key` klucz gatewaya ma tylko przebieg (`PDI_AI_GATEWAY_KEY`),
+odbiornik żadnego. Połączenie jest pamiętane 5 minut, porażka minutę; tokeny nie trafiają do logu.
+
 **Operating model w konfiguracji (N1, OM3, kontrakt 0.34.0).** `operating-model.yaml` w katalogu rejestru (albo plik
 z `PDI_OPERATING_MODEL`) mówi, kto decyduje przy każdym typie decyzji (`gate.b3`, `triage`, `flag.stage_advance`…),
 kto go zastępuje, jaki termin ma typ i czy właściciel usługi z katalogu może zatwierdzać (`service_owner: may`).
@@ -224,6 +237,7 @@ Koszt pętli liczy się do `PDI_PHASE_BUDGET_USD`. Skrzynka pokazuje „PR gotow
 | `PDI_PR_LOOP_ROUNDS` | limit rund poprawek, domyślnie `2` (najwyżej 5) |
 | `PDI_PR_LOOP_CHECKS_WAIT`, `PDI_PR_LOOP_CHECKS_GRACE`, `PDI_PR_LOOP_CHECKS_INTERVAL` | sekundy: oczekiwanie na koniec checków (1200), na pojawienie się pierwszego checku (120), odstęp odczytów (30) |
 | `PDI_SECOND_MODEL`, `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | drugi model do walidacji uwag (N1); tylko krok walidacji na komputerze, nigdy kontener |
+| `PDI_AI_GATEWAY_KEY` | klucz gatewaya modelu organizacji, gdy organizacja ustawiła uwierzytelnienie `app_key` (AN14); krok przeglądu dostaje też `PDI_EVENTS_URL` i `PDI_TF_SIGNING_SECRET`, żeby zapytać odbiornik o `GET /model` |
 
 Inne klucze (chmura, bazy danych, API) do kroków nie trafiają; potrzebne przepuszczasz przez `PDI_DISPATCH_ENV_PASS`.
 pdi nie zapisuje w logu ani w stanie tokenów i treści zgłoszenia. Na produkcji fazy
