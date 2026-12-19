@@ -1,8 +1,10 @@
 """Strona „AI inventory” konsoli (AN15, kontrakt 0.39.0): inwentarz systemów AI i dziennik działań agentów.
 
-Obie zakładki tylko czytają: inwentarz to plik `ai-inventory.yaml` w rejestrze (`pdi.ai_inventory`), dziennik to
-wpisy w `agent-audit/` (`pdi.agent_audit`). Widzi je każda rola organizacji, jak dziennik decyzji; zmiana inwentarza
-idzie przez plik w rejestrze, a klasa ryzyka przez decyzję (`risk.decision`), nie przez formularz konsoli.
+Inwentarz to plik `ai-inventory.yaml` w rejestrze (`pdi.ai_inventory`), dziennik to wpisy w `agent-audit/`
+(`pdi.agent_audit`). Widzi je każda rola organizacji, jak dziennik decyzji. Zmienia inwentarz tylko admin
+organizacji zalogowany przez suitę (decyzja DO4, docs/plan-an15-edycja-inwentarza.md): formularz wpisu
+(`system_form_html`, `system_from_form`) i zakładka „Changes” z historią zmian dla każdej roli. Plik spod
+`PDI_AI_INVENTORY` i zły plik konsola tylko pokazuje.
 
 „System AI” znaczy tu wpis `ai-system` kontraktu: funkcja produktu z modelem, agent, skill, prompt albo model
 organizacji (słowo z Aktu o AI). Wartości z pliku i z wpisów dziennika idą na stronę wyłącznie przez escape.
@@ -12,7 +14,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -51,6 +53,10 @@ VIA_LABEL = {"gate": "gate", "review": "review", "decision": "decision", "prompt
 _MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 _CHANGE = re.compile(r"^CHG-[0-9]{1,9}$")
 _DECISION = re.compile(r"^DEC-[0-9]{1,9}$")
+SYSTEM_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+KINDS = tuple(KIND_LABEL)
+ROLES = ("provider", "deployer")
+DATA_CLASSES = tuple(DATA_LABEL)
 
 
 def _e(value: Any) -> str:
@@ -71,7 +77,11 @@ def _pill(table: Mapping[str, tuple[str, str]], value: Any) -> str:
 
 def _tabs(active: str, token: str) -> str:
     links = []
-    for key, path, label in (("inventory", "/ai", "Inventory"), ("log", "/ai/log", "Agent log")):
+    for key, path, label in (
+        ("inventory", "/ai", "Inventory"),
+        ("log", "/ai/log", "Agent log"),
+        ("changes", "/ai/changes", "Changes"),
+    ):
         on = ' is-active" aria-current="page' if key == active else ""
         links.append(f'<a class="dis-tab{on}" href="{_e(_link(path, token))}">{label}</a>')
     return f'<nav class="dis-tabs dd-head__actions" aria-label="AI inventory">{"".join(links)}</nav>'
@@ -136,7 +146,9 @@ def _data_cell(system: Mapping[str, Any]) -> str:
     return " ".join(f'<span class="dis-tag">{_e(DATA_LABEL.get(c, c))}</span>' for c in classes) or "<small>—</small>"
 
 
-def _system_row(system: Mapping[str, Any], token: str, today: date, logged: Mapping[str, int]) -> str:
+def _system_row(
+    system: Mapping[str, Any], token: str, today: date, logged: Mapping[str, int], *, edit: bool = False
+) -> str:
     sid = str(system.get("id") or "")
     version = f" <small>{_e(system.get('version'))}</small>" if system.get("version") else ""
     description = f"<br><small>{_e(system.get('description'))}</small>" if system.get("description") else ""
@@ -151,7 +163,7 @@ def _system_row(system: Mapping[str, Any], token: str, today: date, logged: Mapp
         f"<td>{_pill(STATUS_PILL, system.get('status'))}</td>"
         f"<td>{_risk_cell(system, token, today)}</td><td>{_data_cell(system)}</td>"
         f"<td>{_person(system.get('owner'))}{deputy}</td><td>{_runs_in(system)}</td><td>{models}</td>"
-        f"<td>{log}</td></tr>"
+        f"<td>{log}</td>" + (f'<td><a href="/ai/systems/{_e(sid)}">Edit</a></td>' if edit else "") + "</tr>"
     )
 
 
@@ -171,8 +183,18 @@ _NO_FILE = (
 )
 
 
-def inventory_html(registry: Registry, token: str, today: date) -> str:
-    """Zakładka „Inventory”: liczby, systemy z etapem i klasą ryzyka, systemy z dziennika spoza inwentarza."""
+def inventory_html(registry: Registry, token: str, today: date, *, admin: bool = False, notice: str = "") -> str:
+    """Zakładka „Inventory”: liczby, systemy z etapem i klasą ryzyka, systemy z dziennika spoza inwentarza.
+
+    `admin` (admin organizacji w trybie suity) dostaje „Add AI system” i „Edit”, gdy plik jest w rejestrze i da się go
+    przeczytać; `notice` to komunikat po zapisie (np. nieudany commit)."""
+    edit = admin and ai_inventory.editable()
+    banner = (
+        f'<div class="dis-banner dis-banner--waiting"><div class="dis-banner__text">{_e(notice)}</div></div>'
+        if notice
+        else ""
+    )
+    add = '<p><a class="dis-btn dis-btn--primary" href="/ai/systems/new">Add AI system</a></p>' if edit else ""
     logged = _logged_systems(registry)
     try:
         inventory = ai_inventory.load(registry)
@@ -183,7 +205,9 @@ def inventory_html(registry: Registry, token: str, today: date) -> str:
             f'<span class="dis-banner__title">The inventory file cannot be read.</span> {_e(e)}</div></div>'
         )
     if inventory is None:
-        return _head("inventory", token, "Where the organization uses AI, and how each use is classified.") + _NO_FILE
+        lead = "Where the organization uses AI, and how each use is classified."
+        note = "" if edit else f"<p><small>{_read_only_note(edit)}</small></p>"
+        return _head("inventory", token, lead) + banner + (_NO_FILE_ADMIN if edit else _NO_FILE) + add + note
     systems = list(inventory["systems"])
     known = {str(s["id"]) for s in systems}
     due = sum(1 for s in systems if _review_due(s.get("risk") or {}, today))
@@ -205,13 +229,15 @@ def inventory_html(registry: Registry, token: str, today: date) -> str:
         + "</div>"
     )
     rows = "".join(
-        _system_row(s, token, today, logged)
+        _system_row(s, token, today, logged, edit=edit)
         for s in sorted(systems, key=lambda s: (STATUSES.index(s["status"]) if s["status"] in STATUSES else 9, s["id"]))
     )
     table = (
         "<table><thead><tr><th>System</th><th>Kind</th><th>Stage</th><th>Risk class</th><th>Data</th>"
-        "<th>Owner</th><th>Runs in</th><th>Models</th><th>Log entries</th></tr></thead>"
-        f"<tbody>{rows or '<tr><td colspan=9><small>the inventory lists no system</small></td></tr>'}</tbody></table>"
+        "<th>Owner</th><th>Runs in</th><th>Models</th><th>Log entries</th>"
+        + ("<th></th>" if edit else "")  # jak w operating modelu; ukryty tekst wyszedłby poza przewijaną tabelę
+        + "</tr></thead>"
+        f"<tbody>{rows or '<tr><td colspan=10><small>the inventory lists no system</small></td></tr>'}</tbody></table>"
     )
     unknown = sorted((sid, n) for sid, n in logged.items() if sid not in known)
     unknown_html = ""
@@ -230,11 +256,284 @@ def inventory_html(registry: Registry, token: str, today: date) -> str:
     updated = f" Updated {_e(stamp[:16].replace('T', ' '))} UTC." if stamp else ""
     return (
         _head("inventory", token, f"Where the organization uses AI, and how each use is classified.{updated}")
+        + banner
         + stats
+        + add
         + table
         + unknown_html
-        + "<p><small>Read only: the inventory changes in <code>ai-inventory.yaml</code> in the registry, and a risk "
-        "class is a human decision recorded in the decision log.</small></p>"
+        + f"<p><small>{_read_only_note(edit)}</small></p>"
+    )
+
+
+def _read_only_note(edit: bool) -> str:
+    if edit:
+        return (
+            "You are an admin of the organization, so you change the inventory here; every change is kept on the "
+            "Changes tab. Systems are retired, never removed: the agent log points to them."
+        )
+    if not ai_inventory.editable():
+        return (
+            f"Read only: the inventory comes from <code>{ai_inventory.ENV_PATH}</code> and changes where that file "
+            "is managed."
+        )
+    return "Only an admin of the organization changes the inventory; every change is kept on the Changes tab."
+
+
+_NO_FILE_ADMIN = (
+    "<p>There is no AI inventory yet. Add the first AI system below; the inventory is kept as "
+    "<code>ai-inventory.yaml</code> in the registry, in the shape of "
+    "<code>contract/ai-inventory.schema.json</code>.</p>"
+)
+
+
+# --- Formularz wpisu (tylko admin, DO4) -------------------------------------------------------------------------------
+
+People = Sequence[tuple[str, str]]  # (sub, nazwa) osób, które konsola zna
+
+
+def _lines(value: Any) -> str:
+    return "\n".join(str(v) for v in value or [])
+
+
+def _field(label: str, control: str, hint: str = "") -> str:
+    tail = f'<span class="dis-hint">{hint}</span>' if hint else ""
+    return f'<label class="dis-field"><span class="dis-label">{label}</span>{control}{tail}</label>'
+
+
+def _text(name: str, value: Any, *, limit: int, required: bool = False, pattern: str = "", kind: str = "text") -> str:
+    extra = (" required" if required else "") + (f' pattern="{_e(pattern)}"' if pattern else "")
+    return f'<input type="{kind}" name="{name}" value="{_e(value)}" maxlength="{limit}"{extra}>'
+
+
+def _area(name: str, value: Any, limit: int) -> str:
+    return f'<textarea name="{name}" maxlength="{limit}">{_e(value)}</textarea>'
+
+
+def _select(name: str, chosen: Any, options: Iterable[tuple[str, str]]) -> str:
+    opts = "".join(
+        f'<option value="{_e(v)}"{" selected" if v == (chosen or "") else ""}>{_e(label)}</option>'
+        for v, label in options
+    )
+    return f'<select name="{name}">{opts}</select>'
+
+
+def _people_options(people: People, *chosen: Any) -> list[tuple[str, str]]:
+    known = dict(people)
+    for person in chosen:  # osoba z pliku, która nie logowała się do tej konsoli, zostaje do wyboru
+        if isinstance(person, dict) and person.get("id"):
+            known.setdefault(str(person["id"]), str(person.get("name") or person["id"]))
+    return sorted(known.items(), key=lambda kv: kv[1].lower())
+
+
+def system_form_html(system: Mapping[str, Any] | None, *, people: People, base: str, new: bool, error: str = "") -> str:
+    """Formularz wpisu `ai-system` (dodanie albo zmiana); `system` to wpis z pliku albo z odesłanego formularza.
+
+    `base` to `updated_at` inwentarza, który admin widzi; wartości tylko przez escape; listy po jednej w linii."""
+    s: Mapping[str, Any] = system or {}
+    sid = str(s.get("id") or "")
+    risk = s.get("risk") or {}
+    data = s.get("data") or {}
+    where = s.get("runs_in") or {}
+    dpia = s.get("dpia") or {}
+    owner, deputy = s.get("owner") or {}, s.get("deputy") or {}
+    banner = (
+        '<div class="dis-banner dis-banner--problem"><div class="dis-banner__text">'
+        f'<span class="dis-banner__title">Not saved.</span> {_e(error)}</div></div>'
+        if error
+        else ""
+    )
+    action = "/ai/systems" if new else f"/ai/systems/{sid}"
+    ident = (
+        _field(
+            "Identifier",
+            _text("id", sid, limit=64, required=True, pattern=SYSTEM_ID.pattern),
+            "Lower-case letters, digits and hyphens. It cannot change later: the agent log points to it.",
+        )
+        if new
+        else f'<p>Identifier <span class="dis-mono">{_e(sid)}</span></p>'
+    )
+    person_opts = _people_options(people, owner, deputy)
+    checks = "".join(
+        f'<label><input type="checkbox" name="data_classes" value="{c}"'
+        f"{' checked' if c in (data.get('classes') or []) else ''}> {_e(label)}</label><br>"
+        for c, label in DATA_LABEL.items()
+    )
+    sources = s.get("sources") or []
+    kept = (
+        f"<p><small>The knowledge sources recorded for this system ({len(sources)}) stay as they are; they "
+        "change in <code>ai-inventory.yaml</code>.</small></p>"
+        if sources
+        else ""
+    )
+    title = "Add AI system" if new else f"Edit {_e(s.get('name') or sid)}"
+    return (
+        f'<div class="dd-head"><div><h1>{title}</h1><p class="dis-lead">An entry of the AI inventory '
+        "(<code>ai-system</code>, contract 0.40.1). Only an admin of the organization changes it.</p></div></div>"
+        + banner
+        + f'<form method="post" action="{_e(action)}"><input type="hidden" name="base" value="{_e(base)}">'
+        + '<fieldset class="dis-fieldset"><legend>System</legend>'
+        + ident
+        + _field("Name", _text("name", s.get("name"), limit=120, required=True))
+        + _field("Description", _area("description", s.get("description"), 1000))
+        + _field("Kind", _select("kind", s.get("kind") or "feature", ((k, KIND_LABEL[k]) for k in KINDS)))
+        + _field("Version", _text("version", s.get("version"), limit=64))
+        + _field(
+            "Agent id",
+            _text("agent_id", s.get("agent_id"), limit=255),
+            "The agent's subject in DI Identity; required for the kind Agent.",
+        )
+        + _field(
+            "Stage",
+            _select("status", s.get("status") or "planned", ((k, STATUS_PILL[k][1]) for k in STATUSES)),
+            "Retire a system you no longer use; it stays in the inventory.",
+        )
+        + "</fieldset>"
+        + '<fieldset class="dis-fieldset"><legend>Responsibility</legend>'
+        + _field("Owner", _select("owner", owner.get("id"), [("", "— choose a person —"), *person_opts]))
+        + _field("Deputy", _select("deputy", deputy.get("id"), [("", "none"), *person_opts]))
+        + "<p><small>A person who has signed in to this console. A human answers for the system, never an agent."
+        "</small></p></fieldset>"
+        + '<fieldset class="dis-fieldset"><legend>Where it runs</legend>'
+        + _field("Applications", _area("applications", _lines(where.get("applications")), 2000), "One per line.")
+        + _field("Services", _area("services", _lines(where.get("services")), 4000), "From the service catalog.")
+        + _field("Repositories", _area("repos", _lines(where.get("repos")), 6000), "owner/name, one per line.")
+        + _field("Models", _area("models", _lines(s.get("models")), 2000), "One per line.")
+        + "</fieldset>"
+        + '<fieldset class="dis-fieldset"><legend>Risk (AI Act)</legend>'
+        + _field(
+            "Risk class",
+            _select("risk_class", risk.get("class") or "unclassified", ((k, RISK_PILL[k][1]) for k in RISK_CLASSES)),
+            "A system in pilot or production needs a class, and a prohibited one cannot be in use.",
+        )
+        + _field("Role", _select("risk_role", risk.get("role"), [("", "—"), *((r, r) for r in ROLES)]))
+        + _field(
+            "Basis",
+            _area("risk_basis", risk.get("basis"), 1000),
+            "Why this class. Needed whenever the class changes.",
+        )
+        + _field(
+            "Assessed on",
+            _text("risk_assessed_at", risk.get("assessed_at"), limit=10, kind="date"),
+            "Left empty, a changed class is dated today.",
+        )
+        + _field("Review by", _text("risk_review_by", risk.get("review_by"), limit=10, kind="date"))
+        + _field("Decision", _text("risk_decision", risk.get("decision"), limit=20), "e.g. DEC-41")
+        + ("<p><small>A high-risk system usually needs a DPIA.</small></p>" if risk.get("class") == "high" else "")
+        + "</fieldset>"
+        + '<fieldset class="dis-fieldset"><legend>Data</legend>'
+        + f'<fieldset class="dis-fieldset"><legend>Data classes</legend>{checks}</fieldset>'
+        + _field("Note", _area("data_note", data.get("note"), 1000))
+        + _field("DPIA reference", _text("dpia_ref", dpia.get("ref"), limit=500))
+        + _field("DPIA review by", _text("dpia_review_by", dpia.get("review_by"), limit=10, kind="date"))
+        + _field("Decisions", _area("decisions", _lines(s.get("decisions")), 1200), "Decision ids, one per line.")
+        + kept
+        + "</fieldset>"
+        + '<p class="dd-actions"><button class="dis-btn--primary" type="submit">Save</button> '
+        + '<a class="dis-btn" href="/ai">Cancel</a></p></form>'
+    )
+
+
+def _split(value: str) -> list[str]:
+    return [line.strip() for line in value.replace("\r", "").split("\n") if line.strip()]
+
+
+def system_from_form(
+    one: Callable[[str], str],
+    many: Callable[[str], list[str]],
+    *,
+    old: Mapping[str, Any] | None,
+    people: People,
+) -> tuple[dict[str, Any], list[str]]:
+    """Wpis z formularza; puste pole opcjonalne nie trafia do wpisu, `sources` zostaje z pliku, identyfikator
+    zmienianego wpisu z pliku. Kształt sprawdza dopiero schemat przy zapisie (`ai_inventory.save`). Zwraca też
+    problemy, których schemat nie nazwie po ludzku (osoba spoza listy, brak właściciela); wpis i tak wraca, żeby
+    formularz pokazał wpisane wartości.
+    """
+    problems: list[str] = []
+    known = dict(_people_options(people, (old or {}).get("owner"), (old or {}).get("deputy")))
+
+    def person(field: str) -> dict[str, str] | None:
+        sub = one(field).strip()
+        if not sub:
+            return None
+        if sub not in known:
+            problems.append(f"{field}: choose a person from the list")
+            return None
+        return {"name": known[sub], "id": sub}
+
+    def put(target: dict[str, Any], key: str, value: Any) -> None:
+        if value is not None and value != "" and not (isinstance(value, (list, dict)) and not value):
+            target[key] = value
+
+    system: dict[str, Any] = {"id": (old or {}).get("id") or one("id").strip()}
+    put(system, "name", one("name").strip())
+    put(system, "description", one("description").strip())
+    system["kind"] = one("kind").strip()
+    put(system, "version", one("version").strip())
+    owner = person("owner")
+    if owner is None and not one("owner").strip():
+        problems.append("owner: choose the person who answers for the system")
+    elif owner is not None:
+        system["owner"] = owner
+    put(system, "deputy", person("deputy"))
+    put(system, "agent_id", one("agent_id").strip())
+    system["status"] = one("status").strip()
+    runs_in: dict[str, Any] = {}
+    for key in ("applications", "services", "repos"):
+        put(runs_in, key, _split(one(key)))
+    put(system, "runs_in", runs_in)
+    put(system, "models", _split(one("models")))
+    risk: dict[str, Any] = {"class": one("risk_class").strip()}
+    put(risk, "role", one("risk_role").strip())
+    put(risk, "basis", one("risk_basis").strip())
+    put(risk, "assessed_at", one("risk_assessed_at").strip())
+    put(risk, "decision", one("risk_decision").strip())
+    put(risk, "review_by", one("risk_review_by").strip())
+    system["risk"] = risk
+    data: dict[str, Any] = {"classes": [c for c in DATA_CLASSES if c in set(many("data_classes"))]}
+    put(data, "note", one("data_note").strip())
+    system["data"] = data
+    put(system, "sources", (old or {}).get("sources"))
+    dpia: dict[str, Any] = {}
+    put(dpia, "ref", one("dpia_ref").strip())
+    put(dpia, "review_by", one("dpia_review_by").strip())
+    put(system, "dpia", dpia)
+    put(system, "decisions", _split(one("decisions")))
+    return system, problems
+
+
+def describe_change(old: Mapping[str, Any] | None, new: Mapping[str, Any]) -> str:
+    """Opis zmiany do historii: dodanie albo lista zmienionych pól; bez wartości (mogą być długie)."""
+    if old is None:
+        return f"added {new.get('id')}"
+    keys = sorted({*old, *new} - {"id"})
+    changed = [k for k in keys if old.get(k) != new.get(k)]
+    if not changed:
+        return f"saved {new.get('id')} without changes"
+    what = ", ".join(changed)
+    if old.get("status") != new.get("status"):
+        what += f" (stage {old.get('status')} → {new.get('status')})"
+    if (old.get("risk") or {}).get("class") != (new.get("risk") or {}).get("class"):
+        what += f" (risk class {(old.get('risk') or {}).get('class')} → {(new.get('risk') or {}).get('class')})"
+    return f"changed {new.get('id')}: {what}"
+
+
+def changes_html(registry: Registry, token: str) -> str:
+    """Zakładka „Changes”: kto, kiedy i co zmienił w inwentarzu z konsoli (bez treści pliku), każda rola."""
+    entries = ai_inventory.history(registry)
+    lead = "Who changed the AI inventory in this console, and when."
+    if not entries:
+        return _head("changes", token, lead) + "<p>No change has been made in the console yet.</p>"
+    rows = "".join(
+        f"<tr><td>{_e(str(e.get('at') or '').replace('T', ' ').removesuffix('Z'))}</td>"
+        f"<td>{_person(e.get('by'))}</td><td>{_e(e.get('what'))}</td></tr>"
+        for e in entries
+    )
+    return (
+        _head("changes", token, lead) + "<table><thead><tr><th>When (UTC)</th><th>Who</th><th>What</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+        f"<p><small>The newest {ai_inventory.HISTORY_SHOWN} changes; the registry keeps the file before and after "
+        f"each one in <code>{ai_inventory.HISTORY_FILE}</code>.</small></p>"
     )
 
 
