@@ -38,8 +38,9 @@ PDI_REGISTRY_PATH=~/pdi-decisions \
 PDI_SHIPSCOPE_URL=<ShipScope> PDI_SHIPSCOPE_TOKEN=<shps_…> PDI_SHIPSCOPE_SIGNING_SECRET=<sekret> \
 PDI_TF_SIGNING_SECRET=<sekret wspólny z tf> PDI_CI_FOR_SDLC_SIGNING_SECRET=<sekret wspólny z ci_for_sdlc> \
 PDI_DI_QUALITY_SIGNING_SECRET=<sekret wspólny z DI Quality> PDI_DI_CHANNELS_SIGNING_SECRET=<sekret wspólny z DI Channels> \
+PDI_MONITOR_SIGNING_SECRET=<sekret wspólny z monitoringiem> \
 PDI_DISPATCH_REPO=<właściciel/repo produktu> PDI_GITHUB_APP_ID=<App ID> PDI_GITHUB_APP_PRIVATE_KEY="$(cat app.pem)" \
-uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc|di-quality|di-channels>
+uv run pdi-receiver        # http://127.0.0.1:8787/events/<shipscope|tf|ci_for_sdlc|di-quality|di-channels|monitor>
 ```
 
 Wystarczy jeden sekret; ścieżka nadawcy bez sekretu odpowiada 404. tf, ci_for_sdlc i DI Quality podpisują tak samo jak ShipScope,
@@ -66,6 +67,14 @@ przyjmuje `problem.reported` i `decision.recorded` (decyzje z wątków Slacka: `
 skutek, link do wiadomości, zgłaszający). pdi zapisuje PRB w statusie `new` z kanałem `slack` i odpowiada numerem
 (`202`, w polu `problem`); powtórka tego samego `id` zdarzenia to `200` z tym samym numerem, bez drugiego PRB (ślad
 w `problem-reports/<id>.yaml`). Dalej zgłoszenie idzie zwykłą drogą: podobne, doprecyzowanie, triaż, powiadomienia.
+
+**Incydenty z monitoringu (kontrakt 0.41.0, AN2).** `POST /events/monitor` (sekret `PDI_MONITOR_SIGNING_SECRET`,
+nagłówki `X-PDI-*`, podpis jak u innych nadawców) przyjmuje tylko `incident.opened` i `incident.resolved`. pdi zapisuje
+incydent w `incidents/INC-n.json` rejestru (commit) i odpowiada numerem w polu `incident` (`202` przy nowym); ten sam
+`source_id` drugi raz to `200` z tym samym numerem, a `incident.resolved` bez otwarcia zapisuje incydent od razu jako
+rozwiązany. Monitoring nie przysyła numeru, reakcji ani raportu (ustala je człowiek w pdi). Gdy jest katalog usług,
+usługi incydentu muszą w nim być. Ręcznie: `pdi-records incident open|resolve|list`. Konsola, decyzja o reakcji
+i MTTR przyjdą w kolejnych krokach (docs/plan-an2-incydenty.md).
 
 **Wyniki testów z DI Quality (kontrakt 0.28.0).** `POST /events/di-quality` (sekret `PDI_DI_QUALITY_SIGNING_SECRET`)
 przyjmuje tylko `tests.completed`. Wynik nie tworzy pozycji w skrzynce: trafia do `test-results/<execution_id>.yaml`

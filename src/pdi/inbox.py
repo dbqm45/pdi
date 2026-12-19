@@ -11,7 +11,8 @@ decyzja już podjęta u nadawcy, więc trafia wprost do rejestru (licznik akcept
 (`run.started` / `run.progress` / `run.finished` z tf, kontrakt 0.15.0) też nie tworzą pozycji: trafiają do
 `agent-runs/` (`pdi.runs`) dla tablicy DI Team. Wyniki testów (`tests.completed` z DI Quality, kontrakt 0.28.0)
 też nie: trafiają do `test-results/` (`pdi.di_quality`) i są pokazywane przy bramce zmiany jako dowód, bez
-blokowania. Plany:
+blokowania. Incydenty od monitoringu (`incident.opened` / `incident.resolved`, kontrakt 0.41.0, AN2) też nie
+(na razie): trafiają do `incidents/` (`pdi.incidents`). Plany:
 docs/plan-g15-pdi.md, docs/plan-f4-pdi.md, docs/plan-f5-ocena-skutku.md, docs/plan-a3-licznik-akceptacji.md,
 docs/plan-a2b-pdi.md.
 """
@@ -43,6 +44,7 @@ from pdi import (
     forecast,
     guardian,
     impact,
+    incidents,
     operating_model,
     phase_decisions,
     process,
@@ -68,6 +70,7 @@ ACCEPTED = {
     "ci_for_sdlc": ("gate.requested", "readiness.changed", "decision.recorded"),
     di_quality.SENDER: (di_quality.EVENT_TYPE,),
     channel_problems.SENDER: (channel_problems.EVENT_TYPE, "decision.recorded"),
+    incidents.SENDER: incidents.EVENT_TYPES,
 }
 # `decision.recorded` bez pola `origin` (kontrakt sprzed 0.16.0) przyjmujemy tylko od nadawców, którzy wysyłali
 # je wcześniej; nowi nadawcy podają pochodzenie (D2, contract/decision-record.md §8).
@@ -173,6 +176,7 @@ class Inbox:
         self.runs = runs.RunStore(registry)
         self.test_results = di_quality.ResultStore(registry)
         self.channel_reports = channel_problems.ReportStore(registry)
+        self.incidents = incidents.IncidentStore(registry)
         self._dir = registry.root / "inbox"
         self._outbox = registry.root / "outbox"
         self._dispatch = dispatch or DispatchConfig(repo=None)
@@ -212,6 +216,8 @@ class Inbox:
             return self._record_tests(event)
         if event["type"] == channel_problems.EVENT_TYPE:
             return self._record_reported_problem(event)
+        if event["type"] in incidents.EVENT_TYPES:
+            return self._record_incident(event)
         payload = event["payload"]
         if self._known(event["id"]):
             return {"status": "duplicate", "item": self.get(event["id"])}
@@ -335,6 +341,21 @@ class Inbox:
         except ValueError as e:
             raise InvalidEvent(str(e)) from e
         answer = {"status": status, "item": None, "problem": problem["id"]}
+        return {**answer, **({"warning": warning} if warning else {})}
+
+    def _record_incident(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Incydent od monitoringu (AN2, kontrakt 0.41.0): plik `incidents/INC-n.json`, bez pozycji w skrzynce.
+
+        `created`, `resolved` albo `duplicate` (ten sam `source_id`); odpowiedź niesie numer `INC-n`.
+        """
+        try:
+            status, record, path = self.incidents.apply(event)
+        except ValueError as e:
+            raise InvalidEvent(str(e)) from e
+        warning = None
+        if status != "duplicate":
+            warning = self.registry.commit([path], incidents.commit_message(status, record))
+        answer = {"status": status, "item": None, "incident": record["id"]}
         return {**answer, **({"warning": warning} if warning else {})}
 
     def _record_decision(self, event: dict[str, Any]) -> dict[str, Any]:
