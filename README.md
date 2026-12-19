@@ -329,7 +329,11 @@ Narzędzie MCP `value_report` (odczyt) liczy tydzień po tygodniu (8 tygodni ISO
 decyzji i porównanie zmian w kilku repo z tymi w jednym. Każda liczba ma podstawę; bez danych wartość jest pusta, nigdy
 0%. Miary dotyczą systemu, nigdy osoby.
 
-`propose_value_baseline` otwiera w skrzynce pozycję „zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed
+W konsoli to samo pokazuje strona **Value** (`/value`, grupa Team, każda rola): osiem tygodni, kolumna całego okna
+i kolumna ostatniego baseline'u, przy każdej liczbie podstawa; przycisk „Propose baseline” mają tylko role, które
+decydują. `pdi-stats` drukuje te miary w sekcji „Wartość (AN3)” razem z datą ostatniego baseline'u.
+
+`propose_value_baseline` (MCP) albo „Propose baseline” (konsola) otwiera w skrzynce pozycję „zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed
 dzisiaj. Dopiero decyzja człowieka (`value.baseline`, approve w konsoli) zapisuje `value/baseline-<data>.yaml`; plik się
 nie zmienia, kolejny baseline to nowy plik. Automat nigdy nie zamraża baseline'u (DW2). Plan:
 [`docs/plan-an3-pomiar-wartosci.md`](docs/plan-an3-pomiar-wartosci.md).
