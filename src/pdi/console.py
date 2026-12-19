@@ -1141,6 +1141,7 @@ ITEM_OPTIONS = {
     "autonomy": ("approved", "rejected"),
     "capture": ("approved", "rejected"),
     "process": ("approved", "rejected"),
+    "value": ("approved", "rejected"),
     guardian.KIND: guardian.OUTCOMES,
 }
 ASK_HOURS = (("4", "4 h"), ("24", "24 h"), ("72", "3 days"))
@@ -1636,7 +1637,7 @@ def _action_buttons_for(kind: str) -> str:
             "reconsider (open a problem report)</button>"
             "</div>"
         )
-    if kind in ("autonomy", "capture", "process"):
+    if kind in ("autonomy", "capture", "process", "value"):
         return (
             '<div class="dd-actions">'
             '<button name="outcome" value="approved">approve</button> '
@@ -1709,6 +1710,7 @@ _KIND_TITLE = {
     "autonomy": "Autonomy",
     "capture": "Captured decision",
     "process": "Process",
+    "value": "Value baseline",
 }
 _OUTCOME_PILL = {
     "approved": "ok", "met": "ok", "accepted": "ok", "reviewed": "ok", "holds": "ok", "unknown": "neutral",

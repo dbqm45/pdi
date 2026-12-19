@@ -2,7 +2,8 @@
 
 **Data:** 2026-12-18 · **Źródło:** [plan budowy suity, AN3](plan-budowy-suity.md) · **Zależy od:** D2 (indeks decyzji,
 zrobione), A3 (licznik akceptacji), G7 (kolejka a jakość), G3 (prognoza i czas przepływu) · **Stan:** przyjęty 2026-12-18
-(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); krok 1 zrobiony (`src/pdi/value.py`).
+(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–2 zrobione (`src/pdi/value.py`,
+`src/pdi/value_store.py`).
 
 ## Cel
 
@@ -110,4 +111,11 @@ Registry (później), koszt modelu organizacji z bramki (pdi widzi tylko `cost_u
   skutku, by mieć koszt). Przebiegi bez `change` są sumowane osobno (`cost_without_change`).
 - **M9 bez rollbacków:** ShipScope podaje rollbacki dziennie dla całego PROD, nie dla zmiany. Grupy porównują skutek
   (M4), PR oddane człowiekowi (M5) i medianę kosztu; grupa ma `enough`, gdy liczy co najmniej 5 zmian.
+- **Krok 2 (2026-12-19):** pozycja `kind: value` w skrzynce (`Inbox.propose_value_baseline`, MCP
+  `propose_value_baseline`), decyzja `kind: process`, `decision_type: value.baseline` z miarami jako dowodem
+  (approve / reject w konsoli), plik `value/baseline-<data>.yaml` (`pdi.value_store`, tylko nowy plik) i odczyt
+  ostatniego. Raport ma też `total`, te same miary dla całego okna: baseline porównuje się z nim. Najwyżej jedna otwarta
+  pozycja i jeden baseline na dzień (na organizację albo projekt). Decyzja z polem `automation` jest odrzucana (DW2).
+  Narzędzie MCP `value_report` (z ostatnim baseline'em) weszło już w tym kroku; w kroku 3 zostają strona `/value` i
+  `pdi-stats`. Testy `tests/test_value_baseline.py` (V-15–V-25).
 

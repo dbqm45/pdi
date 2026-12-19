@@ -321,6 +321,19 @@ PDI_REGISTRY_PATH=~/pdi-decisions PDI_SHIPSCOPE_URL=https://<ShipScope> PDI_SHIP
 uv run pdi-forecast        # {"settled": [{"change": "CHG-12", "forecast": "ok", "actual": {"actual_days": 7.5, …}}]}
 ```
 
+### Pomiar wartości i baseline (AN3)
+
+Narzędzie MCP `value_report` (odczyt) liczy tydzień po tygodniu (8 tygodni ISO, UTC) i dla całego okna: autonomię
+(udział decyzji automatu), interwencję (decyzje automatu zastąpione przez człowieka), szkice AI bez poprawek, skutek
+„not met”, PR oddane człowiekowi, koszt przebiegów na zmianę, a z ShipScope dni przepływu i CFR; obok autonomię per typ
+decyzji i porównanie zmian w kilku repo z tymi w jednym. Każda liczba ma podstawę; bez danych wartość jest pusta, nigdy
+0%. Miary dotyczą systemu, nigdy osoby.
+
+`propose_value_baseline` otwiera w skrzynce pozycję „zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed
+dzisiaj. Dopiero decyzja człowieka (`value.baseline`, approve w konsoli) zapisuje `value/baseline-<data>.yaml`; plik się
+nie zmienia, kolejny baseline to nowy plik. Automat nigdy nie zamraża baseline'u (DW2). Plan:
+[`docs/plan-an3-pomiar-wartosci.md`](docs/plan-an3-pomiar-wartosci.md).
+
 ### Graf śladu (F5)
 
 `get_trace(change)` w Claude składa graf jednej zmiany: PRB → CHG → bramki i decyzje → TSK → PR → wdrożenia

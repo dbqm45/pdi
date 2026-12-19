@@ -80,6 +80,8 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "flow_quality",
         "process_report",
         "propose_process_changes",
+        "value_report",
+        "propose_value_baseline",
         "change_context",
         "stale_problems",
         "guardian_pending",
@@ -97,6 +99,8 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
     assert tools["flow_quality"].annotations.read_only_hint is True
     assert tools["process_report"].annotations.read_only_hint is True
     assert tools["propose_process_changes"].annotations.read_only_hint is False
+    assert tools["value_report"].annotations.read_only_hint is True
+    assert tools["propose_value_baseline"].annotations.read_only_hint is False
     assert tools["propose_decisions_from_conversation"].annotations.read_only_hint is False
     assert tools["record_problem_from_conversation"].annotations.read_only_hint is False
     assert tools["forecast_report"].annotations.read_only_hint is True
@@ -190,7 +194,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 42
+    assert len(listed.tools) == 44
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -497,6 +501,16 @@ async def test_flow_quality_through_the_tool_without_shipscope(server: Any) -> N
 async def test_process_tools_without_history(server: Any) -> None:
     assert await call(server, "process_report", {}) == {"gates": []}
     assert await call(server, "propose_process_changes", {}) == {"items": []}
+
+
+async def test_value_tools_report_the_weeks_and_open_one_baseline_item(server: Any) -> None:
+    report = await call(server, "value_report", {})
+    assert len(report["weeks"]) == 8 and report["total"]["decisions"] == 0 and report["baseline"] is None
+    assert report["shipscope"]["on"] is False and "PDI_SHIPSCOPE_URL" in report["shipscope"]["error"]
+
+    [item] = (await call(server, "propose_value_baseline", {}))["items"]
+    assert item["kind"] == "value" and item["decision_type"] == "value.baseline"
+    assert await call(server, "propose_value_baseline", {}) == {"items": []}
 
 
 async def test_find_decisions_has_no_reverted_status(server: Any) -> None:
