@@ -1,6 +1,7 @@
 # AN15: edycja inwentarza AI w konsoli (tylko admin): plan
 
-Stan: 2026-12-19, plan przyjęty (`dbqm45/pdi#345`); krok 1 (reguły zapisu w `pdi.ai_inventory`) zrobiony tego samego dnia. Źródło: decyzja DO4 w
+Stan: 2026-12-19, plan przyjęty (`dbqm45/pdi#345`); krok 1 (reguły zapisu w `pdi.ai_inventory`, `dbqm45/pdi#346`)
+i krok 2 (formularz i zakładka Changes w konsoli) zrobione tego samego dnia. Źródło: decyzja DO4 w
 [`decyzje.md`](decyzje.md) („inwentarz AI zmienia w konsoli tylko admin organizacji w DI Decision; pozostałe role
 czytają”) i wiersz AN15 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c.
 

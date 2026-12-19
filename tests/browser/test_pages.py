@@ -255,6 +255,10 @@ SUITE_PAGES = {
     "suite-operating-model": ("/operating-model", "adm"),
     "suite-autonomy": ("/autonomy", "adm"),
     "suite-ai-viewer": ("/ai", "viewer"),
+    "suite-ai-admin": ("/ai", "adm"),  # DO4: „Add AI system” i „Edit” tylko dla admina
+    "suite-ai-new": ("/ai/systems/new", "adm"),
+    "suite-ai-edit": ("/ai/systems/agent-jan", "adm"),
+    "suite-ai-changes-viewer": ("/ai/changes", "viewer"),
     "suite-ai-log-viewer": ("/ai/log", "viewer"),
     "suite-value-viewer": ("/value", "viewer"),
 }

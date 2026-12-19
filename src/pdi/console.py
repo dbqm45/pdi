@@ -73,6 +73,7 @@ import yaml
 from pdi import (
     agenda,
     agents_pause,
+    ai_inventory,
     ai_views,
     autonomy,
     change_files,
@@ -3291,9 +3292,20 @@ def make_server(
                 if path == "/operating-model":
                     body = _operating_model_body(deps, token, self.session, edit=params.get("type"))
                     return self._html(200, self._page("Operating model", body))
-                if path == "/ai":  # AN15: inwentarz AI, każda rola, tylko odczyt
-                    body = ai_views.inventory_html(deps.registry, token if suite is None else "", clock().date())
+                if (
+                    path == "/ai"
+                ):  # AN15: inwentarz AI, każda rola; „Add” i „Edit” tylko dla admina w trybie suity (DO4)
+                    admin = suite is not None and self.session is not None and self.session.admin
+                    body = ai_views.inventory_html(
+                        deps.registry, token if suite is None else "", clock().date(), admin=admin
+                    )
                     return self._html(200, self._page("AI inventory", body))
+                if path == "/ai/changes":  # DO4: historia zmian inwentarza z konsoli, każda rola
+                    body = ai_views.changes_html(deps.registry, token if suite is None else "")
+                    return self._html(200, self._page("AI inventory", body))
+                ai_form = re.match(r"^/ai/systems/(new|[a-z0-9]+(?:-[a-z0-9]+)*)$", path) if suite is not None else None
+                if ai_form is not None and len(ai_form.group(1)) <= 64:  # DO4: formularz wpisu, tylko admin
+                    return self._ai_form(None if ai_form.group(1) == "new" else ai_form.group(1))
                 if path == "/ai/log":  # AN15: dziennik działań agentów, każda rola, tylko odczyt
                     filters = ai_views.log_filters(params)
                     body = ai_views.log_html(deps.registry, token if suite is None else "", filters)
@@ -3479,8 +3491,14 @@ def make_server(
             om_rule = (  # edycja operating modelu przez admina (tylko suita: autor z sesji)
                 re.match(r"^/operating-model/rule(/remove)?$", url.path) if suite is not None else None
             )
+            ai_system = (  # DO4: dodanie albo zmiana wpisu inwentarza AI przez admina (tylko suita)
+                re.match(r"^/ai/systems(?:/([a-z0-9]+(?:-[a-z0-9]+)*))?$", url.path) if suite is not None else None
+            )
+            if ai_system is not None and len(ai_system.group(1) or "") > 64:
+                ai_system = None
             if (
-                om_rule is None
+                ai_system is None
+                and om_rule is None
                 and absence is None
                 and agents_action is None
                 and not value_baseline
@@ -3537,11 +3555,16 @@ def make_server(
                 values = fields.get(name) or []
                 return values[0] if values else ""
 
+            def many(name: str) -> list[str]:
+                return list(fields.get(name) or [])
+
             if suite is None and not _token_ok(token, one("t")):
                 return self._html(404, "<h1>404</h1>")
             self.token_ok = suite is None
             if token_action is not None:
                 return self._personal_token(token_action.group(1), one)
+            if ai_system is not None:
+                return self._ai_save(ai_system.group(1), one, many)
             if hint_irrelevant is not None:
                 shown_id, ref = hint_irrelevant.group(1), hint_irrelevant.group(2)
                 if not hints.feedback(deps.registry, shown_id, ref, "irrelevant"):
@@ -3767,6 +3790,86 @@ def make_server(
                 return self._html(400, f"<h1>400</h1><p>{_escape(str(e))}</p>")
             self.send_response(303)
             self.send_header("location", "/operating-model")
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
+
+        def _ai_refusal(self) -> str | None:
+            """Dlaczego ta osoba nie zmieni tu inwentarza AI (DO4), albo None."""
+            if self.session is None or not self.session.admin:
+                return "Only an admin of the organization changes the AI inventory."
+            if not ai_inventory.editable():
+                return f"The AI inventory comes from {ai_inventory.ENV_PATH}; change it where that file is managed."
+            return None
+
+        def _ai_people(self) -> list[tuple[str, str]]:
+            return [(p.sub, p.name) for p in deps.people.all()]
+
+        def _ai_form(self, sid: str | None) -> None:
+            """GET formularza wpisu inwentarza AI (dodanie albo zmiana); tylko admin, plik w rejestrze i czytelny."""
+            refusal = self._ai_refusal()
+            if refusal is not None:
+                status = 403 if self.session is None or not self.session.admin else 409
+                return self._html(status, self._page("AI inventory", f"<h1>{status}</h1><p>{_escape(refusal)}</p>"))
+            try:
+                inventory = ai_inventory.load(deps.registry)
+            except ai_inventory.InvalidInventory as e:
+                return self._html(409, self._page("AI inventory", f"<h1>409</h1><p>{_escape(str(e))}</p>"))
+            system = None
+            if sid is not None:
+                system = next((s for s in (inventory or {}).get("systems", []) if s.get("id") == sid), None)
+                if system is None:
+                    return self._html(404, self._page("AI inventory", "<h1>404</h1><p>No such AI system.</p>"))
+            body = ai_views.system_form_html(
+                system, people=self._ai_people(), base=str((inventory or {}).get("updated_at") or ""), new=sid is None
+            )
+            return self._html(200, self._page("AI inventory", body))
+
+        def _ai_save(self, sid: str | None, one: Callable[[str], str], many: Callable[[str], list[str]]) -> None:
+            """POST wpisu inwentarza AI: sprawdzenie, zapis z historią i commitem; błąd wraca w formularzu."""
+            assert self.session is not None and suite is not None  # noqa: S101 — trasa istnieje tylko w trybie suity
+            refusal = self._ai_refusal()
+            if refusal is not None:
+                status = 403 if not self.session.admin else 409
+                return self._html(status, self._page("AI inventory", f"<h1>{status}</h1><p>{_escape(refusal)}</p>"))
+            try:
+                inventory = ai_inventory.load(deps.registry)
+            except ai_inventory.InvalidInventory as e:
+                return self._html(409, self._page("AI inventory", f"<h1>409</h1><p>{_escape(str(e))}</p>"))
+            old = None
+            if sid is not None:
+                old = next((s for s in (inventory or {}).get("systems", []) if s.get("id") == sid), None)
+                if old is None:
+                    return self._html(404, self._page("AI inventory", "<h1>404</h1><p>No such AI system.</p>"))
+            people = self._ai_people()
+            system, problems = ai_views.system_from_form(one, many, old=old, people=people)
+
+            def again(status: int, error: str) -> None:
+                body = ai_views.system_form_html(system, people=people, base=one("base"), new=sid is None, error=error)
+                return self._html(status, self._page("AI inventory", body))
+
+            if problems:
+                return again(400, "; ".join(problems))
+            me = {"sub": self.session.sub, "name": self.session.name}
+            try:
+                checked = ai_inventory.check_change(old, system, clock().date())
+                new = ai_inventory.with_system(
+                    inventory, checked, organization=suite.config.organization, new=old is None
+                )
+                _, warning = ai_inventory.save(
+                    deps.registry, new, by=me, base=one("base"), what=ai_views.describe_change(old, checked)
+                )
+            except ai_inventory.Conflict as e:
+                return again(409, str(e))
+            except ai_inventory.NotEditable as e:
+                return self._html(409, self._page("AI inventory", f"<h1>409</h1><p>{_escape(str(e))}</p>"))
+            except ai_inventory.InvalidInventory as e:
+                return again(400, str(e))
+            if warning:
+                body = ai_views.inventory_html(deps.registry, "", clock().date(), admin=True, notice=warning)
+                return self._html(200, self._page("AI inventory", body))
+            self.send_response(303)  # po POST: GET inwentarza przy zapisanym wpisie
+            self.send_header("location", f"/ai#system-{checked['id']}")
             self.send_header("content-length", "0")
             self.end_headers()
             return None
