@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -122,3 +123,150 @@ def test_ai7_cli_check_and_show(registry: Registry, capsys: pytest.CaptureFixtur
     with pytest.raises(SystemExit) as bad:
         records.main(["inventory", "check"])
     assert bad.value.code == 1 and "niezgodny z kontraktem" in capsys.readouterr().err
+
+
+# --- Zmiana z konsoli (DO4, docs/plan-an15-edycja-inwentarza.md) ---------------------------------------------------
+
+ADMIN = {"sub": "s-adm", "name": "Adm Test"}
+NOW = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+NEW_SYSTEM: dict[str, Any] = {
+    "id": "qa-assist",
+    "name": "qa scenario draft --assist",
+    "kind": "feature",
+    "owner": {"name": "Adm Test", "id": "s-adm"},
+    "status": "planned",
+    "risk": {"class": "unclassified"},
+    "data": {"classes": ["internal"]},
+}
+
+
+@pytest.fixture
+def clocked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
+    monkeypatch.delenv(ai_inventory.ENV_PATH, raising=False)
+    monkeypatch.delenv(service_catalog.ENV_PATH, raising=False)
+    return Registry(tmp_path / "registry", clock=lambda: NOW)
+
+
+def test_ai8_first_save_creates_the_file_with_history(clocked: Registry) -> None:
+    inventory = ai_inventory.with_system(None, NEW_SYSTEM, organization="di", new=True)
+
+    saved, warning = ai_inventory.save(clocked, inventory, by=ADMIN, base="", what="added qa-assist")
+
+    assert warning is None
+    assert saved["organization"] == "di" and saved["updated_at"] == "2026-12-19T12:00:00Z"
+    assert ai_inventory.load(clocked) == saved
+    assert list(yaml.safe_load((clocked.root / ai_inventory.INVENTORY_FILE).read_text(encoding="utf-8"))) == [
+        "organization",
+        "updated_at",
+        "systems",
+    ]
+    [entry] = ai_inventory.history(clocked)
+    assert entry["by"] == ADMIN and entry["what"] == "added qa-assist" and entry["before"] is None
+    assert "qa-assist" in entry["after"]
+
+
+def test_ai9_edit_keeps_the_order_and_ids_are_fixed() -> None:
+    changed = copy.deepcopy(EXAMPLE["systems"][1]) | {"status": "retired"}
+
+    out = ai_inventory.with_system(EXAMPLE, changed, organization="other", new=False)
+
+    assert [s["id"] for s in out["systems"]] == [s["id"] for s in EXAMPLE["systems"]]
+    assert out["systems"][1]["status"] == "retired" and out["organization"] == "ck-global"
+    assert "updated_at" not in out and EXAMPLE["systems"][1]["status"] == "pilot"
+    with pytest.raises(ai_inventory.InvalidInventory, match="already in the inventory"):
+        ai_inventory.with_system(EXAMPLE, changed, organization="ck-global", new=True)
+    with pytest.raises(LookupError, match="no AI system nope"):
+        ai_inventory.with_system(EXAMPLE, changed | {"id": "nope"}, organization="ck-global", new=False)
+
+
+def test_ai10_conflict_and_two_saves_in_one_second(clocked: Registry) -> None:
+    first, _ = ai_inventory.save(
+        clocked, ai_inventory.with_system(None, NEW_SYSTEM, organization="di", new=True), by=ADMIN, base="", what="a"
+    )
+    second, _ = ai_inventory.save(clocked, first, by=ADMIN, base=first["updated_at"], what="b")
+
+    assert second["updated_at"] == "2026-12-19T12:00:01Z"
+    with pytest.raises(ai_inventory.Conflict, match="reload"):
+        ai_inventory.save(clocked, first, by=ADMIN, base=first["updated_at"], what="c")
+    with pytest.raises(ai_inventory.Conflict):
+        ai_inventory.save(clocked, first, by=ADMIN, base="", what="d")
+    assert [e["what"] for e in ai_inventory.history(clocked)] == ["b", "a"]
+
+
+def test_ai11_invalid_inventory_bad_file_and_unknown_service_leave_the_file(clocked: Registry) -> None:
+    in_use = NEW_SYSTEM | {"status": "production"}  # w użyciu bez klasy ryzyka: schemat odrzuca
+    with pytest.raises(ai_inventory.InvalidInventory):
+        ai_inventory.save(
+            clocked, ai_inventory.with_system(None, in_use, organization="di", new=True), by=ADMIN, base="", what="x"
+        )
+    assert not (clocked.root / ai_inventory.INVENTORY_FILE).exists()
+
+    write(clocked, service_catalog.CATALOG_FILE, CATALOG)
+    elsewhere = NEW_SYSTEM | {"runs_in": {"services": ["no-such-service"]}}
+    with pytest.raises(ai_inventory.InvalidInventory, match="no-such-service"):
+        ai_inventory.save(
+            clocked,
+            ai_inventory.with_system(None, elsewhere, organization=CATALOG["organization"], new=True),
+            by=ADMIN,
+            base="",
+            what="x",
+        )
+
+    write(clocked, ai_inventory.INVENTORY_FILE, "systems: [")
+    with pytest.raises(ai_inventory.InvalidInventory, match="YAML"):
+        ai_inventory.save(clocked, EXAMPLE, by=ADMIN, base="", what="x")
+    assert (clocked.root / ai_inventory.INVENTORY_FILE).read_text(encoding="utf-8") == "systems: ["
+    assert ai_inventory.history(clocked) == []
+
+
+def test_ai12_file_outside_the_registry_is_read_only(
+    clocked: Registry, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(ai_inventory.ENV_PATH, str(tmp_path / "elsewhere.yaml"))
+
+    assert ai_inventory.editable() is False
+    with pytest.raises(ai_inventory.NotEditable, match="PDI_AI_INVENTORY"):
+        ai_inventory.save(clocked, EXAMPLE, by=ADMIN, base="", what="x")
+
+
+def test_ai13_changing_the_risk_class_needs_a_basis_and_dates_the_assessment() -> None:
+    today = date(2026, 12, 19)
+    old = EXAMPLE["systems"][0]  # minimal, oceniony 2026-12-10
+    limited = copy.deepcopy(old)
+    limited["risk"]["class"] = "limited"
+
+    assert ai_inventory.check_change(old, limited, today)["risk"]["assessed_at"] == "2026-12-19"
+    own_date = copy.deepcopy(limited)
+    own_date["risk"]["assessed_at"] = "2026-12-18"
+    assert ai_inventory.check_change(old, own_date, today)["risk"]["assessed_at"] == "2026-12-18"
+    no_basis = copy.deepcopy(limited)
+    del no_basis["risk"]["basis"]
+    with pytest.raises(ai_inventory.InvalidInventory, match="risk.basis"):
+        ai_inventory.check_change(old, no_basis, today)
+    # Ta sama klasa: bez wymagań; nowy wpis bez klasy też; powrót do „unclassified” nie wymaga uzasadnienia.
+    assert ai_inventory.check_change(old, copy.deepcopy(old), today) == old
+    assert ai_inventory.check_change(None, NEW_SYSTEM, today) == NEW_SYSTEM
+    back = copy.deepcopy(old)
+    back["risk"] = {"class": "unclassified"}
+    assert ai_inventory.check_change(old, back, today)["risk"] == {"class": "unclassified"}
+    with pytest.raises(ai_inventory.InvalidInventory, match="risk.basis"):
+        ai_inventory.check_change(None, NEW_SYSTEM | {"risk": {"class": "minimal"}}, today)
+
+
+def test_ai14_a_registry_repository_gets_a_commit(clocked: Registry) -> None:
+    import subprocess
+
+    clocked.root.mkdir(parents=True)
+    git = ["git", "-C", str(clocked.root)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "config", "user.email", "t@example.invalid"], check=True)
+    subprocess.run([*git, "config", "user.name", "T"], check=True)
+
+    _, warning = ai_inventory.save(
+        clocked, ai_inventory.with_system(None, NEW_SYSTEM, organization="di", new=True), by=ADMIN, base="", what="a"
+    )
+
+    assert warning is None
+    log = subprocess.run([*git, "log", "--format=%s", "--name-only"], check=True, capture_output=True, text=True)
+    assert "inwentarz AI: a" in log.stdout and ai_inventory.INVENTORY_FILE in log.stdout
+    assert ai_inventory.HISTORY_FILE in log.stdout
