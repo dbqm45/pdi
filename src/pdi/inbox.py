@@ -24,6 +24,7 @@ import json
 import os
 import re
 from datetime import UTC, date, datetime, timedelta
+from importlib import metadata
 from pathlib import Path
 from typing import Any, TypeAlias
 
@@ -47,6 +48,8 @@ from pdi import (
     process,
     quality,
     runs,
+    value,
+    value_store,
     waiting,
 )
 from pdi import pr_state as pr_state_mod
@@ -76,6 +79,8 @@ IMPACT_OUTCOMES = impact.OUTCOMES
 PROBLEM_OUTCOMES = ("accepted", "rejected")
 AUTONOMY_OUTCOMES = ("approved", "rejected")
 CAPTURE_OUTCOMES = ("approved", "rejected")
+VALUE_OUTCOMES = ("approved", "rejected")
+_PROJECT = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # PR cięcia agenta tf po pętli PR (N2): pozycja informacyjna, zamykana bez wpisu w rejestrze (decyzję o scaleniu
 # podejmuje człowiek w GitHubie).
 PR_READY_OUTCOMES = ("reviewed",)
@@ -91,6 +96,7 @@ _DECISION_KIND = {
     "problem": "triage",
     "autonomy": "process",
     "process": "process",
+    "value": "process",
 }
 # Typ decyzji (kontrakt 0.5.0) nadawany przez skrzynkę, gdy szkic go nie podaje; bramki: zob. _decision_type.
 _DECISION_TYPE = {
@@ -98,6 +104,7 @@ _DECISION_TYPE = {
     "problem": "triage",
     "autonomy": autonomy.LEVEL_CHANGE_TYPE,
     "process": process.GATE_CHANGE_TYPE,
+    "value": value.BASELINE_TYPE,
     guardian.KIND: guardian.DECISION_TYPE,
 }
 
@@ -818,6 +825,66 @@ class Inbox:
             created.append({**item, **({"warning": warning} if warning else {})})
         return created
 
+    # --- pomiar wartości (AN3) ---
+
+    def value_report(self, project: str | None = None, *, now: datetime | None = None) -> dict[str, Any]:
+        """Miary wartości M1–M9 (`pdi.value`) dla ośmiu tygodni do chwili `now`, z ShipScope, jeśli ustawiony."""
+        moment = now or self.registry.now()
+        start, end = value.window(moment)
+        flow_data, flow_error = forecast.read_flow(
+            self._shipscope, date.fromisoformat(start), date.fromisoformat(end), get=self._shipscope_get
+        )
+        days, days_error = impact.read_metrics(self._shipscope, start, end, get=self._shipscope_get)
+        return value.report(
+            self.registry.decisions(),
+            self.changes.all(status=None),
+            self.runs.list(),
+            flow_data,
+            days,
+            now=moment,
+            project=project,
+            shipscope_error=flow_error or days_error,
+        )
+
+    def propose_value_baseline(self, project: str | None = None) -> list[Item]:
+        """Pozycja „zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed dzisiaj (DW1, DW5).
+
+        Najwyżej jedna otwarta (na organizację albo projekt) i jedna na dzień; plik baseline'u zapisuje dopiero
+        decyzja człowieka (`decide`, approved), automat nigdy (DW2).
+        """
+        if project is not None and not _PROJECT.match(project):
+            raise InvalidDecision(f"„{project}” nie jest nazwą projektu (małe litery, cyfry i myślniki).")
+        now = self.registry.now()
+        at = _iso(now)
+        frozen_on = at[:10]
+        if any(i["kind"] == "value" and i.get("project") == project for i in self.items()):
+            return []
+        if value_store.path(self.registry.root, frozen_on, project).exists():
+            return []
+        measured = self.value_report(project, now=value.freeze_moment(now))
+        scope = f" projektu {project}" if project else ""
+        item: Item = {
+            "id": f"value-baseline-{frozen_on.replace('-', '')}{f'-{project}' if project else ''}",
+            "kind": "value",
+            "status": "open",
+            "change": None,
+            "source": "pdi",
+            "release": None,
+            "received_at": at,
+            "decision_type": value.BASELINE_TYPE,
+            "frozen_on": frozen_on,
+            "project": project,
+            "measurement": measured,
+            "summary": f"Zamrozić baseline wartości{scope}? {value.describe(measured)}.",
+        }
+        self._dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self._write(item, overwrite=False)
+        except FileExistsError:
+            return []
+        warning = self.registry.commit([self._path(item["id"])], f"inbox {item['id']}: baseline wartości{scope}")
+        return [{**item, **({"warning": warning} if warning else {})}]
+
     # --- terminy (N3, operating model OM1 §4–§5) ---
 
     @property
@@ -959,6 +1026,16 @@ class Inbox:
             raise InvalidDecision(f"Propozycja autonomii wymaga outcome: {' albo '.join(AUTONOMY_OUTCOMES)}.")
         if item["kind"] == "process" and outcome not in AUTONOMY_OUTCOMES:
             raise InvalidDecision(f"Propozycja uproszczenia bramki wymaga outcome: {' albo '.join(AUTONOMY_OUTCOMES)}.")
+        if item["kind"] == "value":
+            if outcome not in VALUE_OUTCOMES:
+                raise InvalidDecision(f"Baseline wartości wymaga outcome: {' albo '.join(VALUE_OUTCOMES)}.")
+            if draft.get("automation"):
+                raise InvalidDecision("Baseline wartości zamraża człowiek, nie automat (DW2) — bez pola automation.")
+            if (
+                outcome == "approved"
+                and value_store.path(self.registry.root, item["frozen_on"], item["project"]).exists()
+            ):
+                raise InvalidDecision(f"Baseline z {item['frozen_on']} już jest zapisany; plik się nie zmienia.")
         if item["kind"] == guardian.KIND and outcome not in guardian.OUTCOMES:
             raise InvalidDecision(f"Przegląd podstawy decyzji wymaga outcome: {' albo '.join(guardian.OUTCOMES)}.")
         if item["kind"] == guardian.KIND and accuracy not in guardian.ACCURACY:
@@ -1008,6 +1085,8 @@ class Inbox:
             extra = {"evidence": [*(draft.get("evidence") or []), autonomy.evidence(item)]}
         if item["kind"] == "process":
             extra = {"evidence": [*(draft.get("evidence") or []), process.evidence(item)]}
+        if item["kind"] == "value":
+            extra = {"evidence": [*(draft.get("evidence") or []), value.evidence(item["measurement"])]}
         if item["kind"] == "capture":
             extra = capture.decision_fields(item, draft)
         if item["kind"] == guardian.KIND:
@@ -1018,6 +1097,8 @@ class Inbox:
             decision_type = autonomy.LEVEL_CHANGE_TYPE
         if item["kind"] == "process":
             decision_type = process.GATE_CHANGE_TYPE
+        if item["kind"] == "value":
+            decision_type = value.BASELINE_TYPE
         record = {
             **draft,
             **extra,
@@ -1063,6 +1144,17 @@ class Inbox:
         if item["kind"] == guardian.KIND and outcome == "reconsider":
             # DM10: „rozważyć ponownie” od razu zakłada zgłoszenie; strażnik go nie paruje (to jego własny wniosek).
             result["problem"] = self.problems.record(guardian.problem_draft(item, decision["id"]), watch=False)
+        if item["kind"] == "value" and outcome == "approved":
+            document = value.baseline_document(
+                item["measurement"],
+                frozen_on=item["frozen_on"],
+                decision=decision["id"],
+                decided_at=at,
+                version=_version(),
+            )
+            written = value_store.write(self.registry.root, document)
+            touched.append(written)
+            result["baseline"] = written.relative_to(self.registry.root).as_posix()
         if new_policy is not None:
             touched.append(autonomy.write_policy(self.registry, new_policy, decision=decision["id"], at=at))
             result["policy"] = new_policy
@@ -1424,6 +1516,14 @@ def _problem_fields(item: Item, draft: Decision) -> dict[str, Any]:
     return {"evidence": [*(draft.get("evidence") or []), {"text": text, "epistemic_status": "observation"}]}
 
 
+def _version() -> str:
+    """Wersja pdi do pliku baseline'u (z pakietu; obraz z poza instalacji — „unknown”)."""
+    try:
+        return metadata.version("pdi")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
 def _decision_type(item: Item, gate: str) -> str | None:
     """Typ decyzji z pozycji skrzynki: bramka etapu flagi → flag.stage_advance, inna bramka → gate.<bramka>.
 
@@ -1443,6 +1543,8 @@ def _tags(item: Item, gate: str, outcome: str | None) -> list[str]:
         return ["autonomy", f"autonomy:{outcome}", f"typ:{item['decision_type']}"]
     if item["kind"] == "process":
         return ["process", f"process:{outcome}", f"bramka:{item['gate']}"]
+    if item["kind"] == "value":
+        return ["value", f"value:{outcome}", *([f"projekt:{item['project']}"] if item.get("project") else [])]
     if item["kind"] == guardian.KIND:
         return ["guardian", f"guardian:{outcome}", f"decyzja:{item['decision']}"]
     if item["kind"] == "problem":

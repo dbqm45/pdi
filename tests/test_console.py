@@ -1230,3 +1230,29 @@ def test_agents_kill_switch_from_the_inbox(registry: Registry) -> None:
         assert _post(f"{url}/agents/pause?t=wrong", {"t": "wrong", "reason": "x"})[0] == 404
     finally:
         server.shutdown()
+
+
+def test_a_value_baseline_is_approved_with_the_button_and_written_once(registry: Registry) -> None:
+    deps = console.Deps(registry, checkout=None)
+    [item] = deps.inbox.propose_value_baseline()
+    server, url = _serve(deps)
+    try:
+        status, body, _ = _get(f"{url}/inbox/{item['id']}?t={TOKEN}")
+        page = body.decode("utf-8")
+        assert status == 200 and "Value baseline" in page and 'value="rejected"' in page
+        status, _ = _post(
+            f"{url}/inbox/{item['id']}/decide?t={TOKEN}",
+            {
+                "t": TOKEN,
+                "loaded_at": item["received_at"],
+                "statement": "Zamrażamy pierwszy baseline wartości.",
+                "why": "Przed pierwszym zespołem pilotażu (DW5).",
+                "outcome": "approved",
+            },
+        )
+        assert status == 200
+        [decided] = Inbox(registry).items(status="decided")
+        assert registry.get(decided["decision"])["decision_type"] == "value.baseline"
+        assert (registry.root / "value" / f"baseline-{item['frozen_on']}.yaml").is_file()
+    finally:
+        server.shutdown()

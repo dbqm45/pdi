@@ -120,33 +120,29 @@ def report(
     ]
     by_day = {str(d.get("date")): d for d in days or []}
 
-    weeks = []
-    for start, end in weeks_span:
-        iso = start.date().isocalendar()
-        in_week = [d for d, at in dated if _in(at, start, end)]
-        automated = [d for d in in_week if d.get("automation")]
+    def period(start: datetime, end: datetime) -> dict[str, Any]:
+        in_span = [d for d, at in dated if _in(at, start, end)]
+        automated = [d for d in in_span if d.get("automation")]
         overturned = [d for d in automated if _overturned_by_human(d, by_id)]
-        drafts = [d for d in in_week if d.get("drafted_by") == "ai" and isinstance(d.get("draft_edited"), bool)]
-        week_outcomes = [o for _, at, o in outcomes if _in(at, start, end)]
-        known = [o for o in week_outcomes if o in OUTCOMES_KNOWN]
-        week_runs = [r for r, at in finished if _in(at, start, end)]
-        reviews = [r["review"] for r in week_runs if isinstance(r.get("review"), dict)]
-        week_changes = [c for c in changes.values() if _in(c["end"], start, end)]
+        drafts = [d for d in in_span if d.get("drafted_by") == "ai" and isinstance(d.get("draft_edited"), bool)]
+        span_outcomes = [o for _, at, o in outcomes if _in(at, start, end)]
+        known = [o for o in span_outcomes if o in OUTCOMES_KNOWN]
+        span_runs = [r for r, at in finished if _in(at, start, end)]
+        reviews = [r["review"] for r in span_runs if isinstance(r.get("review"), dict)]
+        span_changes = [c for c in changes.values() if _in(c["end"], start, end)]
         row: dict[str, Any] = {
-            "week": f"{iso.year}-W{iso.week:02d}",
             "from": start.date().isoformat(),
             "to": (end - timedelta(days=1)).date().isoformat(),
-            "current": start <= now < end,
-            "decisions": len(in_week),
-            "autonomy": _share(len(automated), len(in_week)),
+            "decisions": len(in_span),
+            "autonomy": _share(len(automated), len(in_span)),
             "intervention": _share(len(overturned), len(automated)),
             "drafts_unedited": _share(sum(1 for d in drafts if d["draft_edited"] is False), len(drafts)),
             "not_met": _share(known.count("not_met"), len(known)),
-            "outcome_unknown": week_outcomes.count("unknown"),
+            "outcome_unknown": span_outcomes.count("unknown"),
             "needs_human": _share(sum(1 for v in reviews if v.get("status") == "needs_human"), len(reviews)),
             "ai_verdicts": dict(sorted(Counter(str(v["ai_verdict"]) for v in reviews if v.get("ai_verdict")).items())),
-            "cost_per_change": _median([c["cost"] for c in week_changes]),
-            "cost_without_change": round(sum(_cost(r) for r in week_runs if not r.get("change")), 2),
+            "cost_per_change": _median([c["cost"] for c in span_changes]),
+            "cost_without_change": round(sum(_cost(r) for r in span_runs if not r.get("change")), 2),
             "flow_days": None,
             "cfr": None,
         }
@@ -155,15 +151,23 @@ def report(
                 [float(d) for at, d in flow_items if _in(at, start, end) and isinstance(d, (int, float))]
             )
         if days is not None:
-            week_days = [by_day.get((start + timedelta(days=n)).date().isoformat(), {}) for n in range(7)]
-            deployed = sum(int(d.get("deployments") or 0) for d in week_days)
-            failed = sum(int(d.get("failedDeployments") or 0) for d in week_days)
-            rollbacks = sum(int(d.get("rollbacks") or 0) for d in week_days)
+            span = (end - start).days
+            span_days = [by_day.get((start + timedelta(days=n)).date().isoformat(), {}) for n in range(span)]
+            deployed = sum(int(d.get("deployments") or 0) for d in span_days)
+            failed = sum(int(d.get("failedDeployments") or 0) for d in span_days)
+            rollbacks = sum(int(d.get("rollbacks") or 0) for d in span_days)
             row["cfr"] = _share(failed + rollbacks, deployed + failed)  # jak G7: rollbacki wśród udanych
+        return row
+
+    weeks = []
+    for start, end in weeks_span:
+        iso = start.date().isocalendar()
+        row = {"week": f"{iso.year}-W{iso.week:02d}", **period(start, end), "current": start <= now < end}
         weeks.append(row)
 
     return {
         "weeks": weeks,
+        "total": period(*whole),
         "by_type": _by_type([d for d, at in dated if _in(at, *whole)]),
         "multi_repo": _multi_repo(changes, outcomes, whole),
         "project": project,
@@ -217,4 +221,71 @@ def _multi_repo(
         "share": _share(len(groups["multi"]), total),
         "single": summary(groups["single"]),
         "multi": summary(groups["multi"]),
+    }
+
+
+# --- baseline (krok 2, decyzja DW2) ---
+
+BASELINE_TYPE = "value.baseline"
+
+
+def freeze_moment(now: datetime) -> datetime:
+    """Chwila, z której liczy się baseline: koniec ostatniej pełnej niedzieli (DW1: 8 pełnych tygodni przed dniem
+    zamrożenia, bez bieżącego)."""
+    today = now.astimezone(UTC).date()
+    monday = datetime.combine(today - timedelta(days=today.weekday()), datetime.min.time(), tzinfo=UTC)
+    return monday - timedelta(microseconds=1)
+
+
+def _fmt(measure: dict[str, Any] | None, *, percent: bool = True) -> str:
+    if not measure or measure.get("value") is None:
+        return f"brak danych (podstawa {measure.get('basis', 0) if measure else 0})"
+    shown = f"{round(measure['value'] * 100)}%" if percent else f"{measure['value']}"
+    return f"{shown} (podstawa {measure['basis']})"
+
+
+def describe(measured: dict[str, Any]) -> str:
+    """Najważniejsze liczby całego okna jednym zdaniem: do opisu pozycji w skrzynce i dowodu decyzji."""
+    total, weeks = measured["total"], measured["weeks"]
+    parts = [
+        f"{weeks[0]['week']}–{weeks[-1]['week']}: decyzji {total['decisions']}",
+        f"autonomia {_fmt(total['autonomy'])}",
+        f"interwencja {_fmt(total['intervention'])}",
+        f"szkice bez poprawek {_fmt(total['drafts_unedited'])}",
+        f"skutek not met {_fmt(total['not_met'])}",
+        f"PR oddane człowiekowi {_fmt(total['needs_human'])}",
+        f"mediana kosztu zmiany USD {_fmt(total['cost_per_change'], percent=False)}",
+    ]
+    if total["flow_days"] is not None:
+        parts.append(f"mediana dni przepływu {_fmt(total['flow_days'], percent=False)}")
+    if total["cfr"] is not None:
+        parts.append(f"CFR {_fmt(total['cfr'])}")
+    return ", ".join(parts)
+
+
+def evidence(measured: dict[str, Any]) -> dict[str, str]:
+    """Pomiar z pozycji jako dowód decyzji o zamrożeniu baseline'u."""
+    scope = f" (projekt {measured['project']})" if measured.get("project") else ""
+    missing = measured["shipscope"]["error"]
+    note = f" Bez danych ShipScope: {missing}." if missing else ""
+    return {"text": f"pdi, pomiar wartości AN3{scope}, {describe(measured)}.{note}", "epistemic_status": "observation"}
+
+
+def baseline_document(
+    measured: dict[str, Any], *, frozen_on: str, decision: str, decided_at: str, version: str
+) -> dict[str, Any]:
+    """Treść pliku `value/baseline-<data>.yaml`: okno, wersja pdi, decyzja i miary z podstawą; tylko liczby."""
+    weeks = [{k: v for k, v in w.items() if k != "current"} for w in measured["weeks"]]
+    return {
+        "baseline": frozen_on,
+        "decision": decision,
+        "decided_at": decided_at,
+        "pdi_version": version,
+        "window": {"from": weeks[0]["from"], "to": weeks[-1]["to"], "weeks": [w["week"] for w in weeks]},
+        "project": measured.get("project"),
+        "shipscope": measured["shipscope"],
+        "total": measured["total"],
+        "weeks": weeks,
+        "by_type": measured["by_type"],
+        "multi_repo": measured["multi_repo"],
     }

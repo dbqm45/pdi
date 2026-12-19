@@ -44,6 +44,7 @@ from pdi import (
     sprintdeck,
     stale,
     team_notify,
+    value_store,
 )
 from pdi import topics as decision_topics
 from pdi.changes import ChangeNotFound
@@ -950,6 +951,26 @@ def build_server(
         (najwyżej jedna otwarta na bramkę; po decyzji kolejna dopiero po pełnym nowym oknie). Decyzja człowieka
         przyciskiem w konsoli (approved albo rejected); przebiegu pdi samo nie zmienia."""
         return {"items": open_inbox().propose_process_changes()}
+
+    @server.tool(annotations=_READ)
+    def value_report(project: str | None = None) -> dict[str, Any]:
+        """Pomiar wartości (AN3) za osiem tygodni ISO, od najstarszego: dla każdego tygodnia decisions, autonomy (M1,
+        udział decyzji automatu), intervention (M2, decyzje automatu zastąpione przez człowieka), drafts_unedited (M3),
+        not_met (M4, wśród ocen met/not_met) i outcome_unknown, needs_human (M5, PR oddane człowiekowi) z ai_verdicts,
+        cost_per_change (M6, mediana USD) i cost_without_change, flow_days (M7, z ShipScope) i cfr (M8, z ShipScope);
+        każda miara to {value, basis}, value null bez danych (nigdy 0%). total: te same miary dla całego okna;
+        by_type: autonomia per typ decyzji; multi_repo (M9): zmiany w kilku repo kontra w jednym; baseline: ostatni
+        zamrożony baseline albo null. project zawęża decyzje do projektu. Miary dla systemu, nigdy dla osoby."""
+        inbox = open_inbox()
+        report = inbox.value_report(project)
+        return {**report, "baseline": value_store.latest(inbox.registry.root, project)}
+
+    @server.tool(annotations=_WRITE)
+    def propose_value_baseline(project: str | None = None) -> dict[str, list[dict[str, Any]]]:
+        """Otwiera w skrzynce pozycję kind value „zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed
+        dzisiaj jako dowodem (najwyżej jedna otwarta, jedna na dzień). Plik value/baseline-<data>.yaml zapisuje dopiero
+        decyzja człowieka w konsoli (approved albo rejected); automat nigdy (DW2)."""
+        return {"items": open_inbox().propose_value_baseline(project)}
 
     @server.tool(annotations=_READ)
     def forecast_report() -> dict[str, Any]:
