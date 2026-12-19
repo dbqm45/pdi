@@ -1914,6 +1914,8 @@ def _gate_body(deps: Deps, item_id: str, token: str, viewer: Any, now: datetime)
         f"{_risk_html(item)}{_pin_html(item)}{_owners_html(deps, change)}{_item_tests_html(deps, item)}"
         f"{_choice_html(deps, change) if kind == 'gate' else ''}"
     )
+    if kind == "value" and isinstance(item.get("measurement"), dict):
+        evidence += value_views.evidence_html(item["measurement"])  # AN3: liczby do zamrożenia, nie w nagłówku
     if change and deps.files is not None:
         evidence += f"<h3>Change files</h3>{_files_section(deps, change, token)}"
     evidence_html = f'<section aria-label="Evidence"><h2>Evidence</h2>{evidence}</section>' if evidence else ""
@@ -2894,7 +2896,8 @@ def _value_body(deps: Deps, token: str, params: Mapping[str, str], *, decides: b
         (i for i in deps.inbox.items() if i["kind"] == "value" and i.get("project") == project),
         None,
     )
-    return value_views.page_html(measured, baseline, open_item, decides=decides, token=token)
+    today = deps.registry.now().date().isoformat()
+    return value_views.page_html(measured, baseline, open_item, decides=decides, token=token, today=today)
 
 
 # --- pliki artefaktów i diff ---

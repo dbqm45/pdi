@@ -843,7 +843,8 @@ class Inbox:
             days,
             now=moment,
             project=project,
-            shipscope_error=flow_error or days_error,
+            # nieustawiony ShipScope to nie błąd odczytu: strona mówi „ShipScope not set”, a nie „No data”
+            shipscope_error=(flow_error or days_error) if self._shipscope.url else None,
         )
 
     def propose_value_baseline(self, project: str | None = None) -> list[Item]:
@@ -875,7 +876,8 @@ class Inbox:
             "frozen_on": frozen_on,
             "project": project,
             "measurement": measured,
-            "summary": f"Zamrozić baseline wartości{scope}? {value.describe(measured)}.",
+            # krótko: liczby są w dowodzie decyzji (`value.evidence`) i w tabeli na stronie bramki
+            "summary": f"Zamrozić baseline wartości{scope} ({value.span(measured)})?",
         }
         self._dir.mkdir(parents=True, exist_ok=True)
         try:

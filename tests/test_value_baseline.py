@@ -78,7 +78,8 @@ def test_v17_pdi_proposes_one_baseline_item_with_the_measures_as_evidence(regist
     assert measured["weeks"][0]["week"] == "2026-W35" and measured["weeks"][-1]["week"] == "2026-W42"
     assert measured["total"]["decisions"] == 2
     assert measured["total"]["drafts_unedited"] == {"value": 0.5, "basis": 2}
-    assert "2026-W35–2026-W42" in item["summary"] and "decyzji 2" in item["summary"]
+    assert item["summary"] == "Zamrozić baseline wartości (2026-W35–2026-W42)?"
+    assert "decyzji 2" in value.describe(measured)  # liczby idą do dowodu decyzji, nie do nagłówka
     assert inbox.propose_value_baseline() == []  # jedna otwarta naraz
     assert baseline_files(registry) == []  # bez decyzji nic się nie zapisuje
 
@@ -165,12 +166,13 @@ def test_v23_the_baseline_reads_flow_and_cfr_from_shipscope(registry: Registry) 
     assert total["flow_days"] == {"value": 3.0, "basis": 1} and total["cfr"] == {"value": 0.25, "basis": 4}
     assert item["measurement"]["shipscope"] == {"on": True, "error": None}
     assert all("from=2026-08-24" in url and "to=2026-10-18" in url for url in shipscope.calls)
-    assert "CFR 25% (podstawa 4)" in item["summary"]
+    assert "CFR 25% (podstawa 4)" in value.describe(item["measurement"])
 
 
 def test_v24_without_shipscope_the_baseline_says_so(registry: Registry) -> None:
     [item] = Inbox(registry).propose_value_baseline()
-    assert item["measurement"]["shipscope"]["on"] is False and item["measurement"]["total"]["cfr"] is None
+    assert item["measurement"]["shipscope"] == {"on": False, "error": None}  # nie ustawiony to nie błąd
+    assert item["measurement"]["total"]["cfr"] is None
 
 
 def test_v25_a_project_baseline_counts_only_that_project(registry: Registry) -> None:

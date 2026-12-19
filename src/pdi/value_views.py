@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlencode
 
-from pdi import console_assets
+from pdi import console_assets, value
 
 PROJECT = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DASH = "—"
@@ -71,20 +71,21 @@ def cell(measure: Any, kind: str, *, inline: bool = False) -> str:
     return f'{shown}{" " if inline else "<br>"}<small class="dis-muted">of {_e(basis)}</small>'
 
 
-def _measures_table(measured: dict[str, Any], baseline: dict[str, Any] | None) -> str:
+def _measures_table(measured: dict[str, Any], baseline: dict[str, Any] | None, *, compare: bool = True) -> str:
     weeks = measured["weeks"]
     head = "".join(
         f'<th scope="col"><abbr title="{_e(w["week"])}">{_e(str(w["week"]).split("-")[-1])}</abbr>'
         f"{'<br><small>current</small>' if w.get('current') else ''}</th>"
         for w in weeks
     )
-    head += '<th scope="col">8 weeks</th><th scope="col">Baseline</th>'
+    head += '<th scope="col">8 weeks</th>' + ('<th scope="col">Baseline</th>' if compare else "")
     base_total = (baseline or {}).get("total") or {}
     rows = []
     for key, label, kind in ROWS:
         cells = "".join(f"<td>{cell(w.get(key), kind)}</td>" for w in weeks)
         cells += f"<td><strong>{cell(measured['total'].get(key), kind)}</strong></td>"
-        cells += f"<td>{cell(base_total.get(key), kind) if baseline else DASH}</td>"
+        if compare:
+            cells += f"<td>{cell(base_total.get(key), kind) if baseline else DASH}</td>"
         rows.append(f'<tr><th scope="row">{_e(label)}</th>{cells}</tr>')
     return f'<table><thead><tr><th scope="col">Measure</th>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
 
@@ -128,6 +129,7 @@ def _baseline_card(
     decides: bool,
     token: str,
     project: str | None,
+    today: str,
 ) -> str:
     if baseline is not None:
         window = baseline.get("window") or {}
@@ -148,6 +150,9 @@ def _baseline_card(
             f'<p><a class="dis-btn dis-btn--sm" href="{_e(_link("/gate/" + str(open_item["id"]), token))}">'
             "Open the proposed baseline</a></p>"
         )
+    elif baseline is not None and baseline.get("baseline") == today:
+        # jeden baseline na dzień (plik `baseline-<data>.yaml` się nie zmienia): przycisk dziś nic by nie dał
+        action = "<p><small>Today's baseline is frozen. The next one can be proposed tomorrow.</small></p>"
     elif decides:
         hidden = f'<input type="hidden" name="t" value="{_e(token)}">' if token else ""
         if project:
@@ -179,6 +184,7 @@ def page_html(
     *,
     decides: bool,
     token: str,
+    today: str,
 ) -> str:
     """Treść strony `/value`: stan baseline'u, tabela miar (8 tygodni, całe okno, baseline), M1 per typ i M9."""
     project = measured.get("project")
@@ -197,7 +203,7 @@ def page_html(
         f"ISO weeks in UTC{scope}): how much the agents decide, how often a person corrects them, what a change "
         "costs and how it lands. Each number shows its basis; “—” means no data, never zero. "
         "No names, only the system.</p></div></div>"
-        f"{_baseline_card(baseline, open_item, decides=decides, token=token, project=project)}"
+        f"{_baseline_card(baseline, open_item, decides=decides, token=token, project=project, today=today)}"
         f"{filter_form}"
         "<h2>Measures</h2>"
         f"{_shipscope_note(measured['shipscope'])}"
@@ -206,4 +212,16 @@ def page_html(
         f"{_by_type_table(measured['by_type'])}"
         "<h2>Changes across repositories (M9)</h2>"
         f"{_multi_repo_table(measured['multi_repo'])}"
+    )
+
+
+def evidence_html(measured: dict[str, Any]) -> str:
+    """Pomiar z pozycji „zamrozić baseline?” jako dowód na stronie bramki: te same miary co na `/value`, bez
+    kolumny baseline'u (to on jest zatwierdzany), i stan ShipScope z chwili pomiaru."""
+    scope = f", project {_e(measured['project'])}" if measured.get("project") else ""
+    # okno baseline'u to pełne tygodnie przed dniem propozycji: żaden nie jest „bieżący” (jak w pliku baseline'u)
+    frozen = {**measured, "weeks": [{k: v for k, v in w.items() if k != "current"} for w in measured["weeks"]]}
+    return (
+        f"<h3>Measures to freeze ({_e(value.span(measured))}{scope})</h3>"
+        f"{_shipscope_note(measured.get('shipscope') or {})}{_measures_table(frozen, None, compare=False)}"
     )
