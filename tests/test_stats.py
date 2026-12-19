@@ -86,5 +86,5 @@ def test_the_value_section_names_the_latest_baseline_and_missing_shipscope(tmp_p
     )
     lines = _value_lines(summarize(reg)["value"])
     assert lines[0].startswith("Wartość (AN3): ") and "decyzji 0" in lines[0]
-    assert any("bez danych ShipScope" in line for line in lines)
+    assert "  bez ShipScope (M7, M8): nie ustawiony (PDI_SHIPSCOPE_URL, PDI_SHIPSCOPE_TOKEN)" in lines
     assert lines[-1] == "  baseline: 2026-12-14 (okno 2026-10-26–2026-12-20, decyzja DEC-9)"

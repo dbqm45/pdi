@@ -244,11 +244,17 @@ def _fmt(measure: dict[str, Any] | None, *, percent: bool = True) -> str:
     return f"{shown} (podstawa {measure['basis']})"
 
 
+def span(measured: dict[str, Any]) -> str:
+    """Okno pomiaru jako „2026-W43–2026-W50”."""
+    weeks = measured["weeks"]
+    return f"{weeks[0]['week']}–{weeks[-1]['week']}"
+
+
 def describe(measured: dict[str, Any]) -> str:
     """Najważniejsze liczby całego okna jednym zdaniem: do opisu pozycji w skrzynce i dowodu decyzji."""
-    total, weeks = measured["total"], measured["weeks"]
+    total = measured["total"]
     parts = [
-        f"{weeks[0]['week']}–{weeks[-1]['week']}: decyzji {total['decisions']}",
+        f"{span(measured)}: decyzji {total['decisions']}",
         f"autonomia {_fmt(total['autonomy'])}",
         f"interwencja {_fmt(total['intervention'])}",
         f"szkice bez poprawek {_fmt(total['drafts_unedited'])}",

@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-18 · **Źródło:** [plan budowy suity, AN3](plan-budowy-suity.md) · **Zależy od:** D2 (indeks decyzji,
 zrobione), A3 (licznik akceptacji), G7 (kolejka a jakość), G3 (prognoza i czas przepływu) · **Stan:** przyjęty 2026-12-18
-(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–3 zrobione (`src/pdi/value.py`,
+(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–4 zrobione (`src/pdi/value.py`,
 `src/pdi/value_store.py`, `src/pdi/value_views.py`).
 
 ## Cel
@@ -126,3 +126,16 @@ Registry (później), koszt modelu organizacji z bramki (pdi widzi tylko `cost_u
   przy otwartej pozycji strona pokazuje link do niej zamiast przycisku. `pdi-stats` ma sekcję „Wartość (AN3)” z
   `describe()` i ostatnim baseline'em (zegar ścienny, jak strażnik). Testy `tests/test_value_views.py` (V-26–V-31), wpis
   w `tests/test_stats.py` i strony `/value` (lokalnie i viewer w suicie) w teście przeglądarki z axe-core.
+- **Krok 4 (2026-12-19, na żywo):** lokalny rejestr z 24 decyzjami z ośmiu tygodni (trzy typy, co trzecia przez
+  automat, jedna zastąpiona decyzją człowieka, część w projekcie `billing`), prawdziwy `pdi-receiver` z podpisanymi
+  zdarzeniami tf `run.started`/`run.finished` dla 12 zmian (co czwarta w dwóch repozytoriach, `cost_usd`, przegląd PR
+  z `needs_human` i `ai_verdict`, jeden przebieg bez zmiany), oceny skutku i atrapa ShipScope (`/flow`, `/metrics`) z
+  tokenem. Odbiornik przyjął wszystkie zdarzenia dopiero po sprawdzeniu kontraktu (wcześniej odrzucił
+  `ai_verdict: approve` spoza `approved`/`needs_attention`/`rejected`). W przeglądarce: `/value` → Propose baseline →
+  strona bramki → Approve → plik `value/baseline-<data>.yaml` dopiero po decyzji, dla organizacji i dla projektu;
+  `pdi-stats` z ShipScope i bez niego. Poprawione po sprawdzeniu: nagłówek pozycji jest krótki („Zamrozić baseline
+  wartości (2026-W43–2026-W50)?”), a liczby stoją na stronie bramki jako dowód (tabela miar okna bez kolumny Baseline
+  i bez „current”, `value_views.evidence_html`) i nadal w dowodzie zapisanej decyzji (`value.evidence`); po dzisiejszym
+  baseline'ie `/value` mówi „Today's baseline is frozen” zamiast przycisku, który nic by nie dał; nieustawiony ShipScope
+  to stan „ShipScope not set”, a nie błąd „No data from ShipScope” (`pdi-stats`: „bez ShipScope (M7, M8): nie
+  ustawiony”). Testy V-32, V-33. Uwaga: decyzja `value.baseline` sama liczy się w M1 jak każda decyzja człowieka.

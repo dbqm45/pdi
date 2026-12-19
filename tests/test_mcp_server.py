@@ -506,7 +506,7 @@ async def test_process_tools_without_history(server: Any) -> None:
 async def test_value_tools_report_the_weeks_and_open_one_baseline_item(server: Any) -> None:
     report = await call(server, "value_report", {})
     assert len(report["weeks"]) == 8 and report["total"]["decisions"] == 0 and report["baseline"] is None
-    assert report["shipscope"]["on"] is False and "PDI_SHIPSCOPE_URL" in report["shipscope"]["error"]
+    assert report["shipscope"] == {"on": False, "error": None}  # nie ustawiony to nie błąd odczytu
 
     [item] = (await call(server, "propose_value_baseline", {}))["items"]
     assert item["kind"] == "value" and item["decision_type"] == "value.baseline"

@@ -52,6 +52,8 @@ def _value_lines(v: dict[str, Any]) -> list[str]:
     lines = [f"Wartość (AN3): {value.describe(r)}"]
     if r["shipscope"]["error"]:
         lines.append(f"  bez danych ShipScope (M7, M8): {r['shipscope']['error']}")
+    elif not r["shipscope"]["on"]:
+        lines.append("  bez ShipScope (M7, M8): nie ustawiony (PDI_SHIPSCOPE_URL, PDI_SHIPSCOPE_TOKEN)")
     if b is None:
         lines.append("  baseline: jeszcze nie zamrożony (strona /value albo narzędzie MCP propose_value_baseline)")
     else:
