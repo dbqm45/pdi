@@ -1,9 +1,11 @@
 """Odbiornik zdarzeń (G1.5, F4): `POST /events/<nadawca>` → skrzynka pdi (`pdi.inbox`).
 
 Nadawcy: `shipscope` (nagłówki `X-ShipScope-*`, jak wysyła ShipScope), `tf`, `ci_for_sdlc` i `di-quality` (DI Quality,
-tylko `tests.completed`, kontrakt 0.28.0) i `di-channels` (DI Channels, tylko `problem.reported`, kontrakt 0.31.0)
+tylko `tests.completed`, kontrakt 0.28.0), `di-channels` (DI Channels, tylko `problem.reported`, kontrakt 0.31.0)
+i `monitor` (dowolny monitoring organizacji, tylko `incident.opened` i `incident.resolved`, kontrakt 0.41.0, AN2)
 (`X-PDI-*`). Sekrety: `PDI_SHIPSCOPE_SIGNING_SECRET`, `PDI_TF_SIGNING_SECRET`,
-`PDI_CI_FOR_SDLC_SIGNING_SECRET`, `PDI_DI_QUALITY_SIGNING_SECRET`, `PDI_DI_CHANNELS_SIGNING_SECRET`. Podpis
+`PDI_CI_FOR_SDLC_SIGNING_SECRET`, `PDI_DI_QUALITY_SIGNING_SECRET`, `PDI_DI_CHANNELS_SIGNING_SECRET`,
+`PDI_MONITOR_SIGNING_SECRET`. Podpis
 wszędzie ten sam: `v1=<hex HMAC-SHA256(sekret nadawcy, "<timestamp>.<body>")>`. Ścieżka nadawcy bez ustawionego
 sekretu odpowiada 404. `GET /events/<nadawca>` z nagłówkiem `<prefiks>-event: ping` i podpisem nad pustą treścią
 odpowiada 200: tak ShipScope sprawdza połączenie z pdi (Settings → pdi, co godzinę). Dziennik działań agentów
@@ -56,6 +58,7 @@ SENDERS = {
     "ci_for_sdlc": ("PDI_CI_FOR_SDLC_SIGNING_SECRET", "x-pdi"),
     "di-quality": ("PDI_DI_QUALITY_SIGNING_SECRET", "x-pdi"),
     "di-channels": ("PDI_DI_CHANNELS_SIGNING_SECRET", "x-pdi"),
+    "monitor": ("PDI_MONITOR_SIGNING_SECRET", "x-pdi"),
 }
 MAX_BODY = 64 * 1024
 MAX_AUDIT_BODY = 512 * 1024  # paczka do agent_audit.MAX_BATCH wpisów
@@ -146,6 +149,8 @@ def make_server(
                 answer["problem"] = result["problem"]
             if "execution_id" in result:  # tests.completed: który przebieg testów pdi zapisał
                 answer["execution_id"] = result["execution_id"]
+            if "incident" in result:  # incident.*: numer INC (powtórka tego samego source_id zwraca ten sam)
+                answer["incident"] = result["incident"]
             self._answer(202 if result["status"] == "created" else 200, answer)
 
         def do_GET(self) -> None:  # noqa: N802

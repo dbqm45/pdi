@@ -30,6 +30,7 @@ SCHEMA_NAMES = (
     "ai_inventory",
     "agent_audit_event",
     "model_connection",
+    "incident",
 )
 # Schematy plików zestawu wzorcowego kształtu historyjki (dla testów tf i ci_for_sdlc, nie dla wymiany danych).
 FIXTURE_SCHEMAS = {

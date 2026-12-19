@@ -481,7 +481,9 @@ def test_find_filters_by_source_app_and_links_to_the_original(registry: Registry
 
 
 def test_suite_apps_are_the_event_sources_of_the_contract() -> None:
-    from pdi import contract
+    from pdi import contract, incidents
     from pdi.registry import SUITE_APPS
 
-    assert list(SUITE_APPS) == contract.load("event")["properties"]["source"]["enum"]
+    # Monitoring organizacji (incydenty, kontrakt 0.41.0) wysyła zdarzenia, ale nie jest aplikacją suity.
+    sources = contract.load("event")["properties"]["source"]["enum"]
+    assert [*SUITE_APPS, incidents.SENDER] == sources
