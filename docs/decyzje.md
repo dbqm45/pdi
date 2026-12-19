@@ -98,6 +98,13 @@ prowadzony ręcznie; po zbudowaniu — pierwsze wpisy do przeniesienia.
 | DW3 | 2026-12-18 | **Zakres miar wartości (AN3, V3):** cała organizacja (rejestr), z filtrem projektu dla decyzji, które mają `project`. | przyjęte z rekomendacją planu | [plan](plan-an3-pomiar-wartosci.md) |
 | DW4 | 2026-12-18 | **Zmiana w kilku repo (AN3, V4):** gdy jej zakończone przebiegi mają więcej niż jedno `repo`; zmiany bez `repo` w przebiegach są poza porównaniem. | przyjęte z rekomendacją planu | [plan](plan-an3-pomiar-wartosci.md) |
 | DW5 | 2026-12-18 | **Pierwszy baseline (AN3, V5):** przed pierwszym zespołem pilotażu, z danych z ostatnich 8 tygodni; przy małej podstawie zostaje zapisany z nią, strona to pokazuje. | przyjęte z rekomendacją planu | [plan](plan-an3-pomiar-wartosci.md) |
+| DO1 | 2026-12-19 | **Repozytorium faz agentów (`PDI_DISPATCH_REPO`):** `dbqm45/sprintdeck`. Tam po decyzji na bramce pdi uruchamia fazę tf (`sdlc-phase.yml`). Inne repozytoria dalej wysyłają do pdi zdarzenia i decyzje; fazy uruchamiane automatycznie w kilku repozytoriach (repozytorium z danych zmiany) to osobny krok, gdy będzie drugi produkt. | sprintdeck już jest pilotem z testami qa w CI; dziś żadne repo nie ma `sdlc-phase.yml`, a pdi zna jedno repo faz | rozmowa 2026-12-19 |
+| DO2 | 2026-12-19 | **Odbiorca tokenu modelu osobny dla organizacji (`di-model-gateway:<alias>`):** odłożony, dopóki na jednej instalacji nie ma drugiej organizacji z własnym gatewayem. | serwer suity ma jedną organizację (`di`); ograniczenie opisane w `docs/gateway-modelu.md` di-identity | rozmowa 2026-12-19 |
+| DO3 | 2026-12-19 | **Zmiana klucza podpisu realmu suity:** polecenie w `configure` DI Identity (nowy klucz najpierw tylko w JWKS, podpisuje po co najmniej godzinie, stary pasywny, dopóki żyje najdłuższy token), przed podłączeniem pierwszego prawdziwego gatewaya modelu. | dziś realm ma jeden klucz od uruchomienia; ręczna zmiana w konsoli Keycloak jest zakazana | rozmowa 2026-12-19 |
+| DO4 | 2026-12-19 | **Inwentarz AI zmienia w konsoli tylko admin** organizacji w DI Decision; pozostałe role czytają. | inwentarz to rejestr zgodności (Akt o AI), nie praca zespołu | rozmowa 2026-12-19 |
+| DO5 | 2026-12-19 | **AN16 (uprawnienia agentów na poziomie organizacji) po AN8**, przed pilotażem w kilku repozytoriach. | dziś wystarcza autonomia per repo; macierz agent → system → operacja potrzebna, gdy agentów będzie więcej | rozmowa 2026-12-19 |
+| DO6 | 2026-12-19 | **D-P6: instrukcje agentów po angielsku** (`CLAUDE.md`, szablony i skille tf), jak kod, commity i interfejsy; dokumenty dla ludzi zostają po polsku tam, gdzie są dziś. | jedna reguła dla `repo-standard-check`; suita ma być SaaS | [plan programu AI](plan-program-ai-wg-aplikacji.md), D-P6 |
+| DO7 | 2026-12-19 | **G8: bez zewnętrznego narzędzia incydentów.** Incydent przychodzi ogólnym podpisanym webhookiem albo jest zapisywany w pdi (otwarcie, rozwiązanie, powiązane wdrożenie i zmiana); z tego MTTR i domknięcie AN2. | właściciel nie używa PagerDuty, Opsgenie, Jira Service Management ani incident.io | [plan budowy suity, AN2](plan-budowy-suity.md) |
 
 Otwarte (stan 2026-11-03), z rekomendacjami w [planie jednego flow §9](plan-jeden-flow-sdlc.md#9-decyzje-do-podjęcia) i [planie automatyzacji](plan-automatyzacja-i-konsola.md):
 
@@ -108,6 +115,6 @@ Otwarte (stan 2026-11-03), z rekomendacjami w [planie jednego flow §9](plan-jed
 - **DA3** — gdzie żyje konsola; DZ14 i Z3-lokalnie idą zgodnie z rekomendacją (w pdi), ale decyzja nie jest zapisana.
 - **DA5** — czy rozmowa w konsoli może zatwierdzać decyzje (rekomendacja: tylko jawnym przyciskiem).
 - **DA6** — kto wykonuje zmianę etapu flagi (rekomendacja: adapter dostawcy flag albo PR do pliku flag przez tf).
-- **G5** (narzędzie analityki produktu) i **G8** (narzędzie incydentów), **D-F3** (plik Figmy do próby).
+- **G5** (narzędzie analityki produktu) i **D-F3** (plik Figmy do próby); ~~**G8**~~ rozstrzygnięte 2026-12-19 (DO7).
 
 Decyzje blokujące krok 1 dokumentu 14 — podjęte.
