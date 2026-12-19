@@ -759,6 +759,7 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR i nowych zgłoszeń |
 | **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
+| **AI inventory** | systemy AI organizacji z klasą ryzyka wg Aktu o AI (zakładka Inventory), działania agentów (Agent log) i historia zmian inwentarza (Changes); dodaje i zmienia systemy tylko rola `admin` (niżej) |
 | Change trace jednej zmiany (`/trace/CHG-n`, z karty) | droga zmiany jako kroki ze stanem (Trace: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena skutku), decyzje o zmianie (Decisions on this change), cięcia i PR-y, pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop); gdy zmiana czeka na decyzję, czarny przycisk prowadzi na stronę bramki |
 | Strona bramki (`/gate/<id>`, z karty w skrzynce, z tablicy Now i z powiadomienia) | jedna sprawa do decyzji: wybór, uzasadnienie, kto decyduje, termin, dowody; dla roli viewer bez formularza |
 
@@ -807,6 +808,35 @@ Baseline zamraża człowiek:
 
 Pierwszy baseline zamroź przed pierwszym zespołem pilotażu (DW5). Agent widzi te same liczby w narzędziu
 `value_report`, a `pdi-stats` drukuje je w sekcji „Wartość (AN3)”.
+
+### Inwentarz AI
+
+Strona **AI inventory** (grupa Team) to lista systemów AI organizacji: funkcji, agentów, skilli, promptów i modeli,
+z właścicielem, etapem (planned, pilot, production, retired), klasą ryzyka wg Aktu o AI i danymi, na których
+pracują. Czyta ją każda rola; zmienia tylko `admin` organizacji (decyzja DO4).
+
+Jak dodać albo zmienić system (rola `admin`):
+1. Na stronie **AI inventory** kliknij **Add AI system** albo **Edit** przy systemie.
+2. Wypełnij formularz: identyfikator (tylko przy nowym; potem się nie zmienia), nazwę, rodzaj, wersję i opis;
+   właściciela i zastępcę z listy osób organizacji; gdzie działa (aplikacje, usługi z katalogu, repozytoria, modele); etap; klasę
+   ryzyka z podstawą i datą następnego przeglądu; klasy danych. Źródła wiedzy formularz pokazuje, ale ich nie zmienia:
+   są w pliku `ai-inventory.yaml` w rejestrze.
+3. Kliknij **Save**. Konsola wraca do inwentarza i pokazuje zapisany system.
+
+Co może pójść inaczej:
+- **Zmiana klasy ryzyka bez podstawy** wraca do formularza z prośbą o podstawę. Data oceny ustawia się sama na dziś.
+- **Ktoś zapisał inwentarz w międzyczasie:** formularz wraca z komunikatem, żeby przeładować stronę. Wpisane
+  wartości widać jeszcze na ekranie, ale tej wersji formularza już nie zapiszesz: zanotuj swoje zmiany, otwórz
+  system ponownie (**Edit**), sprawdź cudzą zmianę i wpisz swoje jeszcze raz.
+- **Błąd w danych** (np. usługa spoza katalogu, system w pilotażu bez klasy ryzyka): formularz wraca z listą
+  problemów, nic się nie zapisuje.
+- **„Saved, but the git commit failed”:** zmiana jest w pliku, ale nie w historii gita rejestru; powiedz
+  administratorowi serwera.
+- Systemu się nie usuwa: ustaw etap **retired**. Gdy inwentarz pochodzi z pliku wskazanego przez administratora
+  serwera (`PDI_AI_INVENTORY`), konsola go nie zmienia i mówi to w stopce.
+
+Zakładka **Changes** pokazuje ostatnie 20 zmian: kiedy, kto i co (dodany system, zmienione pola, zmiana etapu i klasy
+ryzyka). Każda zmiana jest też commitem w rejestrze.
 
 ### Autonomia
 

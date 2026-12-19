@@ -117,8 +117,16 @@ a system spoza inwentarza jest zapisywany i liczony w `unknown_ai_system`. `audi
 klasa ryzyka z decyzją, dane, właściciel, gdzie działa, modele, liczba wpisów w dzienniku) i listą systemów, które są
 w dzienniku, a nie w inwentarzu; zakładka „Agent log” (`/ai/log`) z filtrami (agent, system, zmiana, miesiąc, wynik)
 i najnowszymi 200 wpisami (model, działanie, cel, wynik, kto zatwierdził albo poziom autonomii, link do śladu zmiany)
-oraz liczbą działań `execute` bez zatwierdzenia. Inwentarz zmienia się w pliku w rejestrze, a klasa ryzyka przez
-decyzję w rejestrze; edycja inwentarza w konsoli tylko dla admina to następny krok.
+oraz liczbą działań `execute` bez zatwierdzenia. Inwentarz zmienia w konsoli tylko admin organizacji (decyzja DO4,
+plan [`docs/plan-an15-edycja-inwentarza.md`](docs/plan-an15-edycja-inwentarza.md)): **Add AI system**
+(`/ai/systems/new`) i **Edit** przy systemie (`/ai/systems/<id>`) otwierają formularz (system, odpowiedzialność, gdzie
+działa, klasa ryzyka z podstawą, dane); właściciel i zastępca to osoby organizacji, identyfikator nie zmienia się po
+utworzeniu, a źródła wiedzy zostają, jak są w pliku. Zapis (`ai_inventory.save()`) sprawdza schemat i katalog usług,
+odrzuca zmianę na nieaktualnej wersji pliku (409, „reload it”), zmianę klasy ryzyka przyjmuje tylko z podstawą
+i ustawia datę oceny, zapisuje plik, dopisuje wiersz do `ai-inventory-history.jsonl` i robi commit w rejestrze; gdy
+commit się nie uda, konsola mówi to wprost, a zmiana zostaje w pliku. Zakładka „Changes” (`/ai/changes`, każda rola)
+pokazuje ostatnie 20 zmian: kto, kiedy, co (dodany system, zmienione pola, etap i klasa ryzyka przed i po). Inwentarz
+z `PDI_AI_INVENTORY` jest tylko do odczytu, tak jak zły plik (409). Pozostałe role czytają.
 
 **Model organizacji dla drugiego przeglądu (AN14, kontrakt 0.40.1, decyzja DS5).** Drugi przegląd wymagań
 i architektury (N1, `second_review.py` fabryki) biegnie w przebiegu fazy, który nie ma sekretu suity. Pyta więc
