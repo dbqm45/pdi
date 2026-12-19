@@ -1,7 +1,8 @@
 # AN3 — pomiar wartości i baseline — plan
 
 **Data:** 2026-12-18 · **Źródło:** [plan budowy suity, AN3](plan-budowy-suity.md) · **Zależy od:** D2 (indeks decyzji,
-zrobione), A3 (licznik akceptacji), G7 (kolejka a jakość), G3 (prognoza i czas przepływu) · **Stan:** plan do akceptacji.
+zrobione), A3 (licznik akceptacji), G7 (kolejka a jakość), G3 (prognoza i czas przepływu) · **Stan:** przyjęty 2026-12-18
+(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); krok 1 zrobiony (`src/pdi/value.py`).
 
 ## Cel
 
@@ -43,11 +44,11 @@ danych. Każda miara pokazuje swoją podstawę (np. „12 decyzji”), żeby ma�
 | M2 | Interwencja | decyzje automatu zastąpione później decyzją człowieka (`superseded`) / decyzje automatu | decyzje | samo weto w oknie weta nie zostawia dziś śladu w rejestrze; do tego czasu M2 liczy tylko zastąpienia |
 | M3 | Szkice bez poprawek | szkice AI z `draft_edited: false` / szkice AI ze znanym `draft_edited` | decyzje, A3 | brak |
 | M4 | Skutek nieosiągnięty | oceny `not_met` / oceny `met` + `not_met` | stan zmian | brak; `unknown` pokazane osobno |
-| M5 | Rundy poprawek | średnia rund poprawek na cięcie; udział cięć, które doszły do limitu | `pr_loop` | brak |
+| M5 | PR oddane człowiekowi | przebiegi z PR w stanie `needs_human` / przebiegi z PR; obok werdykty przeglądu AI | `review` w `run.finished` | liczba rund jest tylko w lokalnym logu pętli PR, nie na serwerze (zob. niżej) |
 | M6 | Koszt na zmianę | suma `cost_usd` zakończonych przebiegów z tym samym `change`, mediana w tygodniu zamknięcia zmiany | przebiegi | przebiegi bez `change` (np. ręczne) liczone osobno, nie gubione |
 | M7 | Czas przepływu | mediana dni od pierwszego commita do pierwszego PROD | ShipScope `/flow` | bez ShipScope puste, z powodem bez tokenu |
 | M8 | CFR | (nieudane + rollbacki) / (udane + nieudane) na PROD | ShipScope `/metrics`, jak G7 | MTTR czeka na G8 (AN2) |
-| M9 | Zmiany w kilku repo | zmiany, których przebiegi mają więcej niż jedno `repo` / zmiany z przebiegami; dla obu grup osobno M4, M5 i rollbacki | przebiegi, stan zmian | definicja z przebiegów (decyzja V4) |
+| M9 | Zmiany w kilku repo | zmiany, których przebiegi mają więcej niż jedno `repo` / zmiany z przebiegami; dla obu grup osobno M4, M5 i mediana kosztu | przebiegi, stan zmian | definicja z przebiegów (decyzja V4); bez rollbacków (zob. niżej) |
 
 M9 odpowiada na pytanie z notatki z 2026-12-11 (ModulithBench), czy wielorepo jest u nas realnym kosztem. Wynik
 porównuje dwie grupy zmian i nie rozstrzyga niczego sam: przy kilku zmianach w grupie strona mówi „za mało danych”.
@@ -96,3 +97,17 @@ porównuje dwie grupy zmian i nie rozstrzyga niczego sam: przy kilku zmianach w 
 
 Poza zakresem: MTTR (AN2, czeka na G8), hotfiksy (ShipScope ich nie odróżnia, jak w G7), księga wartości w DI AI
 Registry (później), koszt modelu organizacji z bramki (pdi widzi tylko `cost_usd` przebiegów).
+
+## Co wyszło przy wykonaniu
+
+- **Krok 1 (2026-12-18):** `src/pdi/value.py` (`report`, `window`), testy `tests/test_value.py` (V-01–V-14) napisane
+  przed kodem. Każda miara to `{"value", "basis"}`; bez danych `value` jest None, nigdy 0%.
+- **M5 zmienione:** rundy poprawek zapisuje dziś tylko lokalny przebieg (`*.pr_loop.json` obok logu,
+  `dispatch_local`), na serwer nie trafiają. Serwer zna z `run.finished` stan przeglądu PR (`review.status`, w tym
+  `needs_human` po limicie rund) i werdykt przeglądu AI (`ai_verdict`). M5 to udział PR oddanych człowiekowi; liczba
+  rund wróci, gdy tf zacznie ją wysyłać w zdarzeniu (osobny krok w kontrakcie).
+- **M6:** tydzień zmiany to tydzień końca jej ostatniego zakończonego przebiegu (zmiana nie musi dojść do oceny
+  skutku, by mieć koszt). Przebiegi bez `change` są sumowane osobno (`cost_without_change`).
+- **M9 bez rollbacków:** ShipScope podaje rollbacki dziennie dla całego PROD, nie dla zmiany. Grupy porównują skutek
+  (M4), PR oddane człowiekowi (M5) i medianę kosztu; grupa ma `enough`, gdy liczy co najmniej 5 zmian.
+
