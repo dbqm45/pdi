@@ -34,6 +34,7 @@ MENU_ICONS = {
     "discuss": '<path d="M5 5h14v11h-8l-5 4v-4H5z"/>',
     "drafts": '<path d="M7 4h7l4 4v12H7z"/><path d="M14 4v4h4"/>',
     "flow": '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+    "value": '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M3 20h18"/><path d="M19 4l-3 3"/>',
     "connect": '<path d="M9 7V3"/><path d="M15 7V3"/><path d="M6 7h12v5a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
     "operating-model": '<path d="M9 4h6v4H9z"/><path d="M4 16h6v4H4z"/><path d="M14 16h6v4h-6z"/>'
     '<path d="M12 8v4"/><path d="M7 16v-2h10v2"/>',

@@ -757,6 +757,7 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
 | **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR i nowych zgłoszeń |
+| **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
 | Change trace jednej zmiany (`/trace/CHG-n`, z karty) | droga zmiany jako kroki ze stanem (Trace: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena skutku), decyzje o zmianie (Decisions on this change), cięcia i PR-y, pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop); gdy zmiana czeka na decyzję, czarny przycisk prowadzi na stronę bramki |
 | Strona bramki (`/gate/<id>`, z karty w skrzynce, z tablicy Now i z powiadomienia) | jedna sprawa do decyzji: wybór, uzasadnienie, kto decyduje, termin, dowody; dla roli viewer bez formularza |
@@ -781,6 +782,25 @@ Na stronie **Flow** tabela „Queue and quality” pokazuje ostatnie 8 tygodni:
 Jeśli w ostatnim pełnym tygodniu kolejka i CFR wzrosły razem, nad tabelą pojawia się podpowiedź „przegląd może nie
 nadążać”. To temat do rozmowy, nie alarm, i dotyczy całego zespołu, nie osób. Bez połączenia z ShipScope kolumny
 wdrożeń są puste, a strona mówi dlaczego. Agent widzi to samo w narzędziu `flow_quality`.
+
+### Wartość i baseline
+
+Strona **Value** (grupa Team) odpowiada na pytanie, czy suita pomaga: osiem ostatnich tygodni ISO, kolumna „8 weeks”
+dla całego okna i kolumna „Baseline” z ostatnim zamrożonym pomiarem. Przy każdej liczbie jest jej podstawa („of 12”),
+żeby mała próba była widoczna od razu; „—” znaczy brak danych, nigdy zero. Pole **Project** zawęża decyzje do jednego
+projektu. Niżej autonomia per typ decyzji i porównanie zmian w jednym i w kilku repozytoriach (przy mniej niż 5
+zmianach w grupie: „Too few data”). Czas przepływu i CFR pochodzą z ShipScope; bez połączenia są puste, a strona mówi
+dlaczego. Liczby dotyczą systemu, nie osób: strona nie pokazuje nazwisk ani treści decyzji.
+
+Baseline zamraża człowiek:
+1. Na stronie **Value** kliknij **Propose baseline** (rola `editor` albo `admin`). W Skrzynce pojawia się sprawa
+   „Zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed dzisiaj jako dowodem.
+2. Na stronie bramki wybierz **approved** albo **rejected** i podaj uzasadnienie. Dopiero zatwierdzenie zapisuje plik
+   `value/baseline-<data>.yaml` w rejestrze; plik się nie zmienia, kolejny baseline to nowy plik.
+3. Strona **Value** porównuje odtąd bieżące tygodnie z tym baseline'em.
+
+Pierwszy baseline zamroź przed pierwszym zespołem pilotażu (DW5). Agent widzi te same liczby w narzędziu
+`value_report`, a `pdi-stats` drukuje je w sekcji „Wartość (AN3)”.
 
 ### Autonomia
 

@@ -5,8 +5,9 @@ from typing import Any
 
 import pytest
 
+from pdi import value, value_store
 from pdi.registry import Registry
-from pdi.stats import main, summarize
+from pdi.stats import _value_lines, main, summarize
 
 Draft = Callable[..., dict[str, Any]]
 
@@ -60,6 +61,8 @@ def test_cli_prints_summary(
     assert "Autonomia" in out and "finding.auto_close: poziom 3" in out
     assert "Prognozy (G3): 0, z wynikiem 0" in out
     assert "Szkice z rozmów (A5): wystawione 0" in out
+    assert "Wartość (AN3): " in out and ", autonomia " in out  # osiem tygodni do dziś (zegar ścienny)
+    assert "baseline: jeszcze nie zamrożony" in out
 
 
 def test_summary_counts_per_project(tmp_path: Path, make_draft: Draft) -> None:
@@ -69,3 +72,19 @@ def test_summary_counts_per_project(tmp_path: Path, make_draft: Draft) -> None:
     reg.record(make_draft(statement="C."))
 
     assert summarize(reg)["projects"] == {"sklep": 2, "_ogolne": 1}
+
+
+def test_the_value_section_names_the_latest_baseline_and_missing_shipscope(tmp_path: Path) -> None:
+    """AN3 krok 3: sekcja „Wartość” w `pdi-stats` — miary jak na stronie /value i ostatni zamrożony baseline."""
+    reg = registry_at(tmp_path, *[datetime(2026, 10, 26, 9, tzinfo=UTC)] * 3)
+    measured = value.report([], [], [], None, None, now=datetime(2026, 12, 18, tzinfo=UTC), shipscope_error="brak")
+    value_store.write(
+        reg.root,
+        value.baseline_document(
+            measured, frozen_on="2026-12-14", decision="DEC-9", decided_at="2026-12-14T10:00:00Z", version="0.0.0"
+        ),
+    )
+    lines = _value_lines(summarize(reg)["value"])
+    assert lines[0].startswith("Wartość (AN3): ") and "decyzji 0" in lines[0]
+    assert any("bez danych ShipScope" in line for line in lines)
+    assert lines[-1] == "  baseline: 2026-12-14 (okno 2026-10-26–2026-12-20, decyzja DEC-9)"

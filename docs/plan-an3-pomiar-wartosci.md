@@ -2,8 +2,8 @@
 
 **Data:** 2026-12-18 · **Źródło:** [plan budowy suity, AN3](plan-budowy-suity.md) · **Zależy od:** D2 (indeks decyzji,
 zrobione), A3 (licznik akceptacji), G7 (kolejka a jakość), G3 (prognoza i czas przepływu) · **Stan:** przyjęty 2026-12-18
-(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–2 zrobione (`src/pdi/value.py`,
-`src/pdi/value_store.py`).
+(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–3 zrobione (`src/pdi/value.py`,
+`src/pdi/value_store.py`, `src/pdi/value_views.py`).
 
 ## Cel
 
@@ -118,4 +118,11 @@ Registry (później), koszt modelu organizacji z bramki (pdi widzi tylko `cost_u
   pozycja i jeden baseline na dzień (na organizację albo projekt). Decyzja z polem `automation` jest odrzucana (DW2).
   Narzędzie MCP `value_report` (z ostatnim baseline'em) weszło już w tym kroku; w kroku 3 zostają strona `/value` i
   `pdi-stats`. Testy `tests/test_value_baseline.py` (V-15–V-25).
-
+- **Krok 3 (2026-12-19):** strona **Value** (`/value`, `pdi.value_views`) w grupie Team menu, dla każdej roli:
+  tabela miar z kolumnami ośmiu tygodni (nagłówek `W44` z pełnym tygodniem w `abbr`, żeby tabela zmieściła się na
+  ekranie biurkowym), „8 weeks” i „Baseline”, podstawa pod każdą liczbą, pigułki stanu baseline'u i ShipScope, M1 per typ
+  decyzji i M9 z „Too few data”. Filtr projektu w adresie (`?project=`), ta sama nazwa co w decyzjach. „Propose
+  baseline” (`POST /value/baseline`, tylko role decydujące) tworzy pozycję w skrzynce i prowadzi na jej stronę bramki;
+  przy otwartej pozycji strona pokazuje link do niej zamiast przycisku. `pdi-stats` ma sekcję „Wartość (AN3)” z
+  `describe()` i ostatnim baseline'em (zegar ścienny, jak strażnik). Testy `tests/test_value_views.py` (V-26–V-31), wpis
+  w `tests/test_stats.py` i strony `/value` (lokalnie i viewer w suicie) w teście przeglądarki z axe-core.

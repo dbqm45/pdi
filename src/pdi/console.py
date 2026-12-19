@@ -103,6 +103,8 @@ from pdi import (
     suite_login,
     team_notify,
     topics,
+    value_store,
+    value_views,
     waiting,
 )
 from pdi import trace as trace_mod
@@ -350,6 +352,7 @@ TEAM_MENU = (
     ("discuss", "/discuss", "Discuss"),
     ("drafts", "/drafts", "Drafts"),
     ("flow", "/flow", "Flow"),
+    ("value", "/value", "Value"),
     ("operating-model", "/operating-model", "Operating model"),
     ("ai", "/ai", "AI inventory"),
 )
@@ -2882,6 +2885,18 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
     )
 
 
+def _value_body(deps: Deps, token: str, params: Mapping[str, str], *, decides: bool) -> str:
+    """AN3: strona „Value” — miary M1–M9 ośmiu tygodni obok ostatniego baseline'u (organizacji albo projektu)."""
+    project = value_views.project_of(params.get("project", ""))
+    measured = deps.inbox.value_report(project)
+    baseline = value_store.latest(deps.registry.root, project)
+    open_item = next(
+        (i for i in deps.inbox.items() if i["kind"] == "value" and i.get("project") == project),
+        None,
+    )
+    return value_views.page_html(measured, baseline, open_item, decides=decides, token=token)
+
+
 # --- pliki artefaktów i diff ---
 
 
@@ -3283,6 +3298,10 @@ def make_server(
                 if path == "/flow":
                     body = _flow_body(deps, token, clock())
                     return self._html(200, self._page("Flow", body))
+                if path == "/value":  # AN3: miary wartości, każda rola; „Propose baseline” tylko dla decydujących
+                    decides = suite is None or (self.session is not None and self.session.access == "decide")
+                    body = _value_body(deps, token if suite is None else "", params, decides=decides)
+                    return self._html(200, self._page("Value", body))
                 if path == "/drafts":
                     body = _drafts_body(deps, token if suite is None else "")
                     return self._html(200, self._page("Drafts", body))
@@ -3448,6 +3467,7 @@ def make_server(
             review_action = re.match(r"^/review/(DEC-[0-9]{1,9})/(confirm|replace|withdraw)$", url.path)  # P5
             topic_action = re.match(r"^/decisions/topics/(DEC-[0-9]{1,9})/(approve|reject)$", url.path)  # P6
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
+            value_baseline = url.path == "/value/baseline"  # AN3: pozycja „zamrozić baseline?” w skrzynce
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
                 re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
                 if suite is not None
@@ -3460,6 +3480,7 @@ def make_server(
                 om_rule is None
                 and absence is None
                 and agents_action is None
+                and not value_baseline
                 and draft_action is None
                 and review_action is None
                 and topic_action is None
@@ -3548,6 +3569,8 @@ def make_server(
                 self.send_header("content-length", "0")
                 self.end_headers()
                 return None
+            if value_baseline:
+                return self._value_baseline(one)
             if absence is not None:
                 return self._absence(absence.group(1), one)
             if om_rule is not None:
@@ -3690,6 +3713,25 @@ def make_server(
                 self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
                 return None
             return checked
+
+        def _value_baseline(self, one: Callable[[str], str]) -> None:
+            """AN3: „Propose baseline” — pozycja w skrzynce z miarami; zapisuje dopiero decyzja człowieka (DW2)."""
+            raw = one("project").strip()
+            project = value_views.project_of(raw) if raw else None
+            if raw and project is None:
+                return self._html(400, "<h1>400</h1><p>A project name is lower-case letters, digits and hyphens.</p>")
+            created = deps.inbox.propose_value_baseline(project)
+            if created:
+                location = f"/gate/{quote(created[0]['id'])}"
+            else:  # już jest otwarta pozycja albo dzisiejszy baseline: strona to pokaże
+                location = "/value" + (f"?project={project}" if project else "")
+            if suite is None:
+                location += ("&" if "?" in location else "?") + f"t={quote(token)}"
+            self.send_response(303)
+            self.send_header("location", location)
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
 
         def _absence(self, absence_id: str | None, one: Callable[[str], str]) -> None:
             """Zapis albo odwołanie nieobecności (N1, OM1 §5.3): za siebie, admin także za innych."""

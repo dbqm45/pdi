@@ -6,13 +6,14 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, escalate, forecast, guardian
+from pdi import autonomy, escalate, forecast, guardian, value, value_store
 from pdi.changes import ChangeStore
+from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox
 from pdi.registry import GENERAL_PROJECT_DIR, Registry
 
 
-def summarize(registry: Registry) -> dict[str, Any]:
+def summarize(registry: Registry, *, shipscope: ShipScopeConfig | None = None) -> dict[str, Any]:
     decisions = registry.decisions()
     weeks: Counter[str] = Counter()
     for d in decisions:
@@ -32,7 +33,31 @@ def summarize(registry: Registry) -> dict[str, Any]:
         "captures": _captures(registry, decisions),
         "decide_channel": decide_channel(registry),
         "guardian": guardian.report(registry, now=datetime.now(UTC)),  # jak `decide_channel`: zegar ścienny
+        "value": _value(registry, shipscope),
     }
+
+
+def _value(registry: Registry, shipscope: ShipScopeConfig | None) -> dict[str, Any]:
+    """Pomiar wartości AN3 (osiem tygodni, jak strona `/value`) i ostatni baseline organizacji."""
+    baseline = value_store.latest(registry.root)
+    return {
+        # jak `guardian`: zegar ścienny, bo to raport „na dziś”, a nie zapis do rejestru
+        "report": Inbox(registry, shipscope=shipscope).value_report(now=datetime.now(UTC)),
+        "baseline": None if baseline is None else {k: baseline.get(k) for k in ("baseline", "decision", "window")},
+    }
+
+
+def _value_lines(v: dict[str, Any]) -> list[str]:
+    r, b = v["report"], v["baseline"]
+    lines = [f"Wartość (AN3): {value.describe(r)}"]
+    if r["shipscope"]["error"]:
+        lines.append(f"  bez danych ShipScope (M7, M8): {r['shipscope']['error']}")
+    if b is None:
+        lines.append("  baseline: jeszcze nie zamrożony (strona /value albo narzędzie MCP propose_value_baseline)")
+    else:
+        w = b.get("window") or {}
+        lines.append(f"  baseline: {b['baseline']} (okno {w.get('from')}–{w.get('to')}, decyzja {b['decision']})")
+    return lines
 
 
 CLEANLINESS_DAYS = 30
@@ -110,7 +135,7 @@ def _captures(registry: Registry, decisions: list[dict[str, Any]]) -> dict[str, 
 
 def main() -> None:
     registry = Registry.from_env()
-    s = summarize(registry)
+    s = summarize(registry, shipscope=ShipScopeConfig.from_env())
     print(f"Razem: {s['total']} (zastąpione: {s['superseded']})")
     print("Zapisy w tygodniu (W1: cel ≥ 5):")
     for week, n in s["per_week"].items():
@@ -137,6 +162,8 @@ def main() -> None:
         f"bez decyzji zatwierdzającego {d['without_decision']} ({share}) {d['reasons']}{warn}"
     )
     for line in _guardian_lines(s["guardian"]):
+        print(line)
+    for line in _value_lines(s["value"]):
         print(line)
     print("Autonomia (szkice AI bez poprawek w oknie):")
     for row in autonomy.report(registry):

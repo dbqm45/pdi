@@ -237,6 +237,7 @@ LOCAL_PAGES = {
     "drafts": "/drafts",
     "draft": "/drafts/DRF-1",
     "flow": "/flow",
+    "value": "/value",
     "operating-model": "/operating-model",
     "ai": "/ai",
     "ai-log": "/ai/log",
@@ -255,6 +256,7 @@ SUITE_PAGES = {
     "suite-autonomy": ("/autonomy", "adm"),
     "suite-ai-viewer": ("/ai", "viewer"),
     "suite-ai-log-viewer": ("/ai/log", "viewer"),
+    "suite-value-viewer": ("/value", "viewer"),
 }
 
 
