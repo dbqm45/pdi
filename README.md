@@ -333,9 +333,17 @@ W konsoli to samo pokazuje strona **Value** (`/value`, grupa Team, każda rola):
 i kolumna ostatniego baseline'u, przy każdej liczbie podstawa; przycisk „Propose baseline” mają tylko role, które
 decydują. `pdi-stats` drukuje te miary w sekcji „Wartość (AN3)” razem z datą ostatniego baseline'u.
 
-`propose_value_baseline` (MCP) albo „Propose baseline” (konsola) otwiera w skrzynce pozycję „zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed
-dzisiaj. Dopiero decyzja człowieka (`value.baseline`, approve w konsoli) zapisuje `value/baseline-<data>.yaml`; plik się
-nie zmienia, kolejny baseline to nowy plik. Automat nigdy nie zamraża baseline'u (DW2). Plan:
+`propose_value_baseline` (MCP) albo „Propose baseline” (konsola) otwiera w skrzynce pozycję „Zamrozić baseline
+wartości (2026-W43–2026-W50)?” z miarami ośmiu pełnych tygodni przed dzisiaj; strona bramki pokazuje je pod Evidence
+jako tabelę. Dopiero decyzja człowieka (`value.baseline`, Approve w konsoli) zapisuje `value/baseline-<data>.yaml`
+(z liczbami w dowodzie decyzji); plik się nie zmienia, kolejny baseline to nowy plik, najwyżej jeden na dzień dla
+organizacji i dla każdego projektu. Automat nigdy nie zamraża baseline'u (DW2). Pierwszy baseline zamraża się przed
+pierwszym zespołem pilotażu (DW5).
+
+Czas przepływu (M7) i CFR (M8) pdi czyta z API usług ShipScope: `PDI_SHIPSCOPE_URL` i `PDI_SHIPSCOPE_TOKEN` (z
+połączenia ShipScope z pdi; na serwerze w `env/pdi.env` di-deploy, który czyta też `pdi-console`). Bez nich strona
+mówi „ShipScope not set”, a M7 i M8 zostają puste; błąd odczytu to „No data from ShipScope” z powodem. Sprawdzone na
+żywo z odbiornikiem, zdarzeniami tf i atrapą ShipScope (krok 4). Plan:
 [`docs/plan-an3-pomiar-wartosci.md`](docs/plan-an3-pomiar-wartosci.md).
 
 ### Graf śladu (F5)

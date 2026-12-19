@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-18 · **Źródło:** [plan budowy suity, AN3](plan-budowy-suity.md) · **Zależy od:** D2 (indeks decyzji,
 zrobione), A3 (licznik akceptacji), G7 (kolejka a jakość), G3 (prognoza i czas przepływu) · **Stan:** przyjęty 2026-12-18
-(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–4 zrobione (`src/pdi/value.py`,
+(decyzje V1–V5 jako DW1–DW5 w [decyzjach](decyzje.md)); kroki 1–5 zrobione 2026-12-19 (`src/pdi/value.py`,
 `src/pdi/value_store.py`, `src/pdi/value_views.py`).
 
 ## Cel
@@ -139,3 +139,8 @@ Registry (później), koszt modelu organizacji z bramki (pdi widzi tylko `cost_u
   baseline'ie `/value` mówi „Today's baseline is frozen” zamiast przycisku, który nic by nie dał; nieustawiony ShipScope
   to stan „ShipScope not set”, a nie błąd „No data from ShipScope” (`pdi-stats`: „bez ShipScope (M7, M8): nie
   ustawiony”). Testy V-32, V-33. Uwaga: decyzja `value.baseline` sama liczy się w M1 jak każda decyzja człowieka.
+- **Krok 4 na serwerze:** `dbqm45/pdi#342`, od `dbqm45/di-deploy#78` (pdi `sha-59d7b6e`, wpis w `suite.yaml`).
+- **Krok 5 (2026-12-19):** README (ustawienia ShipScope dla M7 i M8, tabela miar na stronie bramki, jeden baseline na
+  dzień), instrukcja użytkownika (kroki zamrażania z etykietami konsoli, stany ShipScope) i wiersz AN3 w
+  [planie budowy suity](plan-budowy-suity.md). Zostaje działanie, nie kod: pierwszy baseline na serwerze przed
+  pierwszym zespołem pilotażu (DW5) zamraża człowiek z rolą decydującą.

@@ -790,14 +790,20 @@ dla całego okna i kolumna „Baseline” z ostatnim zamrożonym pomiarem. Przy 
 żeby mała próba była widoczna od razu; „—” znaczy brak danych, nigdy zero. Pole **Project** zawęża decyzje do jednego
 projektu. Niżej autonomia per typ decyzji i porównanie zmian w jednym i w kilku repozytoriach (przy mniej niż 5
 zmianach w grupie: „Too few data”). Czas przepływu i CFR pochodzą z ShipScope; bez połączenia są puste, a strona mówi
-dlaczego. Liczby dotyczą systemu, nie osób: strona nie pokazuje nazwisk ani treści decyzji.
+dlaczego: „ShipScope not set” (pdi nie ma adresu i tokenu ShipScope, poproś administratora) albo „No data from
+ShipScope” z powodem (ShipScope nie odpowiedział). Liczby dotyczą systemu, nie osób: strona nie pokazuje nazwisk ani
+treści decyzji.
 
 Baseline zamraża człowiek:
-1. Na stronie **Value** kliknij **Propose baseline** (rola `editor` albo `admin`). W Skrzynce pojawia się sprawa
-   „Zamrozić baseline wartości?” z miarami ośmiu pełnych tygodni przed dzisiaj jako dowodem.
-2. Na stronie bramki wybierz **approved** albo **rejected** i podaj uzasadnienie. Dopiero zatwierdzenie zapisuje plik
-   `value/baseline-<data>.yaml` w rejestrze; plik się nie zmienia, kolejny baseline to nowy plik.
-3. Strona **Value** porównuje odtąd bieżące tygodnie z tym baseline'em.
+1. Na stronie **Value** kliknij **Propose baseline** (rola `editor` albo `admin`). Konsola przechodzi na stronę
+   bramki sprawy „Zamrozić baseline wartości (…)?”; pod **Evidence** stoi tabela miar ośmiu pełnych tygodni przed
+   dzisiaj, czyli to, co zamrażasz.
+2. Wybierz **Approve** albo **Reject**, wpisz treść decyzji i uzasadnienie, kliknij **Record decision**. Dopiero
+   zatwierdzenie zapisuje plik `value/baseline-<data>.yaml` w rejestrze; plik się nie zmienia, kolejny baseline to
+   nowy plik. Odrzucenie też jest decyzją w rejestrze, ale pliku nie zapisuje.
+3. Strona **Value** porównuje odtąd bieżące tygodnie z tym baseline'em. Tego samego dnia nie zaproponujesz drugiego:
+   strona mówi „Today's baseline is frozen”. Gdy sprawa czeka w Skrzynce, strona prowadzi do niej („Open the proposed
+   baseline”) zamiast tworzyć drugą.
 
 Pierwszy baseline zamroź przed pierwszym zespołem pilotażu (DW5). Agent widzi te same liczby w narzędziu
 `value_report`, a `pdi-stats` drukuje je w sekcji „Wartość (AN3)”.
