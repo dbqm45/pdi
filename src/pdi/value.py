@@ -17,6 +17,7 @@ from statistics import median
 from typing import Any
 
 from pdi import delays, quality
+from pdi import incidents as incident_rules
 
 WEEKS = quality.WEEKS
 MIN_GROUP = 5  # tyle zmian w grupie M9, by porównanie miało sens
@@ -99,11 +100,14 @@ def report(
     now: datetime,
     project: str | None = None,
     shipscope_error: str | None = None,
+    incidents: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Miary M1–M9 dla ośmiu tygodni (od najstarszego), autonomia per typ decyzji i porównanie zmian w kilku repo.
+    """Miary M1–M10 dla ośmiu tygodni (od najstarszego), autonomia per typ decyzji i porównanie zmian w kilku repo.
 
     `flow` to odpowiedź ShipScope `/flow`, `days` — dni z `/metrics`; None, gdy ShipScope nie jest ustawiony albo nie
-    odpowiedział (wtedy `shipscope_error` mówi dlaczego, bez tokenu). `project` zawęża decyzje do jednego projektu."""
+    odpowiedział (wtedy `shipscope_error` mówi dlaczego, bez tokenu). `project` zawęża decyzje do jednego projektu.
+    `incidents` to rekordy incydentów rejestru (AN2): liczba otwartych w tygodniu i M10, mediana godzin od otwarcia
+    do rozwiązania incydentów rozwiązanych w tygodniu; jak CFR dotyczą całej organizacji, nie projektu."""
     if project is not None:
         decisions = [d for d in decisions if d.get("project") == project]
     by_id = {str(d.get("id")): d for d in decisions}
@@ -119,6 +123,12 @@ def report(
         if isinstance(i, dict)
     ]
     by_day = {str(d.get("date")): d for d in days or []}
+    opened = [delays.parse_at(i.get("opened_at")) for i in incidents]
+    restored = [
+        (delays.parse_at(i.get("resolved_at")), minutes / 60)
+        for i in incidents
+        if (minutes := incident_rules.restore_minutes(i)) is not None
+    ]
 
     def period(start: datetime, end: datetime) -> dict[str, Any]:
         in_span = [d for d, at in dated if _in(at, start, end)]
@@ -145,6 +155,8 @@ def report(
             "cost_without_change": round(sum(_cost(r) for r in span_runs if not r.get("change")), 2),
             "flow_days": None,
             "cfr": None,
+            "incidents": sum(1 for at in opened if _in(at, start, end)),
+            "mttr_hours": _median([hours for at, hours in restored if _in(at, start, end)]),
         }
         if flow is not None:
             row["flow_days"] = _median(
@@ -266,6 +278,9 @@ def describe(measured: dict[str, Any]) -> str:
         parts.append(f"mediana dni przepływu {_fmt(total['flow_days'], percent=False)}")
     if total["cfr"] is not None:
         parts.append(f"CFR {_fmt(total['cfr'])}")
+    if total.get("incidents"):
+        mttr = _fmt(total["mttr_hours"], percent=False)
+        parts.append(f"incydentów {total['incidents']}, mediana godzin do przywrócenia {mttr}")
     return ", ".join(parts)
 
 

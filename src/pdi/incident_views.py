@@ -405,6 +405,67 @@ def _links_form(record: Mapping[str, Any], known: Sequence[str], token: str) -> 
     )
 
 
+def _report_section(
+    record: Mapping[str, Any],
+    report: str | None,
+    problems: Mapping[str, str],
+    *,
+    manages: bool,
+    token: str,
+    draft: str | None = None,
+) -> str:
+    """Raport po incydencie (decyzja 8 planu): treść, działania (każde można zamienić w PRB) i, dla editor i admin,
+    formularz zapisu z szablonem."""
+    parts = []
+    base = f"/incidents/{record['id']}"
+    if report:
+        parts.append(f'<pre class="dd-report">{_e(report)}</pre>')
+        actions = incidents.report_actions(report)
+        if actions:
+            rows = []
+            for n, action in enumerate(actions, start=1):
+                known = problems.get(action)
+                if known:
+                    tail = f' <a href="{_e(_link("/problems", token))}">{_e(known)}</a>'
+                elif manages:
+                    tail = (
+                        f'<form class="dd-inline" method="post" action="{_e(_link(base + "/action", token))}">'
+                        f'{_hidden(token)}<input type="hidden" name="action" value="{n}">'
+                        '<button class="dis-btn dis-btn--sm" type="submit">Report as a problem</button></form>'
+                    )
+                else:
+                    tail = ""
+                rows.append(f"<li>{_e(action)}{tail}</li>")
+            parts.append(
+                "<h3>Actions</h3><p><small>Each action can become a problem report (PRB) that goes through triage."
+                f"</small></p><ul>{''.join(rows)}</ul>"
+            )
+    elif record.get("severity") in incidents.REPORT_REQUIRED and record.get("status") == "resolved":
+        parts.append(
+            f"<p>{console_assets.pill('waiting', 'Report needed')} <small>sev1 and sev2 get a report.</small></p>"
+        )
+    else:
+        parts.append("<p><small>No report yet.</small></p>")
+    if manages:
+        text = draft if draft is not None else report or incidents.report_template(dict(record))
+        parts.append(
+            f'<form method="post" action="{_e(_link(base + "/report", token))}">{_hidden(token)}'
+            + _field(
+                "Report (Markdown)",
+                f'<textarea class="dd-wide" name="report" rows="18" maxlength="{incidents.REPORT_LIMIT}">'
+                f"{_e(text)}</textarea>",
+                "Saved as " + _e(incidents.report_name(str(record["id"]))) + " in the registry, with a commit.",
+            )
+            + '<button class="dis-btn" type="submit">Save report</button></form>'
+        )
+    else:
+        parts.append("<p><small>An editor or admin writes the report.</small></p>")
+    return (
+        '<section class="dis-card" aria-labelledby="report"><h2 id="report">Post-incident report</h2>'
+        f"{''.join(parts)}</section>"
+    )
+
+
 def incident_html(
     record: Mapping[str, Any],
     item: Mapping[str, Any] | None,
@@ -413,8 +474,12 @@ def incident_html(
     manages: bool,
     token: str,
     error: str = "",
+    report: str | None = None,
+    problems: Mapping[str, str] | None = None,
+    report_draft: str | None = None,
 ) -> str:
-    """Strona jednego incydentu: fakty, pozycja decyzji o reakcji, a dla editor i admin rozwiązanie i powiązania."""
+    """Strona jednego incydentu: fakty, pozycja decyzji o reakcji, raport po incydencie, a dla editor i admin
+    rozwiązanie, powiązania i zapis raportu. `problems`: działanie raportu → PRB już z niego założony."""
     banner = _banner("problem", "Not saved.", error) if error else ""
     forms = ""
     if manages:
@@ -429,6 +494,7 @@ def incident_html(
         f'<div class="dd-head"><div><p class="dd-head__meta"><a href="{_e(_link("/incidents", token))}">Incidents</a>'
         f"</p><h1>{_e(record['id'])} · {_e(record['title'])}</h1></div></div>{banner}"
         f'<div class="dd-split"><div>{_facts(record, item, token)}</div><div>{forms}</div></div>'
+        + _report_section(record, report, problems or {}, manages=manages, token=token, draft=report_draft)
     )
 
 

@@ -12,6 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
+from pdi.incidents import IncidentStore
 from pdi.mcp_server import INSTRUCTIONS, build_server
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
@@ -58,6 +59,8 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "open_due_impact_reviews",
         "check_deadlines",
         "get_trace",
+        "incidents",
+        "open_incident",
         "get_shipscope_connection",
         "record_problem",
         "record_problem_from_conversation",
@@ -194,7 +197,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 44
+    assert len(listed.tools) == 46
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -596,3 +599,34 @@ async def test_the_model_proposes_topics_for_untagged_decisions(server: Any, reg
     assert shown["proposal"]["topics"] == ["dostawa"]
     with pytest.raises(ToolError, match="1–3"):
         await server.call_tool("propose_topics", {"decision_id": bare["id"], "topics": [], "reasoning": "x"})
+
+
+async def test_incidents_through_tools(server: Any, registry: Registry, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PDI_DECIDED_BY", "Ola Test")
+    assert await call(server, "incidents", {}) == {"incidents": [], "mttr_hours": None}
+    opened = await call(server, "open_incident", {
+        "title": "Koszyk nie działa", "severity": "sev3", "services": ["checkout"], "change": "CHG-4",
+    })  # fmt: skip
+    assert (opened["status"], opened["incident"], opened["item"]) == ("created", "INC-1", None)
+    again = await call(server, "open_incident", {"title": "Logowanie", "severity": "sev2", "source_id": "alert-7"})
+    assert again["item"]["id"] == "incident-INC-2"
+    duplicate = await call(server, "open_incident", {"title": "Logowanie", "severity": "sev2", "source_id": "alert-7"})
+    assert (duplicate["status"], duplicate["incident"]) == ("duplicate", "INC-2")
+
+    store = IncidentStore(registry)
+    assert store.get("INC-1")["detected_by"] == {"kind": "person", "name": "Ola Test"}
+    store.resolve("INC-1", resolved_at="2099-01-01T01:30:00Z")
+    store.write_report("INC-1", "# INC-1\n\n## Actions\n\n- Dodać alarm na koszyk\n")
+
+    listed = await call(server, "incidents", {})
+    assert [i["id"] for i in listed["incidents"]] == ["INC-2", "INC-1"]
+    assert listed["mttr_hours"] is not None
+    assert [i["id"] for i in (await call(server, "incidents", {"status": "open"}))["incidents"]] == ["INC-2"]
+    one = await call(server, "incidents", {"incident_id": "INC-1"})
+    assert one["actions"] == ["Dodać alarm na koszyk"]
+    assert one["incident"]["restore_minutes"] is not None and "## Actions" in one["report_text"]
+
+    with pytest.raises(ToolError, match="services"):
+        await server.call_tool("open_incident", {"title": "X", "severity": "sev3", "services": ["Zła Nazwa"]})
+    with pytest.raises(ToolError, match="INC-9"):
+        await server.call_tool("incidents", {"incident_id": "INC-9"})

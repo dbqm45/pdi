@@ -46,6 +46,7 @@
 .dd-content label.dis-field > input, .dd-content label.dis-field > textarea, .dd-content label.dis-field > select, .dd-content .dis-field > textarea { width: 100%; max-width: 720px; }
 .dd-content .dis-fieldset label { font-size: var(--text-body-size); font-weight: 400; color: var(--ink); line-height: 2; }
 .dd-wide { width: 100%; }
+.dd-content pre.dd-report { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-sans); }
 form.dd-inline { display: inline; margin: 0; }
 .dd-ask { margin: 0 0 var(--space-2); }
 .dd-content summary { cursor: pointer; font-weight: 500; }

@@ -2,7 +2,8 @@
 
 Wskaźniki wyprzedzające z pdi (prośby o bramkę, decyzje, mediana czekania, kolejka na koniec tygodnia) w parze
 z opóźnionymi: z ShipScope wdrożenia na PROD (udane), nieudane, rollbacki
-i CFR = (nieudane + rollbacki) / (udane + nieudane), z pdi nowe zgłoszenia (PRB). Tygodnie ISO
+i CFR = (nieudane + rollbacki) / (udane + nieudane), z pdi nowe zgłoszenia (PRB) i incydenty otwarte w tygodniu,
+wśród nich te połączone z wdrożeniem na PROD (AN2, decyzja 7: CFR się nie zmienia, liczba stoi obok). Tygodnie ISO
 (poniedziałek–niedziela, UTC). Miary dla systemu, nigdy dla osoby; sygnał to podpowiedź do rozmowy, nie alarm.
 """
 
@@ -63,11 +64,17 @@ def report(
     *,
     now: datetime,
     shipscope_error: str | None = None,
+    incidents: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Tygodnie od najstarszego: bramki pdi, wdrożenia i CFR z ShipScope (`days` z `/metrics`; None — brak danych)
-    i nowe PRB, oraz sygnał „przegląd może nie nadążać” dla ostatniego pełnego tygodnia."""
+    """Tygodnie od najstarszego: bramki pdi, wdrożenia i CFR z ShipScope (`days` z `/metrics`; None — brak danych),
+    nowe PRB i incydenty, oraz sygnał „przegląd może nie nadążać” dla ostatniego pełnego tygodnia."""
     gates = _gates(states, now)
     by_day = {str(d.get("date")): d for d in days or []}
+    opened = [
+        (at, i.get("environment") == "prod" and bool(i.get("deployment")))
+        for i in incidents
+        if (at := delays.parse_at(i.get("opened_at"))) is not None
+    ]
     first = _monday(now) - timedelta(weeks=WEEKS - 1)
     weeks = []
     for i in range(WEEKS):
@@ -76,6 +83,7 @@ def report(
         end = start + timedelta(weeks=1)
         current = start <= now < end
         moment = min(end, now)
+        week_incidents = [i for i in opened if start <= i[0] < end]
         decided = [g["hours"] for g in gates if g["decided"] is not None and start <= g["decided"] < end]
         row: dict[str, Any] = {
             "week": f"{start_day.isocalendar().year}-W{start_day.isocalendar().week:02d}",
@@ -89,6 +97,8 @@ def report(
             "new_problems": sum(
                 1 for p in problems if (at := delays.parse_at(p.get("reported_at"))) is not None and start <= at < end
             ),
+            "incidents": len(week_incidents),
+            "incidents_after_prod_deployment": sum(1 for _, after_deploy in week_incidents if after_deploy),
         }
         if days is None:
             row.update(deployments=None, failed=None, rollbacks=None, cfr=None)

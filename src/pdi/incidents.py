@@ -48,6 +48,10 @@ RESPONSE_TYPE = "incident.response"
 # Co człowiek może zmienić w rekordzie po otwarciu (konsola, editor albo admin): powiązania, nie przebieg.
 LINK_FIELDS = ("services", "environment", "deployment", "change")
 FLAGS_SHOWN = 20
+REPORT_LIMIT = 32 * 1024  # bajtów raportu: zakodowany w formularzu mieści się w MAX_BODY konsoli (128 KB)
+ACTIONS_SHOWN = 20
+ACTIONS_HEADING = "## Actions"
+POSTMORTEM_REPORTER = "pdi (raport po incydencie)"
 LOCAL_ORGANIZATION = "local"
 # Pola zdarzenia, które opisują sam incydent (bez `incident`, `resolved_at`, `response`, `report`).
 _OPEN_FIELDS = (
@@ -217,6 +221,85 @@ def evidence(item: dict[str, Any], record: Incident) -> list[dict[str, str]]:
     return out
 
 
+def report_name(incident_id: str) -> str:
+    """Ścieżka raportu po incydencie w rejestrze, jak w polu `report` rekordu (kontrakt 0.41.0)."""
+    return f"incidents/INC-{number(incident_id)}.md"
+
+
+def report_template(record: Incident) -> str:
+    """Szablon raportu po incydencie (decyzja 8 planu): przebieg, wpływ, przyczyna, co zadziałało, działania.
+    Nagłówek z faktami rekordu; resztę pisze człowiek."""
+    facts = [f"Severity: {record['severity']}", f"Opened: {record['opened_at']}"]
+    if record.get("resolved_at"):
+        facts.append(f"Resolved: {record['resolved_at']}")
+    if record.get("services"):
+        facts.append(f"Services: {', '.join(record['services'])}")
+    if record.get("change"):
+        facts.append(f"Change: {record['change']}")
+    if record.get("response"):
+        facts.append(f"Response: {record['response']} ({record.get('decision', '?')})")
+    return (
+        f"# {record['id']}: {record['title']}\n\n"
+        + "\n".join(f"- {f}" for f in facts)
+        + "\n\n## Timeline\n\n\n## Impact\n\n\n## Cause\n\n\n## What worked\n\n\n"
+        + f"{ACTIONS_HEADING}\n\nOne action per line, starting with “- ”.\n\n- \n"
+    )
+
+
+def report_actions(text: str) -> list[str]:
+    """Działania z raportu: punkty listy (`- `, `* ` albo `1. `) pod nagłówkiem `## Actions`, do następnego
+    nagłówka; puste pominięte, bez powtórzeń, najwyżej `ACTIONS_SHOWN`, każde do 200 znaków."""
+    actions: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            inside = stripped.lower().rstrip(":") == ACTIONS_HEADING.lower()
+            continue
+        if not inside:
+            continue
+        found = re.match(r"^(?:[-*]|[0-9]{1,3}[.)])\s+(.*)$", stripped)
+        if found:
+            action = " ".join(found.group(1).split())[:200]
+            if action and action not in actions:
+                actions.append(action)
+    return actions[:ACTIONS_SHOWN]
+
+
+def action_marker(record: Incident, action: str) -> str:
+    """Tekst dowodu PRB z działania raportu; po nim konsola poznaje, że to działanie ma już zgłoszenie."""
+    return f"pdi, raport po incydencie {record['id']} ({report_name(record['id'])}), działanie: {action}"
+
+
+def action_problem(problems: list[dict[str, Any]], record: Incident, action: str) -> str | None:
+    """Numer zgłoszenia (PRB) założonego już z tego działania; None, gdy jeszcze go nie ma."""
+    marker = action_marker(record, action)
+    for p in problems:
+        if any(isinstance(e, dict) and e.get("text") == marker for e in p.get("evidence") or ()):
+            return str(p["id"])
+    return None
+
+
+def action_problem_draft(record: Incident, action: str, *, reporter: str) -> dict[str, Any]:
+    """Szkic zgłoszenia problemu z działania raportu (kanał `postmortem`, jak PRB z `metric.breached`): opis
+    problemu, nie rozwiązania; działanie zostaje jako proponowane rozwiązanie."""
+    where = f" ({', '.join(named_services(record))})" if named_services(record) else ""
+    draft: dict[str, Any] = {
+        "kind": "problem",
+        "title": action[:200],
+        "who": f"Użytkownicy usług dotkniętych incydentem {record['id']}{where}",
+        "cannot": f"Polegać na tym, że incydent {record['id']} się nie powtórzy",
+        "impact": f"{record['severity']}, {record.get('environment', 'prod')}: {record['title']}"[:500],
+        "proposed_solution": action,
+        "reporter": reporter[:120] or POSTMORTEM_REPORTER,
+        "channel": "postmortem",
+        "evidence": [{"text": action_marker(record, action), "epistemic_status": "observation"}],
+    }
+    if record.get("url"):
+        draft["source_url"] = record["url"]
+    return draft
+
+
 class IncidentStore:
     def __init__(self, registry: Registry) -> None:
         self._registry = registry
@@ -357,6 +440,35 @@ class IncidentStore:
         unknown = sorted({s for s in named_services(record) if s not in known})
         if unknown:
             raise InvalidIncident(f"services: spoza katalogu usług: {', '.join(unknown)}.")
+
+    def report_path(self, incident_id: str) -> Path:
+        return self._dir / f"INC-{number(incident_id)}.md"
+
+    def read_report(self, incident_id: str) -> str | None:
+        """Treść raportu po incydencie albo None, gdy go jeszcze nie ma."""
+        path = self.report_path(incident_id)
+        return path.read_text(encoding="utf-8") if path.is_file() else None
+
+    def write_report(self, incident_id: str, text: str) -> tuple[str, Incident, list[Path]]:
+        """Zapisuje raport `incidents/INC-n.md` i wpisuje go w pole `report` rekordu: `updated` albo `unchanged`.
+        Końce linii jako LF; pusty albo dłuższy niż `REPORT_LIMIT` bajtów to błąd. Zwraca pliki do commitu."""
+        record = self.get(incident_id)
+        body = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if not body:
+            raise InvalidIncident("Raport jest pusty.")
+        body += "\n"
+        if len(body.encode("utf-8")) > REPORT_LIMIT:
+            raise InvalidIncident(f"Raport jest dłuższy niż {REPORT_LIMIT // 1024} KB.")
+        md, path = self.report_path(incident_id), self.path(incident_id)
+        if self.read_report(incident_id) == body and record.get("report") == report_name(incident_id):
+            return "unchanged", record, [md, path]
+        updated = {**record, "report": report_name(incident_id), "updated_at": self._now()}
+        self._check(updated)
+        tmp = md.with_suffix(".md.tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, md)
+        self._replace(path, updated)
+        return "updated", updated, [md, path]
 
     def _create(self, record: Incident) -> Path:
         """Zapisuje rekord pod następnym wolnym numerem (plik tworzony wyłącznie, więc dwa zapisy naraz nie dostaną

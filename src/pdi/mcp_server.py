@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date
 from typing import Any, Literal, NotRequired
 
 import uvicorn
@@ -46,12 +46,14 @@ from pdi import (
     team_notify,
     value_store,
 )
+from pdi import incidents as incident_rules
 from pdi import topics as decision_topics
 from pdi.changes import ChangeNotFound
 from pdi.dispatch import DispatchConfig
 from pdi.drafts import DecisionDrafts, DraftNotFound, DraftRefused
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import Inbox
+from pdi.incidents import IncidentNotFound, IncidentStore, InvalidIncident
 from pdi.mcp_app import APP_ONLY_TOOLS, DRAFT_CARD_HTML, DRAFT_CARD_URI
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
 from pdi.problems import InvalidProblem, ProblemNotFound, ProblemStore
@@ -930,10 +932,10 @@ def build_server(
         """Kolejka bramek obok jakości wydań (G7), ostatnie 8 tygodni ISO od najstarszego. weeks: requested,
         decided, median_wait_hours, queue_end (bramki nierozstrzygnięte na koniec tygodnia, dla bieżącego — teraz),
         z ShipScope deployments (udane), failed, rollbacks i cfr ((failed + rollbacks) / (deployments + failed); null
-        bez danych),
-        new_problems (PRB zgłoszone w tygodniu). signal: review_may_lag, gdy w ostatnim pełnym tygodniu kolejka i CFR
-        rosną razem — podpowiedź do rozmowy, nie alarm. shipscope: on i error (powód braku danych). Miary dla
-        systemu, nigdy dla osoby; tylko odczyt."""
+        bez danych), new_problems (PRB zgłoszone w tygodniu), incidents (otwarte w tygodniu) i
+        incidents_after_prod_deployment (z nich te na PROD z podanym wdrożeniem). signal: review_may_lag, gdy
+        w ostatnim pełnym tygodniu kolejka i CFR rosną razem — podpowiedź do rozmowy, nie alarm. shipscope: on
+        i error (powód braku danych). Miary dla systemu, nigdy dla osoby; tylko odczyt."""
         return open_inbox().flow_quality()
 
     @server.tool(annotations=_READ)
@@ -957,8 +959,9 @@ def build_server(
         """Pomiar wartości (AN3) za osiem tygodni ISO, od najstarszego: dla każdego tygodnia decisions, autonomy (M1,
         udział decyzji automatu), intervention (M2, decyzje automatu zastąpione przez człowieka), drafts_unedited (M3),
         not_met (M4, wśród ocen met/not_met) i outcome_unknown, needs_human (M5, PR oddane człowiekowi) z ai_verdicts,
-        cost_per_change (M6, mediana USD) i cost_without_change, flow_days (M7, z ShipScope) i cfr (M8, z ShipScope);
-        każda miara to {value, basis}, value null bez danych (nigdy 0%). total: te same miary dla całego okna;
+        cost_per_change (M6, mediana USD) i cost_without_change, flow_days (M7, z ShipScope), cfr (M8, z ShipScope),
+        incidents (otwarte w tygodniu) i mttr_hours (M10, mediana godzin od otwarcia do rozwiązania); każda miara to
+        {value, basis}, value null bez danych (nigdy 0%). total: te same miary dla całego okna;
         by_type: autonomia per typ decyzji; multi_repo (M9): zmiany w kilku repo kontra w jednym; baseline: ostatni
         zamrożony baseline albo null. project zawęża decyzje do projektu. Miary dla systemu, nigdy dla osoby."""
         inbox = open_inbox()
@@ -971,6 +974,78 @@ def build_server(
         dzisiaj jako dowodem (najwyżej jedna otwarta, jedna na dzień). Plik value/baseline-<data>.yaml zapisuje dopiero
         decyzja człowieka w konsoli (approved albo rejected); automat nigdy (DW2)."""
         return {"items": open_inbox().propose_value_baseline(project)}
+
+    @server.tool(annotations=_READ)
+    def incidents(status: Literal["open", "resolved"] | None = None, incident_id: str | None = None) -> dict[str, Any]:
+        """Incydenty (AN2), od najnowszego: rekordy kontraktu (id INC-n, title, severity sev1–sev4, status, opened_at,
+        resolved_at, detected_by, services, environment, deployment, change, response, report) i restore_minutes
+        (otwarcie → rozwiązanie, null dla otwartych). status zawęża listę. incident_id zwraca jeden incydent z jego
+        raportem po incydencie (report_text, null bez raportu) i działaniami z raportu (actions). mttr_hours: mediana
+        czasu przywrócenia rozwiązanych. Tylko odczyt."""
+        store = IncidentStore(open_registry())
+        if incident_id is not None:
+            try:
+                record = store.get(incident_id)
+            except (IncidentNotFound, InvalidIncident) as e:
+                raise ToolError(str(e)) from e
+            text = store.read_report(incident_id)
+            return {
+                "incident": {**record, "restore_minutes": incident_rules.restore_minutes(record)},
+                "report_text": text,
+                "actions": incident_rules.report_actions(text) if text else [],
+            }
+        records = sorted(store.all(), key=lambda r: incident_rules.number(r["id"]), reverse=True)
+        chosen = [r for r in records if status is None or r.get("status") == status]
+        mttr = incident_rules.mttr_minutes(records)
+        return {
+            "incidents": [{**r, "restore_minutes": incident_rules.restore_minutes(r)} for r in chosen],
+            "mttr_hours": round(mttr / 60, 1) if mttr is not None else None,
+        }
+
+    @server.tool(annotations=_WRITE)
+    def open_incident(
+        title: str,
+        severity: Literal["sev1", "sev2", "sev3", "sev4"],
+        services: list[str] | None = None,
+        environment: str = "prod",
+        change: str | None = None,
+        url: str | None = None,
+        source_id: str | None = None,
+        tool: str | None = None,
+    ) -> dict[str, Any]:
+        """Otwiera incydent (AN2): title — krótko, co nie działa (bez treści alertu, logów i danych osobowych);
+        severity: sev1 produkt nie działa dla wszystkich, sev2 ważna funkcja albo część klientów, sev3 jest obejście,
+        sev4 kosmetyka; services — nazwy z katalogu usług; change — CHG-n, gdy wiadomo, która zmiana go wywołała;
+        url — https do alertu; source_id — ten sam identyfikator niczego nie dubluje; tool — nazwa narzędzia agenta
+        małymi literami (np. claude-code). Wolno każdej roli i agentowi (detected_by: agent). sev1–sev2 otwierają
+        w skrzynce decyzję „Rollback czy naprawa do przodu?”, którą podejmuje człowiek; agent incydentu nie rozwiązuje
+        i o reakcji nie decyduje. Wynik: status created albo duplicate, incident (INC-n), item (pozycja w skrzynce)."""
+        who = mcp_auth.current_caller.get()
+        if who is not None and who.kind == "agent":
+            detected_by: dict[str, str] = {"kind": "agent", "id": who.sub[:255] or "agent"}
+            if who.name.strip():
+                detected_by["name"] = who.name.strip()[:120]
+        else:
+            name = who.name if who is not None else (os.environ.get("PDI_DECIDED_BY") or "stdio")
+            detected_by = {"kind": "person", "name": (name.strip() or "stdio")[:120]}
+            if who is not None and who.sub:
+                detected_by["id"] = who.sub[:255]
+        if tool:
+            detected_by["tool"] = tool
+        draft: dict[str, Any] = {
+            "title": " ".join(title.split())[:200],
+            "severity": severity,
+            "opened_at": open_registry().now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "detected_by": detected_by,
+            "environment": environment,
+        }
+        draft.update(
+            {k: v for k, v in (("services", services), ("change", change), ("url", url), ("source_id", source_id)) if v}
+        )
+        try:
+            return open_inbox().open_incident(draft)
+        except InvalidIncident as e:
+            raise ToolError(str(e)) from e
 
     @server.tool(annotations=_READ)
     def forecast_report() -> dict[str, Any]:

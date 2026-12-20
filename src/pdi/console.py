@@ -116,6 +116,7 @@ from pdi.dispatch import DispatchConfig
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox, ItemClosed, ItemNotFound
 from pdi.notify import NotifyConfig, ReporterNotifyConfig
+from pdi.problems import InvalidProblem
 from pdi.registry import CannotSupersede, Decision, DecisionNotFound, InvalidDecision, Registry
 from pdi.waiting import ChannelsConfig
 
@@ -894,6 +895,20 @@ def _trace_steps(nodes: list[dict[str, Any]]) -> list[tuple[str, str, str, str]]
         for node in by_kind.get(kind, []):
             status = str(node.get("status") or "")
             steps.append((_STEP_KIND[kind], str(node.get("label")), status.replace("_", " "), _step_state(status)))
+    for node in by_kind.get("incident", []):  # AN2: incydent po wydaniu, z raportem albo bez
+        raw = node.get("data")
+        data: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        status = str(node.get("status") or "")
+        if status == "open":
+            note, state = "open", "problem"
+        elif data.get("report"):
+            note, state = "resolved · report", "ok"
+        else:
+            note, state = (
+                "resolved · no report",
+                "waiting" if data.get("severity") in incidents.REPORT_REQUIRED else "ok",
+            )
+        steps.append(("Incident", str(node.get("label")), note, state))
     for node in by_kind.get("impact", []):
         status = str(node.get("status") or "")
         due = (node.get("data") or {}).get("due") if isinstance(node.get("data"), dict) else None
@@ -945,6 +960,31 @@ def _trace_decisions_html(nodes: list[dict[str, Any]]) -> str:
     return (
         '<section class="dis-frame" aria-label="Decisions on this change"><div class="dis-frame__head">'
         f'<h2 class="dis-frame__title">Decisions on this change</h2><small>{count}</small></div>{listing}</section>'
+    )
+
+
+def _trace_incidents_html(nodes: list[dict[str, Any]], token: str) -> str:
+    """Incydenty powiązane ze zmianą (AN2) z odnośnikiem do strony incydentu i jego raportu; pusto, gdy ich nie ma."""
+    rows = []
+    q = f"?t={quote(token)}" if token else ""
+    for node in nodes:
+        if node.get("kind") != "incident":
+            continue
+        raw = node.get("data")
+        data: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        ident = _escape(node.get("id"))
+        report = f'<a href="/incidents/{ident}{q}">report</a>' if data.get("report") else "—"
+        response = incident_views.RESPONSE_LABEL.get(str(data.get("response") or ""), "—")
+        rows.append(
+            f'<tr><td><a href="/incidents/{ident}{q}">{ident}</a></td>'
+            f"<td>{_escape(_sanitize_text(data.get('title'), 120))}</td><td>{_escape(data.get('severity'))}</td>"
+            f"<td>{_escape(node.get('status'))}</td><td>{_escape(response)}</td><td>{report}</td></tr>"
+        )
+    if not rows:
+        return ""
+    return (
+        "<h2>Incidents</h2><table><thead><tr><th>Incident</th><th>Title</th><th>Severity</th><th>Status</th>"
+        f"<th>Response</th><th>Report</th></tr></thead><tbody>{''.join(rows)}</tbody></table>"
     )
 
 
@@ -1008,6 +1048,7 @@ def _trace_body(deps: Deps, change: str, token: str) -> str:
         '<div class="dd-split"><div>'
         f"{_trace_decisions_html(nodes)}"
         f"{_trace_work_html(nodes)}"
+        f"{_trace_incidents_html(nodes, token)}"
         f"<h2>Change files</h2>{_files_section(deps, change, token)}"
         f"{_owners_html(deps, change)}"
         f"{_change_tests_html(deps, change, state)}"
@@ -2874,7 +2915,8 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
         f"<td>{w['decided']}</td><td>{_h(w['median_wait_hours'])}</td><td>{w['queue_end']}</td>"
         f"<td>{dash if w['deployments'] is None else w['deployments']}</td>"
         f"<td>{dash if w['failed'] is None else w['failed'] + w['rollbacks']}</td>"
-        f"<td>{_share(w['cfr']) if w['cfr'] is not None else dash}</td><td>{w['new_problems']}</td></tr>"
+        f"<td>{_share(w['cfr']) if w['cfr'] is not None else dash}</td><td>{w['new_problems']}</td>"
+        f"<td>{_incidents_cell(w['incidents'], w['incidents_after_prod_deployment'])}</td></tr>"
         for w in q["weeks"]
     )
     quality_note = (
@@ -2901,17 +2943,24 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
         f"<tbody>{kind_rows}</tbody></table>"
         "<h2>Queue and quality</h2>"
         "<p><small>Week by week (ISO, UTC): gates in pdi next to PROD deployments from ShipScope and new reports. "
-        "CFR = (failed + rollbacks) / (successful + failed). Measures of the system, not of people; a growing queue "
-        "with a growing CFR suggests that review may not keep up (G7).</small></p>"
+        "PROD deployments are the successful ones; CFR = (failed + rollbacks) / (successful + failed). Measures of "
+        "the system, not of people; a growing queue with a growing CFR suggests that review may not keep up (G7). "
+        "Incidents opened in the week stand next to CFR and do not change it; “after PROD” counts those linked to a "
+        "deployment on prod.</small></p>"
         f"{signal}{quality_note}"
         "<table><thead><tr><th>Week</th><th>Requests</th><th>Decisions</th><th>Median wait</th>"
-        "<th>Queue at the end</th><th>Successful PROD deployments</th><th>Failed and rollbacks</th><th>CFR</th>"
-        "<th>New PRB</th>"
+        "<th>Queue at the end</th><th>PROD deployments</th><th>Failed + rollbacks</th><th>CFR</th>"
+        "<th>New PRB</th><th>Incidents</th>"
         f"</tr></thead><tbody>{quality_rows}</tbody></table>"
         "<h2>Changes</h2>"
         "<table><thead><tr><th>Change</th><th>waiting</th><th>work</th><th>share waiting</th></tr></thead>"
         f"<tbody>{change_rows}</tbody></table>"
     )
+
+
+def _incidents_cell(opened: int, after_prod: int) -> str:
+    """Komórka „Incidents” tabeli „Queue and quality”: liczba otwartych w tygodniu, a obok, ile po wdrożeniu na PROD."""
+    return f"{opened}, {after_prod} after PROD" if after_prod else str(opened)
 
 
 def _value_body(deps: Deps, token: str, params: Mapping[str, str], *, decides: bool) -> str:
@@ -3515,7 +3564,9 @@ def make_server(
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             value_baseline = url.path == "/value/baseline"  # AN3: pozycja „zamrozić baseline?” w skrzynce
             incident_open = url.path == "/incidents"  # AN2: zgłoszenie incydentu, każda rola
-            incident_action = re.match(r"^/incidents/(INC-[0-9]{1,9})/(resolve|links)$", url.path)  # editor, admin
+            incident_action = re.match(  # AN2: editor, admin
+                r"^/incidents/(INC-[0-9]{1,9})/(resolve|links|report|action)$", url.path
+            )
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
                 re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
                 if suite is not None
@@ -3825,11 +3876,20 @@ def make_server(
             )
             return self._html(400 if error else 200, self._page("Incidents", body))
 
-        def _incident_page(self, incident_id: str, page_token: str, *, error: str = "") -> None:
+        def _incident_page(
+            self, incident_id: str, page_token: str, *, error: str = "", report_draft: str | None = None
+        ) -> None:
             try:
                 record = deps.inbox.incidents.get(incident_id)
             except incidents.IncidentNotFound:
                 return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
+            report = deps.inbox.incidents.read_report(incident_id)
+            known = deps.inbox.problems.all()
+            problems = {
+                a: prb
+                for a in incidents.report_actions(report or "")
+                if (prb := incidents.action_problem(known, record, a)) is not None
+            }
             body = incident_views.incident_html(
                 record,
                 self._incident_items().get(incident_id),
@@ -3837,6 +3897,9 @@ def make_server(
                 manages=self._manages_incidents(),
                 token=page_token,
                 error=error,
+                report=report,
+                problems=problems,
+                report_draft=report_draft,
             )
             return self._html(400 if error else 200, self._page(incident_id, body))
 
@@ -3859,6 +3922,10 @@ def make_server(
             """AN2: rozwiązanie albo powiązania incydentu (editor, admin; konsola odmówiła wcześniej innym rolom)."""
             page_token = token if suite is None else ""
             store = deps.inbox.incidents
+            if action == "report":
+                return self._incident_report(incident_id, one("report"))
+            if action == "action":
+                return self._incident_action_problem(incident_id, one("action"))
             try:
                 if action == "resolve":
                     at = incident_views.moment(one("resolved_at"), clock())
@@ -3883,6 +3950,39 @@ def make_server(
                     else (f"incident {record['id']}: links updated")
                 )
                 deps.registry.commit([path], message)
+            return self._see_other(f"/incidents/{incident_id}")
+
+        def _incident_report(self, incident_id: str, text: str) -> None:
+            """AN2: raport po incydencie `incidents/INC-n.md` (editor, admin), commit razem z rekordem."""
+            page_token = token if suite is None else ""
+            try:
+                status, record, paths = deps.inbox.incidents.write_report(incident_id, text)
+            except incidents.IncidentNotFound:
+                return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
+            except incidents.InvalidIncident as e:
+                return self._incident_page(incident_id, page_token, error=str(e), report_draft=text)
+            if status == "updated":
+                deps.registry.commit(paths, f"incident {record['id']}: report by {self._decider()}"[:120])
+            return self._see_other(f"/incidents/{incident_id}")
+
+        def _incident_action_problem(self, incident_id: str, raw: str) -> None:
+            """AN2: działanie z raportu jako zgłoszenie problemu (PRB, kanał `postmortem`); drugie kliknięcie nie
+            zakłada drugiego zgłoszenia."""
+            page_token = token if suite is None else ""
+            try:
+                record = deps.inbox.incidents.get(incident_id)
+            except incidents.IncidentNotFound:
+                return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
+            actions = incidents.report_actions(deps.inbox.incidents.read_report(incident_id) or "")
+            index = int(raw) if raw.isdigit() else 0
+            if not 1 <= index <= len(actions):
+                return self._incident_page(incident_id, page_token, error="This action is not in the report any more.")
+            action = actions[index - 1]
+            if incidents.action_problem(deps.inbox.problems.all(), record, action) is None:
+                try:
+                    deps.inbox.problems.record(incidents.action_problem_draft(record, action, reporter=self._decider()))
+                except InvalidProblem as e:
+                    return self._incident_page(incident_id, page_token, error=str(e))
             return self._see_other(f"/incidents/{incident_id}")
 
         def _see_other(self, location: str) -> None:

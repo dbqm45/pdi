@@ -76,6 +76,8 @@ def _sample(registry: Registry) -> None:
     inbox.receive(opened())
     inbox.receive(opened("evt-inc-2", source_id="alertmanager:search", severity="sev3", title="Search is slow"))
     inbox.incidents.resolve("INC-2", resolved_at="2026-12-19T09:52:00Z")
+    inbox.incidents.write_report("INC-2", "# INC-2: Search is slow\n\n## Cause\n\nA missing index.\n\n"
+                                 "## Actions\n\n- Add an alert on search latency\n")  # fmt: skip
 
 
 @dataclass
@@ -244,6 +246,7 @@ LOCAL_PAGES = {
     "flow": "/flow",
     "incidents": "/incidents",
     "incident": "/incidents/INC-1",
+    "incident-report": "/incidents/INC-2",  # AN2 krok 4: raport, działania, formularz raportu
     "incident-gate": "/gate/incident-INC-1",
     "value": "/value",
     "operating-model": "/operating-model",
