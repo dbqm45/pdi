@@ -88,3 +88,75 @@ def test_dv1_06_a_new_full_window_after_the_decision_opens_a_new_proposal(regist
     seed(registry, [change(n, "B1", ["approved"], day=10) for n in range(31, 61)])
     again = inbox.propose_process_changes()
     assert [i["gate"] for i in again] == ["B1"] and again[0]["id"] != item["id"]
+
+
+# --- AN8: pieczątki (docs/plan-an8-zmeczenie-zatwierdzaniem.md, krok 2) ---
+
+
+def timed(n: int, gate: str, outcomes: list[str], seconds: int, words: int | None = 600) -> dict[str, Any]:
+    """Jak `change`, ale każda decyzja ma pomiar `read` z konsoli."""
+    state = change(n, gate, outcomes)
+    read = {"seconds": seconds, **({"words": words} if words is not None else {})}
+    for h in state["history"]:
+        if h["what"] == "gate.decided":
+            h["read"] = dict(read)
+    return state
+
+
+def test_an8_01_threshold_is_thirty_seconds_or_ten_words_a_second() -> None:
+    assert process.read_threshold(None) == 30 and process.read_threshold(120) == 30
+    assert process.read_threshold(900) == 90 and process.read_threshold(901) == 91
+    assert process.is_stamp({"outcome": "approved", "read": {"seconds": 59, "words": 600}})
+    assert not process.is_stamp({"outcome": "approved", "read": {"seconds": 60, "words": 600}})
+    assert not process.is_stamp({"outcome": "changes_requested", "read": {"seconds": 2}})
+    assert not process.is_stamp({"outcome": "approved"})  # bez pomiaru nigdy
+
+
+def test_an8_02_stamps_strengthen_a_challenge() -> None:
+    states = [timed(n, "B1", ["approved"], seconds=12) for n in range(1, 31)]
+    r = row(process.report(states, now=NOW), "B1")
+    assert r["measured_approvals"] == 30 and r["stamped"] == 30 and r["stamped_share"] == 1.0
+    assert r["median_read_seconds"] == 12
+    assert r["recommendation"]["action"] == "challenge"
+    assert "30/30 zmierzonych zatwierdzeń szybciej, niż da się przeczytać" in r["recommendation"]["reason"]
+
+
+def test_an8_03_a_gate_that_stops_changes_but_is_stamped_gets_reduce() -> None:
+    stamped = [timed(n, "B2", ["approved"], seconds=10) for n in range(1, 26)]
+    stops = [timed(100 + n, "B2", ["changes_requested"], seconds=400) for n in range(5)]
+    r = row(process.report(stamped + stops, now=NOW), "B2")
+    assert r["stopped"] == 5 and r["stamped"] == 25 and r["recommendation"]["action"] == "reduce"
+    assert "zmniejszyć liczbę pytań" in r["recommendation"]["reason"] and "nie usuwać" in r["recommendation"]["reason"]
+    found = process.proposals(stamped + stops, now=NOW)
+    assert [(p["gate"], p["action"]) for p in found] == [("B2", "reduce")]
+    assert "zmniejszyć liczbę pytań w tej bramce?" in found[0]["summary"]
+    assert found[0]["measurement"]["stamped"] == 25
+
+
+def test_an8_04_read_approvals_and_too_few_measurements_change_nothing() -> None:
+    read = [timed(n, "B2", ["approved"], seconds=600) for n in range(1, 26)]
+    stops = [timed(100 + n, "B2", ["changes_requested"], seconds=400) for n in range(5)]
+    r = row(process.report(read + stops, now=NOW), "B2")
+    assert r["stamped"] == 0 and r["recommendation"]["action"] == "keep"
+    few = [timed(n, "B2", ["approved"], seconds=5) for n in range(1, 10)]
+    rest = [change(50 + n, "B2", ["approved"]) for n in range(16)] + stops
+    r = row(process.report(few + rest, now=NOW), "B2")
+    assert r["measured_approvals"] == 9 and r["stamped_share"] is None and r["recommendation"]["action"] == "keep"
+
+
+def test_an8_05_protected_gate_only_warns() -> None:
+    states = [timed(n, "B5", ["approved"], seconds=4) for n in range(1, 13)]
+    r = row(process.report(states, now=NOW), "B5")
+    assert r["recommendation"]["action"] == "keep" and "chronionej" in r["recommendation"]["warning"]
+    assert process.proposals(states, now=NOW) == []
+
+
+def test_an8_06_reduce_proposal_goes_to_the_inbox_with_stamps_as_evidence(registry: Registry) -> None:
+    stamped = [timed(n, "B2", ["approved"], seconds=10) for n in range(1, 26)]
+    stops = [timed(100 + n, "B2", ["changes_requested"], seconds=400) for n in range(5)]
+    seed(registry, stamped + stops)
+    inbox = Inbox(registry)
+    [item] = inbox.propose_process_changes()
+    assert item["action"] == "reduce" and item["gate"] == "B2"
+    result = inbox.decide(item["id"], draft(statement="B2: mniej pytań.", kind="process"), outcome="approved")
+    assert any("Pieczątki (AN8): 25/25" in e["text"] for e in result["decision"]["evidence"])

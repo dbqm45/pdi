@@ -833,7 +833,8 @@ class Inbox:
         return {"items": created, "refused": refused, "duplicates": duplicates}
 
     def propose_process_changes(self) -> list[Item]:
-        """Pozycje „uprościć bramkę X?” dla bramek, które w pełnym oknie decyzji prawie nie zatrzymują zmian (DV1).
+        """Pozycje „uprościć bramkę X?” dla bramek, które w pełnym oknie decyzji prawie nie zatrzymują zmian (DV1),
+        i „zmniejszyć liczbę pytań w bramce X?” dla bramek zatwierdzanych szybciej, niż da się przeczytać (AN8).
 
         Najwyżej jedna otwarta na bramkę; po decyzji następna dopiero po pełnym nowym oknie decyzji tej bramki.
         Decyduje człowiek (`decide`, outcome approved albo rejected); przebiegu pdi nie zmienia samo.

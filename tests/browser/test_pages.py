@@ -63,6 +63,13 @@ def _sample(registry: Registry) -> None:
     _write_change(registry, "CHG-2", waiting=["B5"], dispatch={**done, "phase": "delivery"})
     _write_change(registry, "CHG-3", waiting=["B6"])
     _write_change(registry, "CHG-12", dispatch={**done, "phase": "design"})
+    # AN8: B5 zatwierdzana kilkanaście razy w kilka sekund — na stronie Flow ostrzeżenie przy bramce chronionej
+    stamps = []
+    for day in range(1, 13):
+        stamps.append({"at": f"2026-12-{day:02d}T08:00:00Z", "what": "gate.requested", "gate": "B5"})
+        stamps.append({"at": f"2026-12-{day:02d}T08:10:00Z", "what": "gate.decided", "gate": "B5",
+                       "outcome": "approved", "decision": "DEC-1", "read": {"seconds": 6, "words": 900}})  # fmt: skip
+    _write_change(registry, "CHG-20", status="done", history=stamps)
     _write_inbox_gate(registry, questions=QUESTIONS)
     _write_inbox_gate(registry, change="CHG-2", gate="B5", item_id="evt-2")
     ProblemStore(registry).record(_problem_draft())
