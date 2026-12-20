@@ -1,7 +1,8 @@
 # AN2: incydenty i domknięcie pętli wdrożenia: plan
 
-Stan: 2026-12-20, plan przyjęty; kroki 1 (di-contract 0.41.0), 2 i 3 (typ decyzji `incident.response`
-w di-contract 0.42.0) zrobione i wdrożone, krok 4 zrobiony (czeka na wdrożenie). Źródło: wiersz AN2
+Stan: 2026-12-20, plan zrobiony: kroki 1 (di-contract 0.41.0), 2, 3 (typ decyzji `incident.response`
+w di-contract 0.42.0) i 4 wdrożone (ostatnie `dbqm45/di-deploy#82`), krok 5 to rozdział „Jak obsłużyć incydent”
+w [`instrukcja-uzytkownika.md`](instrukcja-uzytkownika.md). Źródło: wiersz AN2
 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („zdarzenie incydentu w kontrakcie, źródło przez webhook
 ogólny; decyzja o rollbacku jako pozycja skrzynki pdi; raport po incydencie jako artefakt zmiany”) i decyzja DO7
 w [`decyzje.md`](decyzje.md) („G8: bez zewnętrznego narzędzia incydentów; incydent przychodzi ogólnym podpisanym
