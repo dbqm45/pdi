@@ -1,6 +1,6 @@
 # AN8: zmęczenie zatwierdzaniem: plan
 
-Stan: 2026-12-20, plan przyjęty (#354); krok 1 zrobiony (#355, na serwerze od di-deploy#83), krok 2 w toku. Źródło: wiersz AN8
+Stan: 2026-12-20, plan przyjęty (#354); krok 1 zrobiony (#355, na serwerze od di-deploy#83), krok 2 zrobiony (#356, na serwerze od di-deploy#84), krok 3 w toku. Źródło: wiersz AN8
 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („rozszerzenie `pdi.process` z DV1 o czas: odsetek decyzji
 szybszych niż czas potrzebny na przeczytanie artefaktu; bramka zatwierdzana bez uwag i szybciej, niż da się
 przeczytać, to pieczątka; liczymy per typ bramki i zespół, nigdy per osoba”) i

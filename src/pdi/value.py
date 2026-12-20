@@ -2,6 +2,9 @@
 
 Plan: docs/plan-an3-pomiar-wartosci.md.
 
+M11 (AN8, docs/plan-an8-zmeczenie-zatwierdzaniem.md): udział zmierzonych zatwierdzeń na bramkach szybszych, niż da się
+przeczytać artefakt (`pdi.process.is_stamp`), z wpisów `gate.decided` historii zmian.
+
 Czyste reguły, bez plików i sieci: wywołujący podaje decyzje z rejestru, stany zmian, przebiegi agentów oraz, gdy
 ShipScope jest ustawiony, odpowiedzi `/flow` i dni z `/metrics`. Każda miara ma podstawę (`basis`, mianownik); bez
 danych wartość to None, nigdy 0%. Miary dla systemu, nigdy dla osoby: wynik nie zawiera nazwisk, loginów ani treści
@@ -16,7 +19,7 @@ from datetime import UTC, datetime, timedelta
 from statistics import median
 from typing import Any
 
-from pdi import delays, quality
+from pdi import delays, process, quality
 from pdi import incidents as incident_rules
 
 WEEKS = quality.WEEKS
@@ -79,6 +82,20 @@ def _changes(runs: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _measured_approvals(states: Sequence[dict[str, Any]]) -> list[tuple[datetime | None, bool]]:
+    """M11: (chwila, pieczątka?) każdego zatwierdzenia na bramce z pomiarem czasu (`read`, AN8); decyzje bez pomiaru
+    (ze spotkania, sprzed pomiaru) są poza podstawą."""
+    out = []
+    for s in states:
+        for h in s.get("history") or []:
+            read = h.get("read")
+            if h.get("what") != "gate.decided" or h.get("outcome") != "approved" or not isinstance(read, dict):
+                continue
+            if isinstance(read.get("seconds"), int):
+                out.append((delays.parse_at(h.get("at")), process.is_stamp(h)))
+    return out
+
+
 def _overturned_by_human(d: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
     """M2: decyzję automatu zastąpiła decyzja człowieka (bez `automation`)."""
     later = by_id.get(str(d.get("superseded_by")))
@@ -102,12 +119,13 @@ def report(
     shipscope_error: str | None = None,
     incidents: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Miary M1–M10 dla ośmiu tygodni (od najstarszego), autonomia per typ decyzji i porównanie zmian w kilku repo.
+    """Miary M1–M11 dla ośmiu tygodni (od najstarszego), autonomia per typ decyzji i porównanie zmian w kilku repo.
 
     `flow` to odpowiedź ShipScope `/flow`, `days` — dni z `/metrics`; None, gdy ShipScope nie jest ustawiony albo nie
     odpowiedział (wtedy `shipscope_error` mówi dlaczego, bez tokenu). `project` zawęża decyzje do jednego projektu.
     `incidents` to rekordy incydentów rejestru (AN2): liczba otwartych w tygodniu i M10, mediana godzin od otwarcia
-    do rozwiązania incydentów rozwiązanych w tygodniu; jak CFR dotyczą całej organizacji, nie projektu."""
+    do rozwiązania incydentów rozwiązanych w tygodniu; jak CFR dotyczą całej organizacji, nie projektu. M11 (`stamped`)
+    liczy zatwierdzenia na bramkach ze stanów zmian; zmiana nie ma projektu, więc też dla całej organizacji."""
     if project is not None:
         decisions = [d for d in decisions if d.get("project") == project]
     by_id = {str(d.get("id")): d for d in decisions}
@@ -124,6 +142,7 @@ def report(
     ]
     by_day = {str(d.get("date")): d for d in days or []}
     opened = [delays.parse_at(i.get("opened_at")) for i in incidents]
+    approvals = _measured_approvals(states)
     restored = [
         (delays.parse_at(i.get("resolved_at")), minutes / 60)
         for i in incidents
@@ -157,6 +176,10 @@ def report(
             "cfr": None,
             "incidents": sum(1 for at in opened if _in(at, start, end)),
             "mttr_hours": _median([hours for at, hours in restored if _in(at, start, end)]),
+            "stamped": _share(
+                sum(1 for at, stamp in approvals if stamp and _in(at, start, end)),
+                sum(1 for at, _ in approvals if _in(at, start, end)),
+            ),
         }
         if flow is not None:
             row["flow_days"] = _median(
@@ -281,6 +304,8 @@ def describe(measured: dict[str, Any]) -> str:
     if total.get("incidents"):
         mttr = _fmt(total["mttr_hours"], percent=False)
         parts.append(f"incydentów {total['incidents']}, mediana godzin do przywrócenia {mttr}")
+    if total.get("stamped", {}).get("basis"):
+        parts.append(f"zatwierdzenia szybsze niż czytanie {_fmt(total['stamped'])}")
     return ", ".join(parts)
 
 

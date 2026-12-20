@@ -909,7 +909,7 @@ class Inbox:
     # --- pomiar wartości (AN3) ---
 
     def value_report(self, project: str | None = None, *, now: datetime | None = None) -> dict[str, Any]:
-        """Miary wartości M1–M10 (`pdi.value`) dla ośmiu tygodni do chwili `now`, z ShipScope, jeśli ustawiony."""
+        """Miary wartości M1–M11 (`pdi.value`) dla ośmiu tygodni do chwili `now`, z ShipScope, jeśli ustawiony."""
         moment = now or self.registry.now()
         start, end = value.window(moment)
         flow_data, flow_error = forecast.read_flow(
