@@ -82,11 +82,13 @@ def gate_decided(
     *,
     at: str,
     targets: dict[str, Any] | None = None,
+    read: dict[str, int] | None = None,
 ) -> tuple[State, dict[str, Any] | None]:
     """Zapisuje decyzję na bramce; zwraca nowy stan i fazę do uruchomienia (`{"phase", "rework"}`) albo None.
 
     `targets` z prośby o bramkę (tf dokleja do B3): przy `approved` na B3 kopia trafia do
     `state["approved_targets_at_b3"]` — punkt odniesienia dla detekcji zmiany celów po bramce (Z7b-1a, DZ7).
+    `read` (AN8): czas od pierwszego pokazania formularza do decyzji i słowa artefaktu, dopisane do wpisu historii.
     """
     if outcome not in OUTCOMES:
         raise InvalidTransition(f"outcome musi być jednym z {', '.join(OUTCOMES)}.")
@@ -95,7 +97,10 @@ def gate_decided(
         raise InvalidTransition(f"{state['change']} ma status rejected — decyzje na bramkach są zamknięte.")
     new = _copy(state)
     new["waiting"] = [g for g in new["waiting"] if g != gate]
-    new["history"].append({"at": at, "what": "gate.decided", "gate": gate, "outcome": outcome, "decision": decision})
+    entry: dict[str, Any] = {"at": at, "what": "gate.decided", "gate": gate, "outcome": outcome, "decision": decision}
+    if read is not None:
+        entry["read"] = dict(read)
+    new["history"].append(entry)
     spec = _BY_NAME.get(gate)
     if outcome == "rejected":
         new["status"] = "rejected"

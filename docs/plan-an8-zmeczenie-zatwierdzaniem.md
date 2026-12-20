@@ -1,6 +1,6 @@
 # AN8: zmęczenie zatwierdzaniem: plan
 
-Stan: 2026-12-20, plan do przyjęcia (decyzje niżej są propozycją). Źródło: wiersz AN8
+Stan: 2026-12-20, plan przyjęty (#354); krok 1 w toku. Źródło: wiersz AN8
 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („rozszerzenie `pdi.process` z DV1 o czas: odsetek decyzji
 szybszych niż czas potrzebny na przeczytanie artefaktu; bramka zatwierdzana bez uwag i szybciej, niż da się
 przeczytać, to pieczątka; liczymy per typ bramki i zespół, nigdy per osoba”) i
@@ -36,17 +36,22 @@ pytań w bramce”.
 
 ## Decyzje (proponowane w tym kroku; do zmiany przez właściciela)
 
-1. **Co mierzymy: czas na stronie bramki.** Od pierwszego pokazania strony bramki osobie, która może podjąć decyzję
-   (rola `editor` albo `admin`, a w trybie lokalnym właściciel konsoli), do zapisu decyzji. Nie czas od prośby
+1. **Co mierzymy: czas od pokazania formularza decyzji.** Od pierwszego pokazania formularza decyzji pozycji osobie,
+   która może podjąć decyzję (rola `editor` albo `admin`, a w trybie lokalnym właściciel konsoli), do zapisu decyzji.
+   Formularz jest na stronie bramki i na karcie pozycji w skrzynce (`/inbox`), więc zegar startuje na tej z nich,
+   którą osoba zobaczyła pierwszą (poprawione w kroku 1: karta w skrzynce też zapisuje decyzję; to liczy ostrożniej,
+   czyli z mniejszą liczbą fałszywych pieczątek). Nie czas od prośby
    o bramkę (to DV4) i nie czas spędzony w innych kartach. Decyzje ze spotkania (`via=agenda`) nie mają pomiaru:
    tam czytano wcześniej i razem.
 2. **Jak zapisujemy, nie pisząc niczego przy odczycie.** Konsola pamięta w procesie pierwsze pokazanie strony
    każdej pozycji (słownik pozycja → chwila, bez osoby). Formularz niesie też tę chwilę w ukrytym polu podpisanym
    HMAC kluczem konsoli, żeby pomiar przetrwał przeładowanie strony. Przy zapisie decyzji pdi bierze wcześniejszą
-   z obu wartości. Gdy żadnej nie ma albo podpis się nie zgadza (np. po restarcie konsoli), decyzja nie ma pomiaru
+   z obu wartości. Klucz podpisu pochodzi z sekretu klienta suity (lokalnie z tokenu konsoli), więc zwykły restart
+   go nie zmienia. Gdy żadnej wartości nie ma albo podpis się nie zgadza, decyzja nie ma pomiaru
    i nie wchodzi do liczenia. Wejście na stronę nie zapisuje nic w rejestrze i nie tworzy commita.
-3. **Ile było do przeczytania.** Przy pokazaniu strony konsola liczy słowa artefaktu bramki (`artifact`, gdy da się go
-   przeczytać); bez artefaktu liczy się tylko próg minimalny. Do decyzji zapisuje się
+3. **Ile było do przeczytania.** Przy zapisie decyzji konsola liczy słowa artefaktu bramki (`artifact`, gdy da się go
+   przeczytać; ten sam odczyt, który sprawdza skrót zatwierdzanej wersji, więc pokazanie skrzynki nie pyta GitHuba
+   o każdy plik); bez artefaktu zapisuje tylko sekundy i liczy się próg minimalny. Do decyzji zapisuje się
    `read: {seconds, words}`: w rekordzie pozycji i we wpisie `gate.decided` historii zmiany. Sekundy są zaokrąglone,
    powyżej godziny zapisuje się 3600.
 4. **Próg „za szybko, żeby przeczytać”:** `max(30 s, słowa / 10)`, czyli tempo przeglądania (600 słów na minutę);

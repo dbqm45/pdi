@@ -49,6 +49,7 @@ from pdi import (
     phase_decisions,
     process,
     quality,
+    reading,
     runs,
     value,
     value_store,
@@ -1069,7 +1070,13 @@ class Inbox:
     # --- decyzja ---
 
     def decide(
-        self, item_id: str, draft: Decision, *, outcome: str | None = None, accuracy: str | None = None
+        self,
+        item_id: str,
+        draft: Decision,
+        *,
+        outcome: str | None = None,
+        accuracy: str | None = None,
+        read: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """Zamyka pozycję decyzją zapisaną w rejestrze; rodzaj i `links.chg` nadaje skrzynka.
 
@@ -1077,7 +1084,14 @@ class Inbox:
         człowieka (met / not_met / unknown). Po decyzji na bramce stan zmiany się przesuwa, `gate.decided` trafia do
         `outbox/`, a następna faza tf jest uruchamiana. Decyzja z oceny skutku zależy od decyzji o intencji i dostaje
         odczyty z ShipScope jako dowody.
+
+        `read` (AN8): czas od pierwszego pokazania formularza decyzji do zapisu i słowa artefaktu; trafia do pozycji
+        i do wpisu `gate.decided` w historii zmiany, nigdy do rejestru decyzji ani do zdarzenia.
         """
+        try:
+            read = reading.checked(read)
+        except reading.InvalidReading as e:
+            raise InvalidDecision(str(e)) from e
         item = self.get(item_id)
         if item["status"] == "superseded":
             raise ItemClosed(f"Pozycję {item_id} zastąpiła nowsza prośba {item['superseded_by']}.")
@@ -1215,7 +1229,9 @@ class Inbox:
         touched = [self._path(item_id)]
         if item["kind"] == "gate":
             assert outcome is not None and state is not None  # noqa: S101 — zawężenie typu, sprawdzone wyżej
-            state, run = flow.gate_decided(state, gate, outcome, decision["id"], at=at, targets=item.get("targets"))
+            state, run = flow.gate_decided(
+                state, gate, outcome, decision["id"], at=at, targets=item.get("targets"), read=read
+            )
             event = _gate_decided_event(
                 item_id, item["change"], gate, outcome, decision["id"], at, item.get("artifact_sha256")
             )
@@ -1277,6 +1293,8 @@ class Inbox:
             item["outcome"] = outcome
         if accuracy is not None:
             item["accuracy"] = accuracy
+        if read is not None:
+            item["read"] = read
         self._write(item, overwrite=True)
         warning = self.registry.commit(touched, f"inbox {item_id}: zamknięta decyzją {decision['id']}")
         warning = " ".join(w for w in (pr_warning, warning) if w) or None
