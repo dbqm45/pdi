@@ -97,6 +97,7 @@ from pdi import (
     plan_choice,
     pr_state,
     process,
+    reading,
     review,
     service_catalog,
     sprintdeck,
@@ -295,6 +296,10 @@ class Deps:
         self.files = files
         if files is None and checkout is not None:
             self.files = change_files.LocalGit(checkout, lambda argv, cwd: self.git(argv, cwd))
+        # AN8: pierwsze pokazanie formularza decyzji pozycji (pamięć procesu) i klucz podpisu ukrytego pola `shown`;
+        # `make_server` wyprowadza klucz z sekretu konsoli, żeby pole przetrwało restart.
+        self.first_shown = reading.FirstShown()
+        self.shown_key = secrets.token_bytes(32)
 
     def trace(self, change: str) -> dict[str, Any]:
         """Graf śladu zmiany (bez `live`, żeby konsola nie biła do ShipScope)."""
@@ -1480,10 +1485,11 @@ def _discuss_body(deps: Deps, viewer: Any, now: datetime, token: str = "") -> st
     return f"<h1>Discuss with team</h1>{hint}{room}{body}{export}"
 
 
-def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
+def _inbox_body(deps: Deps, token: str, viewer: Any = None, now: datetime | None = None) -> str:
     deps.inbox.open_ready_prs()  # PR-y cięć po pętli PR (N2): pozycja dopiero przy green albo needs_human
     deps.inbox.check_deadlines()  # terminy z OM1 (N3): przypomnienia, „wstrzymana”, „do przeglądu”
     items = deps.inbox.items(status="open")
+    shown_at = now or deps.registry.now()
     rows = []
     for item in items:
         lane = _lane_of(item.get("gate") or item.get("kind"), None, kind=item.get("kind"))
@@ -1513,6 +1519,7 @@ def _inbox_body(deps: Deps, token: str, viewer: Any = None) -> str:
             f'<form method="post" action="/inbox/{_escape(item["id"])}/decide?t={_escape(token)}">'
             f'<input type="hidden" name="t" value="{_escape(token)}">'
             f'<input type="hidden" name="loaded_at" value="{_escape(item["received_at"])}">'
+            f"{_shown_field(deps, item['id'], viewer, shown_at)}"
             f"{q_html}"
             '<label class="dis-field"><span class="dis-label">Decision statement</span>'
             f'<textarea name="statement" required maxlength="800">{_escape(statement_default)}</textarea></label>'
@@ -1905,6 +1912,20 @@ def _decider_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
     )
 
 
+def _may_decide(viewer: Any) -> bool:
+    """Czy osoba może zapisać decyzję: lokalnie właściciel konsoli (token), w suicie rola editor albo admin."""
+    return viewer is None or getattr(viewer, "access", "") == "decide"
+
+
+def _shown_field(deps: Deps, item_id: str, viewer: Any, now: datetime) -> str:
+    """AN8: zapamiętuje pierwsze pokazanie formularza decyzji osobie, która może decydować, i zwraca ukryte pole
+    `shown` z tą chwilą, podpisane kluczem konsoli; dla roli viewer pusto (jej odsłona nie startuje zegara)."""
+    if not _may_decide(viewer):
+        return ""
+    first = deps.first_shown.shown(item_id, now)
+    return f'<input type="hidden" name="shown" value="{_escape(reading.sign(deps.shown_key, item_id, first))}">'
+
+
 def _gate_budget_html(deps: Deps, item: dict[str, Any], state: dict[str, Any]) -> str:
     """Koszt agentów zmiany do tej pory: ostatni postęp fazy i przebiegi tej zmiany; pusto, gdy pdi nic nie wie."""
     change = item.get("change")
@@ -2026,6 +2047,7 @@ def _gate_body(deps: Deps, item_id: str, token: str, viewer: Any, now: datetime)
         f'<form id="dd-gate" method="post" action="/inbox/{_escape(item["id"])}/decide?t={t}">'
         f'<input type="hidden" name="t" value="{t}">'
         f'<input type="hidden" name="loaded_at" value="{_escape(item.get("received_at") or "")}">'
+        f"{_shown_field(deps, item['id'], viewer, now)}"
         f'<fieldset class="dd-choices"><legend class="dis-label">Decision</legend>{choices}</fieldset>'
         f"{_accuracy_html() if kind == guardian.KIND else ''}"
         f"{q_html}"
@@ -2979,17 +3001,29 @@ def _value_body(deps: Deps, token: str, params: Mapping[str, str], *, decides: b
 # --- pliki artefaktów i diff ---
 
 
-def _artifact_changed(deps: Deps, item: dict[str, Any]) -> str | None:
+def _artifact_bytes(deps: Deps, item: dict[str, Any]) -> bytes | None:
+    """Bieżąca treść artefaktu bramki (`artifact` pozycji) albo None, gdy nie da się jej przeczytać."""
+    artifact = str(item.get("artifact") or "")
+    if not artifact or not item.get("change") or deps.files is None:
+        return None
+    try:
+        return _read_artifact(deps, str(item["change"]), artifact.rsplit("/", 1)[-1])
+    except Refused:
+        return None
+
+
+def _artifact_changed(deps: Deps, item: dict[str, Any], *, current: bytes | None = None) -> str | None:
     """Komunikat, gdy artefakt bramki zmienił się po wysłaniu prośby (kontrakt 0.21.0: `artifact_sha256`); None, gdy
-    jest ten sam albo nie da się tego sprawdzić (brak skrótu, klonu albo pliku). Końce linii jako LF, jak liczy tf."""
+    jest ten sam albo nie da się tego sprawdzić (brak skrótu, klonu albo pliku). Końce linii jako LF, jak liczy tf.
+    `current`: treść już przeczytana przez wołającego (bez drugiego odczytu z GitHuba)."""
     expected = item.get("artifact_sha256")
     artifact = str(item.get("artifact") or "")
     if not expected or not item.get("change") or deps.files is None:
         return None
     name = artifact.rsplit("/", 1)[-1]
-    try:
-        current = _read_artifact(deps, str(item["change"]), name)
-    except Refused:
+    if current is None:
+        current = _artifact_bytes(deps, item)
+    if current is None:
         return None
     digest = hashlib.sha256(current.replace(b"\r\n", b"\n")).hexdigest()
     if digest == expected:
@@ -3095,6 +3129,10 @@ def make_server(
         raise ValueError("publiczny adres konsoli tylko z logowaniem przez suitę")
     if suite is not None:
         token = SUITE_LINK_TOKEN
+    # AN8: klucz podpisu pola `shown` z sekretu, którego osoby nie znają w suicie (sekret klienta), lokalnie z tokenu.
+    secret = getattr(getattr(suite, "config", None), "client_secret", "") if suite is not None else token
+    if secret:
+        deps.shown_key = reading.key_from(secret)
     cookie_attrs = "HttpOnly; SameSite=Lax" + ("; Secure" if public_url else "")
     suite_organization = suite.config.organization if suite is not None else ""
     public_host = urlsplit(public_url).netloc if public_url else None
@@ -3290,7 +3328,7 @@ def make_server(
                 if path == "/" or path == "/board":
                     return self._html(200, self._page("Change trace", _board_body(deps, token)))
                 if path == "/inbox":
-                    return self._html(200, self._page("Gate inbox", _inbox_body(deps, token, self.session)))
+                    return self._html(200, self._page("Gate inbox", _inbox_body(deps, token, self.session, clock())))
                 if path == "/problems":
                     return self._html(200, self._page("Problem reports", _problems_body(deps, token)))
                 gate_page = re.match(r"^/(gate|inbox)/([A-Za-z0-9._-]{1,128})$", path)
@@ -3746,7 +3784,12 @@ def make_server(
                 msg = "The item changed after this page was loaded. Reload and try again."
                 return self._html(409, f"<h1>409</h1><p>{msg}</p>")
             outcome = one("outcome") or None
-            changed = _artifact_changed(deps, item) if item.get("kind") == "gate" and outcome == "approved" else None
+            artifact = _artifact_bytes(deps, item) if item.get("kind") == "gate" else None
+            changed = (
+                _artifact_changed(deps, item, current=artifact)
+                if item.get("kind") == "gate" and outcome == "approved"
+                else None
+            )
             if changed:
                 return self._html(409, f"<h1>409</h1><p>{_escape(changed)}</p>")
             statement = _sanitize_text(one("statement"), limit=800)
@@ -3788,8 +3831,11 @@ def make_server(
             if item.get("kind") == guardian.KIND and accuracy not in ACCURACY_CHOICES:
                 msg = "Rate the accuracy of the alert first: accurate, inaccurate, already known or irrelevant."
                 return self._html(409, f"<h1>409</h1><p>{msg}</p>")
+            read = None
+            if one("via") != "agenda":  # AN8: decyzja ze spotkania bez pomiaru (czytano wcześniej i razem)
+                read = self._read_time(item_id, one("shown"), artifact)
             try:
-                result = deps.inbox.decide(item_id, draft, outcome=outcome, accuracy=accuracy)
+                result = deps.inbox.decide(item_id, draft, outcome=outcome, accuracy=accuracy, read=read)
             except operating_model.NotYours as e:
                 return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
             except (InvalidDecision, ItemClosed) as e:
@@ -3798,6 +3844,7 @@ def make_server(
                 return self._html(404, f"<h1>404</h1><p>{_escape(str(e))}</p>")
             if consulted:
                 deps.consults.close(item_id)
+            deps.first_shown.take(item_id)
             back = f"/inbox?t={given_token(given=one('t'))}"
             warning = result.get("warning")
             if result.get("decision") is None:  # pozycja zamknięta bez wpisu w rejestrze (pr_ready, odrzucony szkic)
@@ -3817,6 +3864,19 @@ def make_server(
                 info += f'<p class="dd-warn">{_escape(warning)}</p>'
             info += f'<p><a href="{back}">back to the inbox</a></p>'
             return self._html(200, self._page("Decision recorded", info))
+
+        def _read_time(self, item_id: str, shown: str, artifact: bytes | None) -> dict[str, int] | None:
+            """AN8: `read` decyzji z wcześniejszej z dwóch chwil pierwszego pokazania (pamięć konsoli, podpisane pole
+            formularza); bez żadnej (restart z innym kluczem, zły podpis) decyzja nie ma pomiaru."""
+            now = clock()
+            starts = [
+                at
+                for at in (deps.first_shown.peek(item_id), reading.verify(deps.shown_key, item_id, shown, now=now))
+                if at is not None
+            ]
+            if not starts:
+                return None
+            return reading.measure(min(starts), now, reading.words(artifact) if artifact is not None else None)
 
         def _triage_authority(self, problem_id: str, draft: Decision) -> Decision | None:
             """N1: triaż zgłoszenia (typ `triage`) według operating modelu: szkic z `authority` albo odpowiedź
