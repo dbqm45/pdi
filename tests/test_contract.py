@@ -50,7 +50,7 @@ def test_schema_is_valid_json_schema_2020_12(name: str) -> None:
 def test_settings_define_version_key_pattern_and_default_prefixes() -> None:
     settings = contract.settings()
 
-    assert settings["version"] == contract.CONTRACT_VERSION == "0.41.0"
+    assert settings["version"] == contract.CONTRACT_VERSION == "0.42.0"
     assert settings["prefixes"] == {"problem": "PRB", "change": "CHG", "task": "TSK", "decision": "DEC"}
     assert settings["key_pattern"] == "^[A-Z][A-Z0-9]+-[0-9]+$"
 
@@ -322,7 +322,15 @@ def test_conventions_hold_defaults_for_undecided_choices() -> None:
 
 # --- kontrakt 0.5.0: poziomy autonomii (A0, decyzje DA1 i DA2) ---
 
-PROTECTED = ["triage", "scope.r1", "release.go", "outcome.assessment", "review.sensitive", "migration"]
+PROTECTED = [
+    "triage",
+    "scope.r1",
+    "release.go",
+    "outcome.assessment",
+    "review.sensitive",
+    "migration",
+    "incident.response",
+]
 CANDIDATES = [
     "finding.auto_close",
     "ac.format_rewrite",

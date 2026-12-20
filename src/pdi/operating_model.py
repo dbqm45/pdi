@@ -24,6 +24,11 @@ Z plikiem decyzję na pozycji skrzynki może podjąć tylko (pole `authority` w 
   `service_owner: may`; nigdy przy typie chronionym. `must` (drugie zatwierdzenie) świadomie nie istnieje: wymaga
   zatwierdzeń wieloosobowych w kontrakcie i w tf, wraca przy pierwszym drugim zespole (OM §9).
 
+Reakcja na incydent (`incident.response`, AN2) bez własnej reguły w `types` idzie do właściciela pierwszej usługi
+incydentu z katalogu, który ma `id`, a do jego zastępcy tylko w czasie zapisanej nieobecności właściciela (decyzja 6
+planu AN2); bez takiego właściciela do decydenta domyślnego. Bez pliku decyduje każdy z rolą decydującą, ale
+powiadomienie idzie do tego samego właściciela.
+
 Osoby wskazuje `id` (`sub` z DI Identity): bez niego nie da się sprawdzić, kto klika w konsoli. Rola `editor` albo
 `admin` w DI Decision jest dalej potrzebna (konsola odmawia wcześniej); plik jej nie nadaje.
 """
@@ -194,6 +199,18 @@ def rule_for(model: Model, item: dict[str, Any]) -> Rule:
     if reviewed and dtype not in types and reviewed in types:
         dtype = str(reviewed)
     own = types.get(dtype or "", {})
+    owner = _incident_owner(item) if dtype not in types else None
+    if owner is not None:  # AN2: bez reguły typu decyduje właściciel usługi incydentu, zastępca tylko pod nieobecność
+        return Rule(
+            decision_type=dtype,
+            decider=owner["owner"],
+            deputy=owner.get("deputy"),
+            deputy_after_deadline=False,
+            deputy_protected=True,
+            service_owner="inform",
+            business_days=model.get("business_days"),
+            protected=is_protected(item, dtype),
+        )
     return Rule(
         decision_type=dtype,
         decider=dict(own.get("decider") or model["decider"]),
@@ -204,6 +221,21 @@ def rule_for(model: Model, item: dict[str, Any]) -> Rule:
         business_days=own.get("business_days", model.get("business_days")),
         protected=is_protected(item, dtype),
     )
+
+
+def _incident_owner(item: dict[str, Any]) -> dict[str, Any] | None:
+    """Właściciel (i zastępca) pierwszej usługi incydentu z `id` w suicie, z katalogu zapisanego w pozycji."""
+    if item.get("kind") != "incident":
+        return None
+    for row in item.get("owners") or []:
+        owner = row.get("owner") if isinstance(row, dict) else None
+        if isinstance(owner, dict) and owner.get("id"):
+            deputy = row.get("deputy")
+            pick = {"owner": {"name": str(owner.get("name") or owner["id"]), "id": str(owner["id"])}}
+            if isinstance(deputy, dict) and deputy.get("id") and deputy["id"] != owner["id"]:
+                pick["deputy"] = {"name": str(deputy.get("name") or deputy["id"]), "id": str(deputy["id"])}
+            return pick
+    return None
 
 
 # --- nieobecności (OM1 §5.3: zapisywane, nie domyślane) ---
@@ -387,7 +419,7 @@ def recipients(registry: Registry, item: dict[str, Any], now: datetime | None = 
     except InvalidModel:
         return []
     if model is None:
-        return _author(item)
+        return _author(item) or _owner_now(registry, item, now)
     rule = rule_for(model, item)
     out = [dict(rule.decider)]
     if rule.deputy and deputy_may(rule, item, Absences(registry.root, now=registry.now), now or registry.now()):
@@ -400,6 +432,15 @@ def _author(item: dict[str, Any]) -> list[dict[str, str]]:
     if item.get("kind") != guardian.KIND or not item.get("decider_id"):
         return []
     return [{"id": str(item["decider_id"]), "name": str(item.get("decider") or item["decider_id"])}]
+
+
+def _owner_now(registry: Registry, item: dict[str, Any], now: datetime | None) -> list[dict[str, str]]:
+    """Bez operating modelu reakcja na incydent idzie do właściciela usługi, a pod jego nieobecność do zastępcy."""
+    found = _incident_owner(item)
+    if found is None:
+        return []
+    away = Absences(registry.root, now=registry.now).away(found["owner"]["id"], now or registry.now())
+    return [dict(found["deputy"] if away and found.get("deputy") else found["owner"])]
 
 
 def business_days(registry: Registry, item: dict[str, Any]) -> int | None:

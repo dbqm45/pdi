@@ -83,6 +83,7 @@ PROBLEM_OUTCOMES = ("accepted", "rejected")
 AUTONOMY_OUTCOMES = ("approved", "rejected")
 CAPTURE_OUTCOMES = ("approved", "rejected")
 VALUE_OUTCOMES = ("approved", "rejected")
+INCIDENT_OUTCOMES = incidents.RESPONSES
 _PROJECT = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 # PR cięcia agenta tf po pętli PR (N2): pozycja informacyjna, zamykana bez wpisu w rejestrze (decyzję o scaleniu
 # podejmuje człowiek w GitHubie).
@@ -100,6 +101,7 @@ _DECISION_KIND = {
     "autonomy": "process",
     "process": "process",
     "value": "process",
+    "incident": "technical",
 }
 # Typ decyzji (kontrakt 0.5.0) nadawany przez skrzynkę, gdy szkic go nie podaje; bramki: zob. _decision_type.
 _DECISION_TYPE = {
@@ -108,6 +110,7 @@ _DECISION_TYPE = {
     "autonomy": autonomy.LEVEL_CHANGE_TYPE,
     "process": process.GATE_CHANGE_TYPE,
     "value": value.BASELINE_TYPE,
+    "incident": incidents.RESPONSE_TYPE,
     guardian.KIND: guardian.DECISION_TYPE,
 }
 
@@ -344,19 +347,67 @@ class Inbox:
         return {**answer, **({"warning": warning} if warning else {})}
 
     def _record_incident(self, event: dict[str, Any]) -> dict[str, Any]:
-        """Incydent od monitoringu (AN2, kontrakt 0.41.0): plik `incidents/INC-n.json`, bez pozycji w skrzynce.
+        """Incydent od monitoringu (AN2, kontrakt 0.41.0): plik `incidents/INC-n.json`, a dla otwartego sev1–sev2
+        pozycja „Rollback czy naprawa do przodu?” (`propose_incident_response`).
 
-        `created`, `resolved` albo `duplicate` (ten sam `source_id`); odpowiedź niesie numer `INC-n`.
+        `created`, `resolved` albo `duplicate` (ten sam `source_id`); odpowiedź niesie numer `INC-n` i pozycję.
         """
         try:
             status, record, path = self.incidents.apply(event)
         except ValueError as e:
             raise InvalidEvent(str(e)) from e
+        return self._incident_recorded(status, record, path)
+
+    def open_incident(self, draft: dict[str, Any]) -> dict[str, Any]:
+        """Incydent zapisany przez człowieka (konsola, `pdi-records incident open`) albo agenta przez MCP: jak od
+        monitoringu, z pozycją dla sev1–sev2. `InvalidIncident`, gdy szkic jest zły."""
+        status, record, path = self.incidents.open(draft)
+        return self._incident_recorded(status, record, path)
+
+    def _incident_recorded(self, status: str, record: incidents.Incident, path: Path) -> dict[str, Any]:
+        touched, item = [path], None
+        if status == "created" and incidents.needs_response(record):
+            item = self._incident_item(record)
+            touched.append(self._path(item["id"]))
         warning = None
         if status != "duplicate":
-            warning = self.registry.commit([path], incidents.commit_message(status, record))
-        answer = {"status": status, "item": None, "incident": record["id"]}
+            warning = self.registry.commit(touched, incidents.commit_message(status, record))
+        answer = {"status": status, "item": item, "incident": record["id"]}
         return {**answer, **({"warning": warning} if warning else {})}
+
+    def _incident_item(self, record: incidents.Incident) -> Item:
+        """Pozycja „Rollback czy naprawa do przodu? (INC-n)” (decyzja 6 planu AN2): właściciele usług z katalogu
+        i stan flag z ShipScope z chwili otwarcia jako dowody; powiadomienie decydenta jak przy innych bramkach."""
+        item: Item = {
+            "id": f"incident-{record['id']}",
+            "kind": "incident",
+            "status": "open",
+            "change": record.get("change"),
+            "source": "pdi",
+            "release": None,
+            "received_at": _iso(self.registry.now()),
+            "decision_type": incidents.RESPONSE_TYPE,
+            "incident": record["id"],
+            "severity": record["severity"],
+            "services": incidents.named_services(record),
+            "owners": [
+                {k: v for k, v in row.items() if k != "repos"}
+                for row in incidents.service_owners(self.registry, record)
+            ],
+            "summary": f"Rollback czy naprawa do przodu? ({record['id']}, {record['severity']}: {record['title']})"[
+                :300
+            ],
+        }
+        if self._shipscope.url:
+            flags, error = incidents.read_flags(self._shipscope, get=self._shipscope_get)
+            if flags is None:
+                item["flags_error"] = error
+            else:
+                repos = [r for row in incidents.service_owners(self.registry, record) for r in row["repos"]]
+                item["flags"] = incidents.flags_evidence(flags, repos=repos, change=record.get("change"))
+        self._dir.mkdir(parents=True, exist_ok=True)
+        self._write(item, overwrite=False)
+        return item
 
     def _record_decision(self, event: dict[str, Any]) -> dict[str, Any]:
         """Decyzja podjęta u nadawcy → rejestr: `recorded` albo `duplicate` (to samo zdarzenie) z numerem `DEC`."""
@@ -1059,6 +1110,18 @@ class Inbox:
                 and value_store.path(self.registry.root, item["frozen_on"], item["project"]).exists()
             ):
                 raise InvalidDecision(f"Baseline z {item['frozen_on']} już jest zapisany; plik się nie zmienia.")
+        incident_record = None
+        if item["kind"] == "incident":
+            if outcome not in INCIDENT_OUTCOMES:
+                raise InvalidDecision(f"Reakcja na incydent wymaga outcome: jednego z {', '.join(INCIDENT_OUTCOMES)}.")
+            if draft.get("automation"):
+                raise InvalidDecision(
+                    "O reakcji na incydent decyduje człowiek, nie automat (DI4) — bez pola automation."
+                )
+            try:
+                incident_record = self.incidents.get(item["incident"])
+            except incidents.IncidentNotFound as e:
+                raise InvalidDecision(str(e)) from e
         if item["kind"] == guardian.KIND and outcome not in guardian.OUTCOMES:
             raise InvalidDecision(f"Przegląd podstawy decyzji wymaga outcome: {' albo '.join(guardian.OUTCOMES)}.")
         if item["kind"] == guardian.KIND and accuracy not in guardian.ACCURACY:
@@ -1110,6 +1173,11 @@ class Inbox:
             extra = {"evidence": [*(draft.get("evidence") or []), process.evidence(item)]}
         if item["kind"] == "value":
             extra = {"evidence": [*(draft.get("evidence") or []), value.evidence(item["measurement"])]}
+        if incident_record is not None:
+            extra = {
+                "evidence": [*(draft.get("evidence") or []), *incidents.evidence(item, incident_record)],
+                "options": [{"option": r, "chosen": r == outcome} for r in INCIDENT_OUTCOMES],
+            }
         if item["kind"] == "capture":
             extra = capture.decision_fields(item, draft)
         if item["kind"] == guardian.KIND:
@@ -1122,6 +1190,8 @@ class Inbox:
             decision_type = process.GATE_CHANGE_TYPE
         if item["kind"] == "value":
             decision_type = value.BASELINE_TYPE
+        if item["kind"] == "incident":
+            decision_type = incidents.RESPONSE_TYPE
         record = {
             **draft,
             **extra,
@@ -1178,6 +1248,11 @@ class Inbox:
             written = value_store.write(self.registry.root, document)
             touched.append(written)
             result["baseline"] = written.relative_to(self.registry.root).as_posix()
+        if incident_record is not None:
+            assert outcome is not None  # noqa: S101 — sprawdzone wyżej
+            _, incident_path = self.incidents.set_response(item["incident"], outcome, decision["id"])
+            touched.append(incident_path)
+            result["incident"] = item["incident"]
         if new_policy is not None:
             touched.append(autonomy.write_policy(self.registry, new_policy, decision=decision["id"], at=at))
             result["policy"] = new_policy
@@ -1568,6 +1643,8 @@ def _tags(item: Item, gate: str, outcome: str | None) -> list[str]:
         return ["process", f"process:{outcome}", f"bramka:{item['gate']}"]
     if item["kind"] == "value":
         return ["value", f"value:{outcome}", *([f"projekt:{item['project']}"] if item.get("project") else [])]
+    if item["kind"] == "incident":
+        return ["incident", f"incident:{outcome}", f"incydent:{item['incident']}", f"severity:{item['severity']}"]
     if item["kind"] == guardian.KIND:
         return ["guardian", f"guardian:{outcome}", f"decyzja:{item['decision']}"]
     if item["kind"] == "problem":

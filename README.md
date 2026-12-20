@@ -73,8 +73,18 @@ nagłówki `X-PDI-*`, podpis jak u innych nadawców) przyjmuje tylko `incident.o
 incydent w `incidents/INC-n.json` rejestru (commit) i odpowiada numerem w polu `incident` (`202` przy nowym); ten sam
 `source_id` drugi raz to `200` z tym samym numerem, a `incident.resolved` bez otwarcia zapisuje incydent od razu jako
 rozwiązany. Monitoring nie przysyła numeru, reakcji ani raportu (ustala je człowiek w pdi). Gdy jest katalog usług,
-usługi incydentu muszą w nim być. Ręcznie: `pdi-records incident open|resolve|list`. Konsola, decyzja o reakcji
-i MTTR przyjdą w kolejnych krokach (docs/plan-an2-incydenty.md).
+usługi incydentu muszą w nim być. Ręcznie: `pdi-records incident open|resolve|list`.
+
+**Strona „Incidents” i decyzja o reakcji (kontrakt 0.42.0, AN2 krok 3).** W konsoli (grupa Team) są otwarte
+i rozwiązane incydenty z medianą czasu przywrócenia oraz formularz zgłoszenia, który wysyła każda rola (także
+`viewer`). Rozwiązuje incydent i łączy go z usługami, wdrożeniem i zmianą `editor` albo `admin`
+(`/incidents/INC-n`). Incydent sev1 i sev2 otwiera w skrzynce pozycję „Rollback czy naprawa do przodu? (INC-n)”
+z wyborem `rollback` / `fix_forward` / `flag_off` / `none` i typem `incident.response` (chroniony, poziom 3, termin
+1 dzień roboczy). Decyduje osoba z operating modelu dla tego typu, a bez reguły właściciel usługi z katalogu
+(zastępca, gdy właściciel jest nieobecny); ona dostaje powiadomienie przez DI Channels. Strona bramki pokazuje
+incydent, właścicieli i stan flag z ShipScope w chwili otwarcia. Decyzja zapisuje się w rejestrze i w rekordzie
+incydentu (`response`, `decision`); pdi niczego nie wycofuje samo. MTTR w `/value` i raport po incydencie przyjdą
+w kroku 4 (docs/plan-an2-incydenty.md).
 
 **Wyniki testów z DI Quality (kontrakt 0.28.0).** `POST /events/di-quality` (sekret `PDI_DI_QUALITY_SIGNING_SECRET`)
 przyjmuje tylko `tests.completed`. Wynik nie tworzy pozycji w skrzynce: trafia do `test-results/<execution_id>.yaml`

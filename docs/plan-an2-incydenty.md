@@ -1,6 +1,7 @@
 # AN2: incydenty i domknięcie pętli wdrożenia: plan
 
-Stan: 2026-12-19, plan przyjęty; krok 1 zrobiony (di-contract 0.41.0), krok 2 w toku. Źródło: wiersz AN2
+Stan: 2026-12-20, plan przyjęty; kroki 1 (di-contract 0.41.0) i 2 zrobione i wdrożone, krok 3 w toku
+(typ decyzji `incident.response` w di-contract 0.42.0). Źródło: wiersz AN2
 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („zdarzenie incydentu w kontrakcie, źródło przez webhook
 ogólny; decyzja o rollbacku jako pozycja skrzynki pdi; raport po incydencie jako artefakt zmiany”) i decyzja DO7
 w [`decyzje.md`](decyzje.md) („G8: bez zewnętrznego narzędzia incydentów; incydent przychodzi ogólnym podpisanym
@@ -78,6 +79,11 @@ naprawiać do przodu”, ani śladu, które wdrożenie i która zmiana do tego d
    rozwiązanie i powiązania dla editor i admin), pozycja skrzynki `incident.response` dla sev1–sev2 z decydentem
    według operating modelu i katalogu usług, powiadomienie decydenta jak przy innych bramkach; testy konsoli
    i przeglądarki (axe). Wdrożenie.
+   Kontrakt 0.42.0 dodaje `incident.response` do typów decyzji i do `protected_types` (poziom 3), a
+   `check_contract.py` pilnuje, żeby typ chroniony był znanym typem z poziomem 3. Pozycja nosi właścicieli usług
+   z katalogu z chwili otwarcia (`owners`) i stan flag z ShipScope (`flags`, `GET /api/service/v1/flags`, flagi usług
+   incydentu albo jego zmiany); decydenta liczy z nich `operating_model.rule_for`, gdy model nie ma reguły dla typu.
+   Termin pozycji to 1 dzień roboczy.
 4. **MTTR i raport:** MTTR w `/value` (M10) i w `value_report`, kolumna incydentów w „Queue and quality”
    i `flow_quality`, `pdi-stats`; raport `incidents/INC-n.md` z szablonem, jego miejsce na śladzie zmiany, PRB
    z działania; narzędzia MCP `incidents` (odczyt) i `open_incident`. Wdrożenie.

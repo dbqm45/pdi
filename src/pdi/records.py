@@ -319,7 +319,18 @@ def _incident(parser: argparse.ArgumentParser, registry: Registry, args: argpars
                 "detected_at": args.detected_at,
                 "deployment": _deployment(parser, args.deployment),
             }
-            status, record, path = store.open({k: v for k, v in draft.items() if v is not None})
+            # przez skrzynkę: sev1–sev2 dostaje pozycję „Rollback czy naprawa do przodu?” z powiadomieniem
+            from pdi.impact import ShipScopeConfig
+            from pdi.waiting import ChannelsConfig
+
+            inbox = Inbox(registry, channels=ChannelsConfig.from_env(), shipscope=ShipScopeConfig.from_env())
+            opened = inbox.open_incident({k: v for k, v in draft.items() if v is not None})
+            record = store.get(opened["incident"])
+            item = opened["item"]["id"] if opened["item"] else None
+            print(json.dumps({"status": opened["status"], "incident": record, "item": item}, ensure_ascii=False))
+            if opened.get("warning"):
+                print(opened["warning"], file=sys.stderr)
+            return
     except (incidents.InvalidIncident, incidents.IncidentNotFound) as e:
         parser.exit(1, f"✗ {e}\n")
     warning = None if status == "duplicate" else registry.commit([path], incidents.commit_message(status, record))

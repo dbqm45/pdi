@@ -31,7 +31,7 @@ _PERSON = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 # OM1 §3: bramki trudne do cofnięcia i wydanie mają inne terminy niż reszta.
 _GATE_DAYS = {"B3": 5, "B5": 1}
-_KIND_DAYS = {"impact_review": 5, "autonomy": 5}
+_KIND_DAYS = {"impact_review": 5, "autonomy": 5, "incident": 1}
 DEFAULT_DAYS = 2
 _STAGE_PROD = "prod"
 
