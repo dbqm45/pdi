@@ -965,7 +965,9 @@ def build_server(
         udział decyzji automatu), intervention (M2, decyzje automatu zastąpione przez człowieka), drafts_unedited (M3),
         not_met (M4, wśród ocen met/not_met) i outcome_unknown, needs_human (M5, PR oddane człowiekowi) z ai_verdicts,
         cost_per_change (M6, mediana USD) i cost_without_change, flow_days (M7, z ShipScope), cfr (M8, z ShipScope),
-        incidents (otwarte w tygodniu) i mttr_hours (M10, mediana godzin od otwarcia do rozwiązania); każda miara to
+        incidents (otwarte w tygodniu), mttr_hours (M10, mediana godzin od otwarcia do rozwiązania) i stamped (M11,
+        zmierzone zatwierdzenia na bramkach szybsze, niż da się przeczytać artefakt; dla całej organizacji, także
+        z project); każda miara to
         {value, basis}, value null bez danych (nigdy 0%). total: te same miary dla całego okna;
         by_type: autonomia per typ decyzji; multi_repo (M9): zmiany w kilku repo kontra w jednym; baseline: ostatni
         zamrożony baseline albo null. project zawęża decyzje do projektu. Miary dla systemu, nigdy dla osoby."""
