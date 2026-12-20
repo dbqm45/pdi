@@ -73,7 +73,9 @@ nagłówki `X-PDI-*`, podpis jak u innych nadawców) przyjmuje tylko `incident.o
 incydent w `incidents/INC-n.json` rejestru (commit) i odpowiada numerem w polu `incident` (`202` przy nowym); ten sam
 `source_id` drugi raz to `200` z tym samym numerem, a `incident.resolved` bez otwarcia zapisuje incydent od razu jako
 rozwiązany. Monitoring nie przysyła numeru, reakcji ani raportu (ustala je człowiek w pdi). Gdy jest katalog usług,
-usługi incydentu muszą w nim być. Ręcznie: `pdi-records incident open|resolve|list`.
+usługi incydentu muszą w nim być. Ręcznie: `pdi-records incident open|resolve|list`. Narzędzie, które samo nie
+podpisuje, wysyła zdarzenie skryptem z `curl` i `openssl`; przepis jest w
+[`docs/instrukcja-uzytkownika.md`](docs/instrukcja-uzytkownika.md) („Jak obsłużyć incydent”).
 
 **Strona „Incidents” i decyzja o reakcji (kontrakt 0.42.0, AN2 krok 3).** W konsoli (grupa Team) są otwarte
 i rozwiązane incydenty z medianą czasu przywrócenia oraz formularz zgłoszenia, który wysyła każda rola (także

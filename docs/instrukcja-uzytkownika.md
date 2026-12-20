@@ -4,7 +4,8 @@ Instrukcja dla osób, które pracują w Delivery Intelligence Suite (DI Suite): 
 składa i jak przejść każdy proces od początku do końca. Opisuje to, co widzi użytkownik, a nie to, jak działa kod.
 Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 
-Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`). Nazwy przycisków i stron są
+Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach
+i miary incydentów dopisane 2026-12-20 (AN2). Nazwy przycisków i stron są
 przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku, więc etykiety podaję tak,
 jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone „(nie sprawdzono)”.
 
@@ -25,13 +26,14 @@ jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczo
 11. [Jak śledzić wdrożenia i status wydania](#jak-śledzić-wdrożenia-i-status-wydania)
 12. [Jak zarządzać flagami funkcji](#jak-zarządzać-flagami-funkcji)
 13. [Jak ocenić skutek wydania i pilnować metryk](#jak-ocenić-skutek-wydania-i-pilnować-metryk)
-14. [Jak zobaczyć, co się dzieje](#jak-zobaczyć-co-się-dzieje)
-15. [Rejestr decyzji](#rejestr-decyzji)
-16. [Praca z agentem Claude (MCP)](#praca-z-agentem-claude-mcp)
-17. [Slack](#slack)
-18. [Sprintdeck](#sprintdeck)
-19. [Cała suita na jednym komputerze](#cała-suita-na-jednym-komputerze)
-20. [Słowniczek](#słowniczek)
+14. [Jak obsłużyć incydent](#jak-obsłużyć-incydent)
+15. [Jak zobaczyć, co się dzieje](#jak-zobaczyć-co-się-dzieje)
+16. [Rejestr decyzji](#rejestr-decyzji)
+17. [Praca z agentem Claude (MCP)](#praca-z-agentem-claude-mcp)
+18. [Slack](#slack)
+19. [Sprintdeck](#sprintdeck)
+20. [Cała suita na jednym komputerze](#cała-suita-na-jednym-komputerze)
+21. [Słowniczek](#słowniczek)
 
 ## Co daje DI Suite
 
@@ -742,6 +744,144 @@ Przy `approve-for-implementation` pdi liczy prognozę zmiany: liczba cięć × m
 P25–P75 i powodami wątpliwości. Widać ją w stanie zmiany. Trafność prognoz: `uv run sdlc forecast` albo agent
 (`forecast_report`).
 
+## Jak obsłużyć incydent
+
+Incydent to awaria na produkcji: coś nie działa dla użytkowników. pdi go zapisuje, prowadzi decyzję o reakcji,
+liczy czas przywrócenia (MTTR) i przechowuje raport po incydencie. Niczego nie wycofuje samo: rollback robi człowiek
+w DI Release, a flagę wyłącza w DI Release Control. pdi nie ma dyżurów ani telefonów i nie łączy się z PagerDuty czy
+Opsgenie; incydent przychodzi z monitoringu podpisanym webhookiem albo zgłasza go człowiek lub agent.
+
+### Ścieżka w skrócie
+
+1. Ktoś zgłasza incydent: formularz w konsoli, monitoring albo agent.
+2. Incydent sev1 albo sev2 otwiera w **Skrzynce** decyzję „Rollback czy naprawa do przodu? (INC-n)”.
+3. Decydent wybiera reakcję, a człowiek ją wykonuje w DI Release albo DI Release Control.
+4. `editor` albo `admin` oznacza incydent jako rozwiązany i łączy go z wdrożeniem oraz zmianą.
+5. `editor` albo `admin` pisze raport po incydencie; działania z raportu stają się zgłoszeniami (PRB).
+
+### Kto co może
+
+| Rola | Może |
+| --- | --- |
+| `viewer` | widzieć incydenty i raporty, zgłosić incydent |
+| `editor`, `admin` | to samo, a do tego rozwiązać incydent, ustawić powiązania, napisać raport, zgłosić działanie jako problem |
+| agent (MCP) | czytać incydenty i otworzyć nowy (`open_incident`); nie rozwiązuje go i nie decyduje o reakcji |
+| decydent z operating modelu | podjąć decyzję o reakcji (typ `incident.response`) |
+
+### Ważność
+
+| Poziom | Znaczy | Co pdi robi |
+| --- | --- | --- |
+| **sev1** | produkt nie działa dla wszystkich | decyzja o reakcji w Skrzynce, raport wymagany |
+| **sev2** | nie działa ważna funkcja albo nie działa dla części klientów | decyzja o reakcji w Skrzynce, raport wymagany |
+| **sev3** | jest obejście | tylko zapis incydentu |
+| **sev4** | kosmetyka | tylko zapis incydentu |
+
+### Krok 1. Zgłoś incydent
+
+1. W konsoli pdi otwórz **Incidents** (grupa Team).
+2. W karcie **Report an incident** wpisz:
+   - **What does not work**: kilka słów, co nie działa. Bez treści alertu, logów i danych osobowych.
+   - **Severity**: sev1–sev4 (tabela wyżej).
+   - **Services**: usługi z katalogu usług (pola wyboru); bez katalogu nazwy po przecinkach.
+   - **Environment**: domyślnie `prod`.
+   - **Change** (opcjonalnie): zmiana, którą podejrzewasz, np. `CHG-12`.
+   - **Link** (opcjonalnie): alert albo strona statusu (`https://`).
+3. Kliknij **Report incident**. Incydent dostaje numer `INC-n` i trafia do tabeli **Open**. Przy sev1 i sev2 kolumna
+   z bramką prowadzi do decyzji w Skrzynce.
+
+Zgłosić może każda rola. Z wiersza poleceń to samo robi `pdi-records incident open`, a z rozmowy z agentem narzędzie
+`open_incident` (rozdział 17).
+
+### Krok 2. Zdecyduj o reakcji (sev1 i sev2)
+
+1. Decydent dostaje powiadomienie przez DI Channels. Decyduje osoba z operating modelu dla typu
+   `incident.response`; bez reguły właściciel usługi z katalogu, a gdy jest nieobecny, jego zastępca.
+2. Strona bramki „Rollback czy naprawa do przodu? (INC-n)” pokazuje pod **Evidence** incydent, właścicieli usług
+   i stan flag z DI Release z chwili otwarcia.
+3. Wybierz reakcję:
+   - **Roll back**: wycofać wdrożenie;
+   - **Fix forward**: naprawić nowym wdrożeniem;
+   - **Turn the flag off**: wyłączyć flagę funkcji;
+   - **No action**: nic nie robić.
+4. Wpisz treść i uzasadnienie i zapisz decyzję. Typ jest chroniony (poziom autonomii 3 na stałe, jak wydanie na PROD),
+   a termin to 1 dzień roboczy.
+5. Wykonaj reakcję: rollback w DI Release, wyłączenie flagi w DI Release Control. Decyzja zostaje w rejestrze
+   i w rekordzie incydentu (pola **Response** i **Decision** na stronie incydentu).
+
+### Krok 3. Rozwiąż incydent i ustaw powiązania
+
+Na stronie incydentu (`/incidents/INC-n`, z tabeli **Open**) rola `editor` albo `admin`:
+1. W karcie **Links** wskazuje usługi, środowisko, zmianę (**Change**) i wdrożenie (**Deployment: service**,
+   **Deployment: version or ref**, **Deployed at (UTC)**), o ile je zna, i klika **Save links**. Puste pole usuwa
+   powiązanie. pdi samo nie dopasowuje incydentu do wdrożenia.
+2. W karcie **Resolve** wpisuje **Resolved at (UTC)** (`YYYY-MM-DD HH:MM`; puste pole = teraz) i klika
+   **Mark resolved**. Tu kończy się czas przywrócenia.
+
+Incydent z polem **Change** widać na śladzie tej zmiany (`/trace/CHG-n`): krok „Incident” i tabela incydentów
+z odnośnikiem do raportu.
+
+### Krok 4. Napisz raport po incydencie
+
+Raport jest wymagany przy sev1 i sev2. Incydent sev1 albo sev2 rozwiązany bez raportu ma znacznik **Report needed**.
+
+1. Na stronie incydentu przewiń do raportu. Pole **Report (Markdown)** jest wypełnione szablonem: fakty (ważność,
+   otwarcie, rozwiązanie, usługi, zmiana, reakcja) i sekcje przebieg, skutek, przyczyna, co zadziałało i
+   `## Actions`.
+2. Uzupełnij sekcje. W `## Actions` wpisz po jednym działaniu w wierszu, każde zaczynając od „- ”.
+3. Kliknij **Save report**. pdi zapisuje plik `incidents/INC-n.md` w rejestrze (z commitem). Raport może mieć
+   najwyżej 32 KB.
+4. Pod raportem jest lista działań. Przy każdym kliknij **Report as a problem**: powstaje zgłoszenie PRB z kanałem
+   `postmortem` i odnośnikiem do incydentu, które dalej idzie zwykłym triażem (rozdział 6). Przy działaniu, które ma
+   już PRB, zamiast przycisku jest jego numer, więc drugi klik niczego nie dubluje.
+
+Raport można poprawiać; zapis bez zmian niczego nie commituje. Rola `viewer` widzi raport, ale go nie edytuje.
+
+### Incydenty z monitoringu (webhook)
+
+Administrator serwera ustawia sekret `PDI_MONITOR_SIGNING_SECRET` (bez niego adres odpowiada 404). Monitoring
+wysyła na `POST <adres odbiornika pdi>/events/monitor` zdarzenie `incident.opened` albo `incident.resolved`
+w kopercie kontraktu, z nagłówkami `X-PDI-Event` (ten sam typ co pole `type`), `X-PDI-Timestamp` (sekundy Unix,
+najwyżej 5 minut różnicy) i `X-PDI-Signature: v1=<hex HMAC-SHA256(sekret, "<timestamp>.<treść>")>`.
+
+- Ten sam `source_id` drugi raz niczego nie dubluje (`200` z tym samym numerem); nowy incydent to `202`.
+- `incident.resolved` bez wcześniejszego otwarcia zapisuje incydent od razu jako rozwiązany.
+- Monitoring nie przysyła numeru, reakcji ani raportu; to ustala człowiek w pdi.
+- Gdy jest katalog usług, usługi incydentu muszą w nim być.
+
+Narzędzie, które samo nie podpisuje, może wysłać zdarzenie krótkim skryptem. Sekret jest w zmiennej środowiskowej
+i nie pojawia się na ekranie:
+
+```bash
+cat > incident.json <<'EOF'
+{"id": "evt-alert-9f2c41d07b", "type": "incident.opened", "occurred_at": "2026-12-19T09:12:00Z",
+ "source": "monitor", "contract_version": "0.42.0",
+ "payload": {"source_id": "alertmanager:9f2c41d07b", "title": "Document upload fails with 502 for all users",
+  "severity": "sev2", "opened_at": "2026-12-19T09:12:00Z",
+  "detected_by": {"kind": "monitor", "tool": "alertmanager"},
+  "services": ["document-processing"], "environment": "prod"}}
+EOF
+```
+
+```bash
+TS=$(date +%s); SIG=$(printf '%s.' "$TS" | cat - incident.json | openssl dgst -sha256 -hmac "$PDI_MONITOR_SIGNING_SECRET" -hex | sed 's/^.* //'); curl -sS -X POST "$PDI_EVENTS_URL/events/monitor" -H 'content-type: application/json' -H 'x-pdi-event: incident.opened' -H "x-pdi-timestamp: $TS" -H "x-pdi-signature: v1=$SIG" --data-binary @incident.json
+```
+
+`PDI_EVENTS_URL` to adres odbiornika pdi (lokalnie `http://127.0.0.1:8787`). Odpowiedź podaje numer w polu
+`incident`. Rozwiązanie wysyła się tak samo, z `"type": "incident.resolved"` (także w nagłówku `x-pdi-event`)
+i `resolved_at` w `payload`.
+
+### Miary
+
+- **MTTR** (M10): mediana godzin od otwarcia do rozwiązania incydentów rozwiązanych w tygodniu. Czas wykrycia
+  (`detected_at`) jest pokazany, ale do MTTR nie wchodzi. Strona **Incidents** pokazuje medianę wszystkich
+  rozwiązanych, a strona **Value** tydzień po tygodniu (rozdział 15).
+- **Liczba incydentów** stoi obok CFR i go nie zmienia: na stronie **Value** i w tabeli „Queue and quality” na
+  stronie **Flow**, gdzie dopisek „after PROD” liczy incydenty powiązane z wdrożeniem na PROD.
+- `pdi-stats` drukuje sekcję „Incydenty (AN2)” z listą incydentów sev1–sev2 rozwiązanych bez raportu.
+
+Miary dotyczą systemu, nigdy osób.
+
 ## Jak zobaczyć, co się dzieje
 
 Strony konsoli pdi tylko do odczytu, dla każdej roli:
@@ -756,11 +896,12 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done, z liczbą kart w kolumnie; na karcie kto uruchomił i kiedy, co agent robi, koszt; przy sprawie do decyzji kto decyduje i przycisk **Decide** (strona bramki); filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
-| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR i nowych zgłoszeń |
-| **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
+| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
+| **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR, liczba incydentów i MTTR) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
+| **Incidents** | otwarte i rozwiązane incydenty z medianą czasu przywrócenia i formularzem zgłoszenia dla każdej roli; strona incydentu z raportem po incydencie (rozdział 14) |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
 | **AI inventory** | systemy AI organizacji z klasą ryzyka wg Aktu o AI (zakładka Inventory), działania agentów (Agent log) i historia zmian inwentarza (Changes); dodaje i zmienia systemy tylko rola `admin` (niżej) |
-| Change trace jednej zmiany (`/trace/CHG-n`, z karty) | droga zmiany jako kroki ze stanem (Trace: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena skutku), decyzje o zmianie (Decisions on this change), cięcia i PR-y, pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop); gdy zmiana czeka na decyzję, czarny przycisk prowadzi na stronę bramki |
+| Change trace jednej zmiany (`/trace/CHG-n`, z karty) | droga zmiany jako kroki ze stanem (Trace: zgłoszenie, bramki, budowa, wydanie, środowiska, ocena skutku, incydent), decyzje o zmianie (Decisions on this change), cięcia i PR-y, pliki zmiany (Change files), diff, postęp na żywo (Progress), pętla PR (PR loop); gdy zmiana czeka na decyzję, czarny przycisk prowadzi na stronę bramki |
 | Strona bramki (`/gate/<id>`, z karty w skrzynce, z tablicy Now i z powiadomienia) | jedna sprawa do decyzji: wybór, uzasadnienie, kto decyduje, termin, dowody; dla roli viewer bez formularza |
 
 W konsoli działającej w suicie pasek górny ma po prawej ikonę siatki (**DI Suite applications**): otwiera menu
@@ -778,7 +919,8 @@ ustawił adres suity (`PDI_SUITE_HOME_URL`); w konsoli lokalnej ich nie ma.
 Na stronie **Flow** tabela „Queue and quality” pokazuje ostatnie 8 tygodni:
 - prośby o bramkę, decyzje, medianę czekania i kolejkę na koniec tygodnia;
 - z ShipScope udane i nieudane wdrożenia na PROD, rollbacki oraz CFR (odsetek nieudanych wdrożeń i rollbacków);
-- nowe zgłoszenia problemów.
+- nowe zgłoszenia problemów;
+- incydenty otwarte w tygodniu, z dopiskiem „after PROD”, gdy część z nich przyszła po wdrożeniu na PROD (rozdział 14).
 
 Jeśli w ostatnim pełnym tygodniu kolejka i CFR wzrosły razem, nad tabelą pojawia się podpowiedź „przegląd może nie
 nadążać”. To temat do rozmowy, nie alarm, i dotyczy całego zespołu, nie osób. Bez połączenia z ShipScope kolumny
@@ -790,7 +932,8 @@ Strona **Value** (grupa Team) odpowiada na pytanie, czy suita pomaga: osiem osta
 dla całego okna i kolumna „Baseline” z ostatnim zamrożonym pomiarem. Przy każdej liczbie jest jej podstawa („of 12”),
 żeby mała próba była widoczna od razu; „—” znaczy brak danych, nigdy zero. Pole **Project** zawęża decyzje do jednego
 projektu. Niżej autonomia per typ decyzji i porównanie zmian w jednym i w kilku repozytoriach (przy mniej niż 5
-zmianach w grupie: „Too few data”). Czas przepływu i CFR pochodzą z ShipScope; bez połączenia są puste, a strona mówi
+zmianach w grupie: „Too few data”). Wiersze „Incidents opened” i „M10 Median time to restore (hours)” liczą incydenty
+z rejestru pdi (rozdział 14). Czas przepływu i CFR pochodzą z ShipScope; bez połączenia są puste, a strona mówi
 dlaczego: „ShipScope not set” (pdi nie ma adresu i tokenu ShipScope, poproś administratora) albo „No data from
 ShipScope” z powodem (ShipScope nie odpowiedział). Liczby dotyczą systemu, nie osób: strona nie pokazuje nazwisk ani
 treści decyzji.
@@ -867,16 +1010,17 @@ W Claude Code możesz rozmawiać z suitą przez serwery MCP:
 
 | Serwer | Co daje |
 | --- | --- |
-| **pdi** | 38 narzędzi: 21 do odczytu (decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń) i 17 do zapisu (szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
+| **pdi** | 46 narzędzi: 25 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty) i 21 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
 | **shipscope** (DI Release) | sześć narzędzi tylko do odczytu nad API usługi: zmiany, plan wydania, flagi, środowiska, status elementu, metryki (nazw narzędzi nie sprawdzono); potrzebny token usługi `shps_…` z Settings → General → Service tokens |
 | DI Definition | odczyt gotowości (opis w `packages/mcp/README.md` repo ci_for_sdlc; nie sprawdzono) |
 
 Zdalny serwer pdi (`pdi-mcp --http`, `http://127.0.0.1:8790/mcp`) loguje Cię przez suitę: `viewer` tylko czyta,
-`editor` i `admin` też zapisują, a agent tylko czyta. Lokalnie: `uv run sdlc mcp pdi` albo `uv run sdlc mcp
+`editor` i `admin` też zapisują, a agent tylko czyta. Jeden wyjątek: incydent (`open_incident`) może otworzyć każda
+rola i agent, bo zgłosić awarię ma być łatwo; rozwiązanie i decyzja o reakcji zostają dla człowieka. Lokalnie: `uv run sdlc mcp pdi` albo `uv run sdlc mcp
 shipscope`.
 
 Przykłady próśb: „co czeka na moją decyzję?”, „pokaż ślad CHG-12”, „zapisz zgłoszenie: …”, „przygotuj podsumowanie
-agendy na spotkanie”, „czy EBO-123 jest już na PROD?”.
+agendy na spotkanie”, „czy EBO-123 jest już na PROD?”, „jakie incydenty są otwarte?”, „pokaż raport INC-3”.
 
 Agent nie decyduje na bramkach, nie zamyka spraw w Skrzynce, nie triażuje zgłoszeń i nie odpowiada za zespół —
 to zawsze przycisk w konsoli. Zapisy przez agenta niosą Twój identyfikator z logowania.
@@ -998,3 +1142,6 @@ Cały przebieg na repozytorium próbnym, krok po kroku z oczekiwanymi wynikami: 
 | **Autonomia** | poziom 0–3: jak bardzo dany typ decyzji może iść bez człowieka |
 | **Termin** | czas na decyzję w dniach roboczych; po 2 × termin zmiana jest wstrzymana, po 4 × trafia do przeglądu |
 | **Kontrakt** | wspólny format zdarzeń i plików między produktami (`dbqm45/di-contract`) |
+| **INC-n** | incydent: awaria na produkcji zapisana w pdi, z ważnością sev1–sev4 (rozdział 14) |
+| **MTTR** | mediana czasu od otwarcia do rozwiązania incydentu (M10) |
+| **Raport po incydencie** | plik `incidents/INC-n.md`: przebieg, skutek, przyczyna, co zadziałało i działania; wymagany przy sev1 i sev2 |
