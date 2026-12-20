@@ -1,9 +1,10 @@
 # AN2: incydenty i domknięcie pętli wdrożenia: plan
 
-Stan: 2026-12-19, plan do przyjęcia. Źródło: wiersz AN2 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c
-(„zdarzenie incydentu w kontrakcie, źródło przez webhook ogólny; decyzja o rollbacku jako pozycja skrzynki pdi; raport
-po incydencie jako artefakt zmiany”) i decyzja DO7 w [`decyzje.md`](decyzje.md) („G8: bez zewnętrznego narzędzia
-incydentów; incydent przychodzi ogólnym podpisanym webhookiem albo jest zapisywany w pdi”).
+Stan: 2026-12-19, plan przyjęty; krok 1 zrobiony (di-contract 0.41.0), krok 2 w toku. Źródło: wiersz AN2
+w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („zdarzenie incydentu w kontrakcie, źródło przez webhook
+ogólny; decyzja o rollbacku jako pozycja skrzynki pdi; raport po incydencie jako artefakt zmiany”) i decyzja DO7
+w [`decyzje.md`](decyzje.md) („G8: bez zewnętrznego narzędzia incydentów; incydent przychodzi ogólnym podpisanym
+webhookiem albo jest zapisywany w pdi”).
 
 ## Po co
 
@@ -41,8 +42,9 @@ naprawiać do przodu”, ani śladu, które wdrożenie i która zmiana do tego d
    zapisuje incydent od razu jako rozwiązany (monitoring bywa szybszy niż człowiek).
 3. **Skala ważności `sev1`–`sev4`** (sev1: produkt nie działa dla wszystkich; sev2: ważna funkcja albo część
    klientów; sev3: obejście istnieje; sev4: kosmetyka). Raport po incydencie jest wymagany przy sev1 i sev2.
-4. **Źródło: ogólny podpisany webhook** `POST /events/incidents` z nowym sekretem `PDI_INCIDENTS_SIGNING_SECRET`,
-   nagłówki `X-PDI-*` i podpis jak u pozostałych nadawców (znacznik czasu chroni przed powtórką). Bez osobnego trybu
+4. **Źródło: ogólny podpisany webhook** `POST /events/monitor` z nowym sekretem `PDI_MONITOR_SIGNING_SECRET`
+   (nadawca `monitor`, jak `source` w kopercie kontraktu 0.41.0), nagłówki `X-PDI-*` i podpis jak u pozostałych
+   nadawców (znacznik czasu chroni przed powtórką). Bez osobnego trybu
    z samym tokenem w nagłówku: narzędzie, które nie umie podpisać, wysyła przez krótki skrypt, który README poda
    (curl z openssl). Do tego wpis ręczny: formularz w konsoli i `pdi-records incident open|resolve`.
 5. **Kto:** incydent otwiera każda rola konsoli (zgłosić awarię ma być łatwo); rozwiązuje, łączy z wdrożeniem i
@@ -68,9 +70,9 @@ naprawiać do przodu”, ani śladu, które wdrożenie i która zmiana do tego d
 1. **Kontrakt 0.41.0** (di-contract): `incident.schema.json`, typy `incident.opened` i `incident.resolved`
    w `event.schema.json`, przykłady i fixtures, historia w `contract/README.md`; `check_contract.py`.
 2. **Rekord i odbiór w pdi** (pin 0.41.0): `pdi.incidents` (otwarcie, rozwiązanie, połączenie z wdrożeniem i zmianą,
-   idempotencja po `source_id`, MTTR), zapis w `incidents/INC-n.json` rejestru z commitem; nadawca `incidents`
+   idempotencja po `source_id`, MTTR), zapis w `incidents/INC-n.json` rejestru z commitem; nadawca `monitor`
    w odbiorniku; `pdi-records incident open|resolve|list`; testy (podpis, powtórka, rozwiązanie bez otwarcia, zła
-   organizacja, usługa spoza katalogu). Wdrożenie: `PDI_TAG` i pusty `PDI_INCIDENTS_SIGNING_SECRET` w szablonie
+   organizacja, usługa spoza katalogu). Wdrożenie: `PDI_TAG` i pusty `PDI_MONITOR_SIGNING_SECRET` w szablonie
    `env.example/pdi.env` di-deploy.
 3. **Konsola i decyzja:** strona „Incidents” (grupa Team: otwarte i rozwiązane, formularz otwarcia dla każdej roli,
    rozwiązanie i powiązania dla editor i admin), pozycja skrzynki `incident.response` dla sev1–sev2 z decydentem

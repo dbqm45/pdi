@@ -17,6 +17,10 @@
 - `operating-model check` — sprawdza operating model (N1, `operating-model.yaml` w rejestrze albo
   `PDI_OPERATING_MODEL`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `operating-model show` — kto
   decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON;
+- `incident open --title T --severity sevN --by NAZWA [--service S …] [--environment E] [--change CHG] [--url U]
+  [--source-id ID] [--opened-at CHWILA] [--detected-at CHWILA] [--deployment USŁUGA@WERSJA]` — zapisuje incydent
+  zgłoszony przez osobę (AN2, `incidents/INC-n.json`); `incident resolve INC-n [--resolved-at CHWILA]` — rozwiązuje
+  go; `incident list [--status open|resolved]` — incydenty z MTTR jako JSON (`pdi.incidents`);
 - `inbox [--since ZNACZNIK] [--change CHG …] [--limit N]` — skrzynka dla sesji lokalnej tf (L3 + L10): pozycje
   czekające na człowieka i zamknięte decyzją od znacznika, jako JSON (`pdi.session_inbox`);
 - `hints` — decyzje związane z prośbą, tekst prośby ze stdin (P2, docs/plan-przegladanie-decyzji.md; JSON).
@@ -32,6 +36,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from datetime import UTC
 from pathlib import Path
 
 from pdi import (
@@ -40,6 +45,7 @@ from pdi import (
     ai_inventory,
     guardian,
     hints,
+    incidents,
     madr,
     operating_model,
     review,
@@ -83,6 +89,22 @@ def main(argv: list[str] | None = None) -> None:
     audit.add_argument("--limit", type=int, default=agent_audit.SHOW_LIMIT)
     om = sub.add_parser("operating-model", help="kto decyduje przy typie decyzji (N1): check, show")
     om.add_argument("action", choices=["check", "show"])
+    incident = sub.add_parser("incident", help="incydenty (AN2): open, resolve, list")
+    incident.add_argument("action", choices=["open", "resolve", "list"])
+    incident.add_argument("id", nargs="?", help="resolve: numer INC-n")
+    incident.add_argument("--title", help="open: co nie działa (bez treści alertu i danych osobowych)")
+    incident.add_argument("--severity", choices=incidents.SEVERITIES, help="open: ważność")
+    incident.add_argument("--by", help="open: kto zgłasza (nazwa do wyświetlenia, bez e-maila)")
+    incident.add_argument("--service", action="append", default=[], help="open: usługa z katalogu (można powtórzyć)")
+    incident.add_argument("--environment", help="open: środowisko, np. prod")
+    incident.add_argument("--change", help="open: zmiana (CHG-n)")
+    incident.add_argument("--url", help="open: odnośnik https do alertu albo strony statusu")
+    incident.add_argument("--source-id", help="open: identyfikator u źródła (ten sam = ten sam incydent)")
+    incident.add_argument("--opened-at", help="open: RRRR-MM-DDTGG:MM:SSZ (domyślnie teraz)")
+    incident.add_argument("--detected-at", help="open: kiedy wykryto, RRRR-MM-DDTGG:MM:SSZ")
+    incident.add_argument("--deployment", help="open: wdrożenie przed incydentem, USŁUGA@WERSJA")
+    incident.add_argument("--resolved-at", help="resolve: RRRR-MM-DDTGG:MM:SSZ (domyślnie teraz)")
+    incident.add_argument("--status", choices=["open", "resolved"], help="list: tylko w tym stanie")
     box = sub.add_parser("inbox", help="co czeka na człowieka i co zamknięto decyzją od znacznika (JSON, dla tf)")
     box.add_argument("--since", help="znacznik next z poprzedniego wywołania (RRRR-MM-DDTGG:MM:SSZ)")
     box.add_argument("--change", action="append", default=[], help="tylko pozycje tej zmiany (można powtórzyć)")
@@ -155,6 +177,9 @@ def main(argv: list[str] | None = None) -> None:
         except ValueError as e:
             parser.exit(2, f"{e}\n")
         print(json.dumps(answer, ensure_ascii=False))
+        return
+    if args.command == "incident":
+        _incident(parser, registry, args)
         return
     if args.command == "operating-model":
         _operating_model(parser, registry, args.action)
@@ -263,6 +288,53 @@ def _audit(parser: argparse.ArgumentParser, registry: Registry, args: argparse.N
     print(json.dumps({**counts, "refused": refused}, ensure_ascii=False))
     if refused:
         parser.exit(1)
+
+
+def _incident(parser: argparse.ArgumentParser, registry: Registry, args: argparse.Namespace) -> None:
+    store = incidents.IncidentStore(registry)
+    now = registry.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if args.action == "list":
+        found = [i for i in store.all() if args.status in (None, i["status"])]
+        print(json.dumps({"incidents": found, "mttr_minutes": incidents.mttr_minutes(found)}, ensure_ascii=False))
+        return
+    try:
+        if args.action == "resolve":
+            if not args.id:
+                parser.exit(2, "incident resolve: podaj numer INC-n\n")
+            status, record, path = store.resolve(args.id, resolved_at=args.resolved_at or now)
+        else:
+            missing = [f"--{n}" for n in ("title", "severity", "by") if not getattr(args, n)]
+            if missing:
+                parser.exit(2, f"incident open: podaj {', '.join(missing)}\n")
+            draft: dict[str, object] = {
+                "title": args.title,
+                "severity": args.severity,
+                "opened_at": args.opened_at or now,
+                "detected_by": {"kind": "person", "name": args.by},
+                "services": list(dict.fromkeys(args.service)) or None,
+                "environment": args.environment,
+                "change": args.change,
+                "url": args.url,
+                "source_id": args.source_id,
+                "detected_at": args.detected_at,
+                "deployment": _deployment(parser, args.deployment),
+            }
+            status, record, path = store.open({k: v for k, v in draft.items() if v is not None})
+    except (incidents.InvalidIncident, incidents.IncidentNotFound) as e:
+        parser.exit(1, f"✗ {e}\n")
+    warning = None if status == "duplicate" else registry.commit([path], incidents.commit_message(status, record))
+    print(json.dumps({"status": status, "incident": record}, ensure_ascii=False))
+    if warning:
+        print(warning, file=sys.stderr)
+
+
+def _deployment(parser: argparse.ArgumentParser, value: str | None) -> dict[str, str] | None:
+    if not value:
+        return None
+    service, _, version = value.partition("@")
+    if not service or not version:
+        parser.exit(2, "incident open: --deployment w postaci USŁUGA@WERSJA\n")
+    return {"service": service, "version": version}
 
 
 def _operating_model(parser: argparse.ArgumentParser, registry: Registry, action: str) -> None:

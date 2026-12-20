@@ -1,0 +1,253 @@
+"""Incydenty (AN2, kontrakt 0.41.0): rekordy `incidents/INC-n.json` w rejestrze.
+
+Incydent przychodzi podpisanym webhookiem od monitoringu (`POST /events/monitor`, zdarzenia `incident.opened`
+i `incident.resolved`, `pdi.receiver`) albo jest zapisywany ręcznie (`pdi-records incident open|resolve`). pdi nadaje
+mu numer `INC-n`; ten sam `source_id` (np. fingerprint alertu) to ten sam incydent, więc powtórka niczego nie dubluje.
+`incident.resolved` bez wcześniejszego otwarcia zapisuje incydent od razu jako rozwiązany (monitoring bywa szybszy
+niż człowiek). Rekord niesie tylko to, co opisuje kontrakt: bez treści alertów, logów i danych osobowych.
+
+Organizacja rekordu to `PDI_SUITE_ORGANIZATION`, bez niej organizacja katalogu usług, a bez katalogu `local`. Gdy
+jest katalog usług (AN4), każda usługa incydentu i wdrożenia musi w nim być, a katalog innej organizacji niż
+instalacja to błąd konfiguracji: incydent nie zostaje zapisany. Reakcję (`response`), decyzję i raport ustala
+człowiek w pdi (DI4), więc monitoring ich nie przysyła; pole `incident` (numer w pdi) też wysyła tylko pdi.
+
+MTTR liczy się od `opened_at` do `resolved_at` (`restore_minutes`, `mttr_minutes`); `detected_at` tylko się pokazuje.
+Plan: docs/plan-an2-incydenty.md.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+from statistics import median
+from typing import Any, TypeAlias
+
+from pdi import contract, service_catalog
+from pdi.registry import Registry
+
+Incident: TypeAlias = dict[str, Any]
+
+SENDER = "monitor"
+OPENED = "incident.opened"
+RESOLVED = "incident.resolved"
+EVENT_TYPES = (OPENED, RESOLVED)
+SEVERITIES = ("sev1", "sev2", "sev3", "sev4")
+# Raport po incydencie jest wymagany przy tych ważnościach (decyzja 3 planu).
+REPORT_REQUIRED = ("sev1", "sev2")
+RESPONSES = ("rollback", "fix_forward", "flag_off", "none")
+LOCAL_ORGANIZATION = "local"
+# Pola zdarzenia, które opisują sam incydent (bez `incident`, `resolved_at`, `response`, `report`).
+_OPEN_FIELDS = (
+    "source_id",
+    "title",
+    "severity",
+    "opened_at",
+    "detected_at",
+    "detected_by",
+    "services",
+    "environment",
+    "deployment",
+    "change",
+    "url",
+)
+# Tego monitoring nie przysyła: numer nadaje pdi, reakcję i raport ustala człowiek.
+_NOT_FROM_MONITOR = ("incident", "response", "report")
+_ID = re.compile(r"^INC-([0-9]+)$")
+
+
+class InvalidIncident(ValueError):
+    """Incydent niezgodny z kontraktem, z katalogiem usług albo z tym, co już zapisano."""
+
+
+class IncidentNotFound(LookupError):
+    """W rejestrze nie ma incydentu o podanym numerze."""
+
+
+def organization(registry: Registry) -> str:
+    """Organizacja instalacji: `PDI_SUITE_ORGANIZATION`, inaczej katalogu usług, inaczej `local`."""
+    configured = os.environ.get("PDI_SUITE_ORGANIZATION", "").strip()
+    if configured:
+        return configured
+    try:
+        catalog = service_catalog.load(registry)
+    except service_catalog.InvalidCatalog:
+        catalog = None
+    return str(catalog["organization"]) if catalog else LOCAL_ORGANIZATION
+
+
+def number(incident_id: str) -> int:
+    found = _ID.match(incident_id)
+    if not found:
+        raise InvalidIncident(f"id: „{incident_id}” to nie numer incydentu (INC-n).")
+    return int(found.group(1))
+
+
+def restore_minutes(incident: Incident) -> float | None:
+    """Czas przywrócenia w minutach (`opened_at` → `resolved_at`); None, gdy incydent jest otwarty."""
+    if incident.get("status") != "resolved" or not incident.get("resolved_at"):
+        return None
+    return (_parse(incident["resolved_at"]) - _parse(incident["opened_at"])).total_seconds() / 60
+
+
+def mttr_minutes(incidents: list[Incident]) -> float | None:
+    """Mediana czasu przywrócenia rozwiązanych incydentów w minutach; None, gdy żadnego nie rozwiązano."""
+    times = [m for i in incidents if (m := restore_minutes(i)) is not None]
+    return median(times) if times else None
+
+
+class IncidentStore:
+    def __init__(self, registry: Registry) -> None:
+        self._registry = registry
+        self._dir = registry.root / "incidents"
+
+    def path(self, incident_id: str) -> Path:
+        return self._dir / f"INC-{number(incident_id)}.json"
+
+    def get(self, incident_id: str) -> Incident:
+        path = self.path(incident_id)
+        if not path.is_file():
+            raise IncidentNotFound(f"Nie ma incydentu {incident_id}.")
+        data: Incident = json.loads(path.read_text(encoding="utf-8"))
+        return data
+
+    def all(self) -> list[Incident]:
+        """Wszystkie incydenty, od najnowszego numeru."""
+        if not self._dir.is_dir():
+            return []
+        found = [json.loads(p.read_text(encoding="utf-8")) for p in self._dir.glob("INC-*.json") if _ID.match(p.stem)]
+        return sorted(found, key=lambda i: number(i["id"]), reverse=True)
+
+    def by_source_id(self, source_id: str) -> Incident | None:
+        return next((i for i in self.all() if i.get("source_id") == source_id), None)
+
+    # --- zapis ---
+
+    def open(self, draft: dict[str, Any]) -> tuple[str, Incident, Path]:
+        """Otwiera incydent ze szkicu (pola zdarzenia `incident.opened`): `created` albo `duplicate` (ten sam
+        `source_id`). Zwraca też ścieżkę pliku do commitu."""
+        known = self.by_source_id(draft["source_id"]) if draft.get("source_id") else None
+        if known is not None:
+            return "duplicate", known, self.path(known["id"])
+        record = self._draft(draft, status="open")
+        return "created", record, self._create(record)
+
+    def resolve(
+        self,
+        incident_id: str,
+        *,
+        resolved_at: str,
+        response: str | None = None,
+        report: str | None = None,
+    ) -> tuple[str, Incident, Path]:
+        """Rozwiązuje otwarty incydent: `resolved`, albo `duplicate`, gdy był już rozwiązany (pierwsze rozwiązanie
+        zostaje)."""
+        record = self.get(incident_id)
+        path = self.path(incident_id)
+        if record["status"] == "resolved":
+            return "duplicate", record, path
+        updated = {**record, "status": "resolved", "resolved_at": resolved_at, "updated_at": self._now()}
+        updated.update({k: v for k, v in (("response", response), ("report", report)) if v is not None})
+        self._check(updated)
+        self._replace(path, updated)
+        return "resolved", updated, path
+
+    def apply(self, event: dict[str, Any]) -> tuple[str, Incident, Path]:
+        """Zdarzenie incydentu od monitoringu, sprawdzone już względem kontraktu: `created`, `resolved` albo
+        `duplicate`."""
+        payload = event["payload"]
+        sent = [k for k in _NOT_FROM_MONITOR if k in payload]
+        if event["source"] == SENDER and sent:
+            raise InvalidIncident(
+                f"{', '.join(sent)}: tego monitoring nie przysyła — numer nadaje pdi, a reakcję i raport ustala "
+                "człowiek w pdi."
+            )
+        draft = {k: payload[k] for k in _OPEN_FIELDS if k in payload}
+        if event["type"] == OPENED:
+            return self.open(draft)
+        known = self.by_source_id(payload["source_id"])
+        if known is not None:
+            return self.resolve(known["id"], resolved_at=payload["resolved_at"])
+        record = self._draft({**draft, "resolved_at": payload["resolved_at"]}, status="resolved")
+        return "created", record, self._create(record)
+
+    # --- wnętrze ---
+
+    def _draft(self, draft: dict[str, Any], *, status: str) -> Incident:
+        """Rekord bez numeru (numer nadaje `_create`), sprawdzony poza numerem."""
+        record: Incident = {
+            "id": "INC-0",
+            "organization": organization(self._registry),
+            **{k: draft[k] for k in (*_OPEN_FIELDS, "resolved_at") if draft.get(k) is not None},
+            "status": status,
+            "updated_at": self._now(),
+        }
+        self._check(record)
+        return record
+
+    def _check(self, record: Incident) -> None:
+        errors = contract.rules_broken("incident", record)
+        if errors:
+            raise InvalidIncident("Incydent niezgodny z kontraktem: " + "; ".join(errors))
+        if record.get("resolved_at") and _parse(record["resolved_at"]) < _parse(record["opened_at"]):
+            raise InvalidIncident("resolved_at: rozwiązanie przed otwarciem incydentu.")
+        self._check_services(record)
+
+    def _check_services(self, record: Incident) -> None:
+        try:
+            catalog = service_catalog.load(self._registry)
+        except service_catalog.InvalidCatalog as e:
+            raise InvalidIncident(f"Katalog usług jest zły, więc usług incydentu nie da się sprawdzić: {e}") from e
+        if catalog is None:
+            return
+        if catalog["organization"] != record["organization"]:
+            raise InvalidIncident(
+                f"organization: katalog usług jest organizacji „{catalog['organization']}”, a ta instalacja "
+                f"„{record['organization']}” (PDI_SUITE_ORGANIZATION)."
+            )
+        known = {s["name"] for s in catalog["services"]}
+        named = [*record.get("services", ()), *([record["deployment"]["service"]] if "deployment" in record else [])]
+        unknown = sorted({s for s in named if s not in known})
+        if unknown:
+            raise InvalidIncident(f"services: spoza katalogu usług: {', '.join(unknown)}.")
+
+    def _create(self, record: Incident) -> Path:
+        """Zapisuje rekord pod następnym wolnym numerem (plik tworzony wyłącznie, więc dwa zapisy naraz nie dostaną
+        tego samego numeru)."""
+        self._dir.mkdir(parents=True, exist_ok=True)
+        n = max((number(i["id"]) for i in self.all()), default=0) + 1
+        while True:
+            record["id"] = f"INC-{n}"
+            path = self.path(record["id"])
+            try:
+                with path.open("x", encoding="utf-8") as f:
+                    f.write(_dump(record))
+            except FileExistsError:
+                n += 1
+                continue
+            return path
+
+    def _replace(self, path: Path, record: Incident) -> None:
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(_dump(record), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def _now(self) -> str:
+        return self._registry.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def commit_message(status: str, record: Incident) -> str:
+    what = {"created": "opened", "resolved": "resolved"}.get(status, status)
+    if status == "created" and record["status"] == "resolved":
+        what = "recorded as resolved"
+    return f"incident {record['id']}: {what} ({record['severity']})"
+
+
+def _dump(record: Incident) -> str:
+    return json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+
+
+def _parse(value: str) -> datetime:
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
