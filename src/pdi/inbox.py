@@ -593,7 +593,14 @@ class Inbox:
         now = self.registry.now()
         start, end = quality.window(now)
         days, error = impact.read_metrics(self._shipscope, start, end, get=self._shipscope_get)
-        return quality.report(self.changes.all(status=None), self.problems.all(), days, now=now, shipscope_error=error)
+        return quality.report(
+            self.changes.all(status=None),
+            self.problems.all(),
+            days,
+            now=now,
+            shipscope_error=error,
+            incidents=self.incidents.all(),
+        )
 
     def open_due_reviews(self, *, today: date | None = None) -> list[Item]:
         """Otwiera oceny skutku, których termin minął: dane z ShipScope i szkic wniosku (`pdi.impact`)."""
@@ -900,7 +907,7 @@ class Inbox:
     # --- pomiar wartości (AN3) ---
 
     def value_report(self, project: str | None = None, *, now: datetime | None = None) -> dict[str, Any]:
-        """Miary wartości M1–M9 (`pdi.value`) dla ośmiu tygodni do chwili `now`, z ShipScope, jeśli ustawiony."""
+        """Miary wartości M1–M10 (`pdi.value`) dla ośmiu tygodni do chwili `now`, z ShipScope, jeśli ustawiony."""
         moment = now or self.registry.now()
         start, end = value.window(moment)
         flow_data, flow_error = forecast.read_flow(
@@ -917,6 +924,7 @@ class Inbox:
             project=project,
             # nieustawiony ShipScope to nie błąd odczytu: strona mówi „ShipScope not set”, a nie „No data”
             shipscope_error=(flow_error or days_error) if self._shipscope.url else None,
+            incidents=self.incidents.all(),
         )
 
     def propose_value_baseline(self, project: str | None = None) -> list[Item]:

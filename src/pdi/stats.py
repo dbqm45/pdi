@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, escalate, forecast, guardian, value, value_store
+from pdi import autonomy, escalate, forecast, guardian, incidents, value, value_store
 from pdi.changes import ChangeStore
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox
@@ -34,7 +34,45 @@ def summarize(registry: Registry, *, shipscope: ShipScopeConfig | None = None) -
         "decide_channel": decide_channel(registry),
         "guardian": guardian.report(registry, now=datetime.now(UTC)),  # jak `decide_channel`: zegar ścienny
         "value": _value(registry, shipscope),
+        "incidents": incident_summary(incidents.IncidentStore(registry).all()),
     }
+
+
+def incident_summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Incydenty AN2 od początku rejestru: ile otwartych, ile według ważności i reakcji, mediana godzin do
+    przywrócenia (MTTR) i rozwiązane sev1–sev2 bez raportu po incydencie."""
+    mttr = incidents.mttr_minutes(records)
+    return {
+        "total": len(records),
+        "open": sum(1 for r in records if r.get("status") == "open"),
+        "severity": dict(sorted(Counter(str(r.get("severity")) for r in records).items())),
+        "response": dict(sorted(Counter(str(r["response"]) for r in records if r.get("response")).items())),
+        "mttr_hours": None if mttr is None else round(mttr / 60, 1),
+        "resolved": sum(1 for r in records if r.get("status") == "resolved"),
+        "without_report": sorted(
+            (
+                r["id"]
+                for r in records
+                if r.get("status") == "resolved"
+                and r.get("severity") in incidents.REPORT_REQUIRED
+                and not r.get("report")
+            ),
+            key=incidents.number,
+        ),
+    }
+
+
+def _incident_lines(i: dict[str, Any]) -> list[str]:
+    if not i["total"]:
+        return ["Incydenty (AN2): jeszcze żadnego (strona /incidents, POST /events/monitor, pdi-records incident)"]
+    mttr = "—" if i["mttr_hours"] is None else f"{i['mttr_hours']} h"
+    lines = [
+        f"Incydenty (AN2): {i['total']}, otwarte {i['open']}, ważność {i['severity']}, "
+        f"MTTR (mediana, rozwiązane {i['resolved']}) {mttr}, reakcje {i['response']}"
+    ]
+    if i["without_report"]:
+        lines.append(f"  sev1–sev2 bez raportu po incydencie: {', '.join(i['without_report'])}")
+    return lines
 
 
 def _value(registry: Registry, shipscope: ShipScopeConfig | None) -> dict[str, Any]:
@@ -166,6 +204,8 @@ def main() -> None:
     for line in _guardian_lines(s["guardian"]):
         print(line)
     for line in _value_lines(s["value"]):
+        print(line)
+    for line in _incident_lines(s["incidents"]):
         print(line)
     print("Autonomia (szkice AI bez poprawek w oknie):")
     for row in autonomy.report(registry):

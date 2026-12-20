@@ -173,8 +173,16 @@ class Caller:
     reason: str = ""
 
 
+# Zapis, który wolno każdej roli i agentowi (decyzja 5 planu AN2): zgłosić awarię ma być łatwo. Rozwiązanie
+# incydentu i decyzja o reakcji zostają dla człowieka z rolą editor albo admin (DI4).
+OPEN_TO_EVERY_ROLE = frozenset({"open_incident"})
+
+
 def allowed(who: Caller, tool: str, *, read_only: bool) -> bool:
-    """Czy `who` może wołać narzędzie: zapis — wszystko; szkic — odczyt i `DRAFT_TOOLS`; odczyt — odczyt."""
+    """Czy `who` może wołać narzędzie: zapis — wszystko; szkic — odczyt i `DRAFT_TOOLS`; odczyt — odczyt; każdy
+    z dostępem — też `OPEN_TO_EVERY_ROLE`."""
+    if who.access is not None and tool in OPEN_TO_EVERY_ROLE:
+        return True
     if who.access == "write":
         return True
     if who.access == "draft":

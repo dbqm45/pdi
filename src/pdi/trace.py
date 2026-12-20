@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pdi import contract, impact, pr_state
+from pdi import contract, impact, incidents, pr_state
 from pdi.changes import ChangeNotFound, ChangeStore
 from pdi.inbox import Inbox
 from pdi.registry import Registry
@@ -99,6 +99,7 @@ def trace(
         g.edge(change, key, "contains")
     if live:
         _live(g, change, list(tasks), shipscope or impact.ShipScopeConfig(url=None), get, gaps)
+    _incidents(g, change, incidents.IncidentStore(registry).all())
 
     kinds = {n["kind"] for n in g.nodes.values()}
     if "problem" not in kinds:
@@ -170,6 +171,14 @@ def _decisions(g: _Builder, change: str, decisions: list[dict[str, Any]]) -> dic
             g.node(f"pr:{pr}", "pr", _pr_label(pr), url=url)
             g.edge(links["tsk"] if links.get("tsk") else change, f"pr:{pr}", "implemented_by")
     return tasks
+
+
+def _incidents(g: _Builder, change: str, records: list[dict[str, Any]]) -> None:
+    """Incydenty powiązane ze zmianą (AN2): stan, ważność, reakcja i raport po incydencie, od najstarszego."""
+    for record in sorted((r for r in records if r.get("change") == change), key=lambda r: incidents.number(r["id"])):
+        data = {k: record[k] for k in ("title", "severity", "response", "decision", "report") if record.get(k)}
+        g.node(record["id"], "incident", f"{record['id']} {record['severity']}", record.get("status"), data=data)
+        g.edge(change, record["id"], "incident")
 
 
 def _cut_prs(state: dict[str, Any] | None) -> list[dict[str, str]]:

@@ -83,8 +83,18 @@ z wyborem `rollback` / `fix_forward` / `flag_off` / `none` i typem `incident.res
 1 dzień roboczy). Decyduje osoba z operating modelu dla tego typu, a bez reguły właściciel usługi z katalogu
 (zastępca, gdy właściciel jest nieobecny); ona dostaje powiadomienie przez DI Channels. Strona bramki pokazuje
 incydent, właścicieli i stan flag z ShipScope w chwili otwarcia. Decyzja zapisuje się w rejestrze i w rekordzie
-incydentu (`response`, `decision`); pdi niczego nie wycofuje samo. MTTR w `/value` i raport po incydencie przyjdą
-w kroku 4 (docs/plan-an2-incydenty.md).
+incydentu (`response`, `decision`); pdi niczego nie wycofuje samo.
+
+**Raport po incydencie, MTTR i narzędzia MCP (AN2 krok 4).** Na stronie incydentu `editor` albo `admin` pisze raport
+`incidents/INC-n.md` (szablon: przebieg, skutek, przyczyna, co zadziałało, `## Actions`; do 32 KB, commit w rejestrze).
+Incydent sev1 i sev2 rozwiązany bez raportu ma znacznik „Report needed”. Każde działanie z listy `## Actions` można
+jednym przyciskiem zgłosić jako problem (PRB, kanał `postmortem`; drugi klik niczego nie dubluje). Incydent zmiany
+widać na jej śladzie (`/trace/CHG-n`: krok „Incident” i tabela z odnośnikiem do raportu). MTTR (M10, mediana godzin
+od otwarcia do rozwiązania) i liczba incydentów są w `/value` i `value_report`, kolumny incydentów (wszystkich i po
+wdrożeniu na PROD) w „Queue and quality” i `flow_quality`, a `pdi-stats` drukuje sekcję „Incydenty (AN2)” z listą
+sev1–sev2 bez raportu. MCP: `incidents` (odczyt: lista, jeden incydent z raportem i działaniami) i `open_incident`,
+który wolno każdej roli i agentowi (`detected_by: agent`); agent nie rozwiązuje incydentu i nie decyduje o reakcji.
+Plan: [`docs/plan-an2-incydenty.md`](docs/plan-an2-incydenty.md).
 
 **Wyniki testów z DI Quality (kontrakt 0.28.0).** `POST /events/di-quality` (sekret `PDI_DI_QUALITY_SIGNING_SECRET`)
 przyjmuje tylko `tests.completed`. Wynik nie tworzy pozycji w skrzynce: trafia do `test-results/<execution_id>.yaml`
@@ -336,7 +346,8 @@ Strona „Flow” w konsoli i narzędzie MCP `flow_quality` (odczyt) zestawiają
 UTC) wskaźniki wyprzedzające z pdi z opóźnionymi:
 - **z pdi:** prośby o bramkę, decyzje, mediana czekania i kolejka bramek na koniec tygodnia; nowe zgłoszenia (PRB);
 - **z ShipScope** (`/metrics`): udane i nieudane wdrożenia na PROD, rollbacki i CFR = (nieudane + rollbacki) /
-  (udane + nieudane).
+  (udane + nieudane);
+- **incydenty (AN2):** otwarte w tygodniu i te z nich, które przyszły po wdrożeniu na PROD.
 
 Gdy w ostatnim pełnym tygodniu kolejka i CFR rosną razem, strona podpowiada, że przegląd może nie nadążać. To
 podpowiedź do rozmowy, nie alarm. Miary dotyczą systemu, nigdy osoby. Bez `PDI_SHIPSCOPE_URL` albo przy błędzie
@@ -352,7 +363,8 @@ uv run pdi-forecast        # {"settled": [{"change": "CHG-12", "forecast": "ok",
 
 Narzędzie MCP `value_report` (odczyt) liczy tydzień po tygodniu (8 tygodni ISO, UTC) i dla całego okna: autonomię
 (udział decyzji automatu), interwencję (decyzje automatu zastąpione przez człowieka), szkice AI bez poprawek, skutek
-„not met”, PR oddane człowiekowi, koszt przebiegów na zmianę, a z ShipScope dni przepływu i CFR; obok autonomię per typ
+„not met”, PR oddane człowiekowi, koszt przebiegów na zmianę, z ShipScope dni przepływu i CFR, a z rejestru liczbę
+incydentów i MTTR (M10, mediana godzin od otwarcia do rozwiązania); obok autonomię per typ
 decyzji i porównanie zmian w kilku repo z tymi w jednym. Każda liczba ma podstawę; bez danych wartość jest pusta, nigdy
 0%. Miary dotyczą systemu, nigdy osoby.
 

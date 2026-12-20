@@ -1,4 +1,4 @@
-"""Strona „Value” konsoli (AN3, docs/plan-an3-pomiar-wartosci.md, krok 3): miary M1–M9 obok ostatniego baseline'u.
+"""Strona „Value” konsoli (AN3, docs/plan-an3-pomiar-wartosci.md, krok 3): miary M1–M10 obok ostatniego baseline'u.
 
 Strona tylko czyta: liczby z `pdi.value.report` (przez `Inbox.value_report`) i ostatni plik `value/baseline-*.yaml`
 (`pdi.value_store.latest`). Widzi ją każda rola organizacji. Przycisk „Propose baseline” dostają tylko role, które
@@ -33,6 +33,8 @@ ROWS: tuple[tuple[str, str, str], ...] = (
     ("cost_without_change", "Cost of runs without a change (USD)", "usd"),
     ("flow_days", "M7 Median flow time (days)", "median"),
     ("cfr", "M8 Change failure rate", "share"),
+    ("incidents", "Incidents opened", "count"),
+    ("mttr_hours", "M10 Median time to restore (hours)", "median"),
 )
 
 
@@ -201,8 +203,8 @@ def page_html(
     return (
         f'<div class="dd-head"><div><h1>Value</h1><p class="dis-lead">Measures of the system, week by week ({span}, '
         f"ISO weeks in UTC{scope}): how much the agents decide, how often a person corrects them, what a change "
-        "costs and how it lands. Each number shows its basis; “—” means no data, never zero. "
-        "No names, only the system.</p></div></div>"
+        "costs, how it lands and how fast an incident is restored. Each number shows its basis; “—” means no data, "
+        "never zero. No names, only the system.</p></div></div>"
         f"{_baseline_card(baseline, open_item, decides=decides, token=token, project=project, today=today)}"
         f"{filter_form}"
         "<h2>Measures</h2>"

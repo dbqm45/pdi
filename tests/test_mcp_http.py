@@ -23,6 +23,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 from pdi import mcp_auth
 from pdi.drafts import DecisionDrafts
+from pdi.incidents import IncidentStore
 from pdi.mcp_server import build_server
 from pdi.registry import Registry
 
@@ -425,7 +426,7 @@ async def test_mh09_viewer_sees_and_calls_only_read_tools(served: str) -> None:
         return {t.name for t in tools if not (t.annotations and t.annotations.read_only_hint)}, found, write
 
     writable, found, write = await session_call(served, viewer, run)
-    assert writable == set()
+    assert writable == {"open_incident"}  # zgłosić awarię wolno każdej roli (decyzja 5 planu AN2)
     assert found.is_error is False
     assert write.is_error is True
     assert "editor" in write.content[0].text
@@ -464,7 +465,32 @@ async def test_mh11_outsider_sees_no_tools_and_is_refused_with_the_reason(served
 async def test_mh12_stdio_server_without_auth_is_unchanged(registry: Registry) -> None:
     server = build_server(lambda: registry)
     tools = await server.list_tools()
-    assert len(tools) == 46  # 44 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
+    assert len(tools) == 48  # 46 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
+
+
+async def test_mh13_agent_opens_an_incident_but_writes_nothing_else(served: str, registry: Registry) -> None:
+    agent = token({"azp": "agent-architect-acme", "kind": "agent", "owner": "person-ola", "sub": "agent-sub",
+                   "name": "Architekt"})  # fmt: skip
+
+    async def run(session: ClientSession) -> tuple[set[str], Any, Any]:
+        tools = (await session.list_tools()).tools
+        opened = await session.call_tool("open_incident", {
+            "title": "Płatności nie przechodzą", "severity": "sev2", "tool": "claude-code",
+        })  # fmt: skip
+        problem = await session.call_tool("record_problem", {
+            "kind": "problem", "title": "X", "who": "Y", "cannot": "Z", "impact": "W", "reporter": "r",
+            "channel": "form",
+        })  # fmt: skip
+        return {t.name for t in tools if not (t.annotations and t.annotations.read_only_hint)}, opened, problem
+
+    writable, opened, problem = await session_call(served, agent, run)
+    assert writable == {"open_incident"}
+    assert opened.is_error is False, opened.content
+    assert opened.structured_content["incident"] == "INC-1"
+    record = IncidentStore(registry).get("INC-1")
+    assert record["detected_by"] == {"kind": "agent", "id": "agent-sub", "name": "Architekt", "tool": "claude-code"}
+    assert opened.structured_content["item"]["id"] == "incident-INC-1"  # decyzję o reakcji podejmuje człowiek
+    assert problem.is_error is True and "Agents only read" in problem.content[0].text
 
 
 # --- konta usługowe aplikacji suity (DI Definition: kopia indeksu decyzji, DA4) ---
