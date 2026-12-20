@@ -112,6 +112,8 @@ def timeline(state: dict[str, Any], *, now: datetime, items: Sequence[dict[str, 
         elif what == "gate.decided" and gate in pending:
             g = gates[pending.pop(gate)]
             g.update(decided_at=h["at"], outcome=h.get("outcome"), _end=at)
+            if isinstance(h.get("read"), dict):  # AN8: czas od pokazania formularza do decyzji i słowa artefaktu
+                g["read"] = dict(h["read"])
         elif what == "feature.released" and released is None and h.get("release") in (None, "all"):
             released = at
     end = released or now

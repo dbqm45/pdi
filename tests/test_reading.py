@@ -221,3 +221,30 @@ def test_agenda_decision_is_not_measured(registry: Registry) -> None:  # noqa: F
         server.shutdown()
     assert "read" not in Inbox(registry).get("evt-1")
     assert deps.first_shown.peek("evt-1") is None  # pozycja zamknięta: pamięć zapomina
+
+
+def test_flow_shows_too_fast_to_read_per_gate_and_warns_at_b5(registry: Registry) -> None:  # noqa: F811
+    """AN8 krok 2: kolumna „Too fast to read” per bramka; przy B5 ostrzeżenie zamiast propozycji."""
+    from pdi.changes import ChangeStore
+
+    history: list[dict[str, Any]] = []
+    for day in range(1, 13):
+        history.append({"at": f"2026-12-{day:02d}T08:00:00Z", "what": "gate.requested", "gate": "B5"})
+        history.append({"at": f"2026-12-{day:02d}T08:05:00Z", "what": "gate.decided", "gate": "B5",
+                        "outcome": "approved", "decision": "DEC-1", "read": {"seconds": 5, "words": 600}})  # fmt: skip
+    history.append({"at": "2026-12-13T08:00:00Z", "what": "gate.requested", "gate": "B2"})
+    history.append({"at": "2026-12-13T09:00:00Z", "what": "gate.decided", "gate": "B2", "outcome": "approved",
+                    "decision": "DEC-2", "read": {"seconds": 400}})  # fmt: skip
+    ChangeStore(registry).save({"change": "CHG-7", "status": "done", "approved": {}, "waiting": [], "history": history})
+    server, url = _serve_at(console.Deps(registry, checkout=None), Clock())
+    try:
+        page = _get(f"{url}/flow?t={TOKEN}")[1].decode("utf-8")
+    finally:
+        server.shutdown()
+    gates = page.split("<h2>Gates</h2>", 1)[1].split("</table>", 1)[0]
+    assert "<th>Too fast to read</th>" in gates
+    b5 = gates.split("<td>B5</td>", 1)[1].split("</tr>", 1)[0]
+    assert "12 of 12" in b5 and "never simplified automatically" in b5
+    b2 = gates.split("<td>B2</td>", 1)[1].split("</tr>", 1)[0]
+    assert "0 of 1" in b2 and "too few to judge" in b2
+    assert "never per person" in gates

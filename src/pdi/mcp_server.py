@@ -942,15 +942,20 @@ def build_server(
     def process_report() -> dict[str, list[dict[str, Any]]]:
         """Bramki do uproszczenia (DV1): dla każdej bramki okno ostatnich decyzji (jak licznik akceptacji szkiców),
         ile przeszło bez uwag (passed), ile zatrzymało zmianę (stopped: changes_requested, rejected), mediana czekania
-        w godzinach i rekomendacja challenge (prawie nigdy nie zatrzymuje — rozważ uproszczenie) albo keep z powodem.
-        B5 (wydanie na PROD) zawsze keep. Tylko odczyt; propozycje do skrzynki tworzy propose_process_changes."""
+        w godzinach i rekomendacja challenge (prawie nigdy nie zatrzymuje — rozważ uproszczenie), reduce (czasem
+        zatrzymuje, ale co najmniej połowa zmierzonych zatwierdzeń to pieczątki — zmniejsz liczbę pytań) albo keep
+        z powodem. Pieczątki (AN8): measured_approvals (zatwierdzenia z pomiarem czasu od pokazania formularza),
+        stamped (szybsze niż próg czytania: max(30 s, słowa artefaktu / 10)), stamped_share (null poniżej 10
+        zmierzonych), median_read_seconds. B5 (wydanie na PROD) zawsze keep, przy pieczątkach z polem warning. Per
+        bramka, nigdy per osoba. Tylko odczyt; propozycje do skrzynki tworzy propose_process_changes."""
         inbox = open_inbox()
         return {"gates": process.report(inbox.changes.all(status=None), now=inbox.registry.now())}
 
     @server.tool(annotations=_WRITE)
     def propose_process_changes() -> dict[str, list[dict[str, Any]]]:
-        """Otwiera w skrzynce pozycje kind process „uprościć bramkę X?” dla rekomendacji challenge z process_report
-        (najwyżej jedna otwarta na bramkę; po decyzji kolejna dopiero po pełnym nowym oknie). Decyzja człowieka
+        """Otwiera w skrzynce pozycje kind process „uprościć bramkę X?” dla rekomendacji challenge i „zmniejszyć
+        liczbę pytań w bramce X?” dla reduce z process_report (pole action; najwyżej jedna otwarta na bramkę; po
+        decyzji kolejna dopiero po pełnym nowym oknie). Decyzja człowieka
         przyciskiem w konsoli (approved albo rejected); przebiegu pdi samo nie zmienia."""
         return {"items": open_inbox().propose_process_changes()}
 

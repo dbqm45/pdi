@@ -1,6 +1,6 @@
 # AN8: zmęczenie zatwierdzaniem: plan
 
-Stan: 2026-12-20, plan przyjęty (#354); krok 1 w toku. Źródło: wiersz AN8
+Stan: 2026-12-20, plan przyjęty (#354); krok 1 zrobiony (#355, na serwerze od di-deploy#83), krok 2 w toku. Źródło: wiersz AN8
 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („rozszerzenie `pdi.process` z DV1 o czas: odsetek decyzji
 szybszych niż czas potrzebny na przeczytanie artefaktu; bramka zatwierdzana bez uwag i szybciej, niż da się
 przeczytać, to pieczątka; liczymy per typ bramki i zespół, nigdy per osoba”) i
@@ -70,7 +70,8 @@ pytań w bramce”.
    - B5 (wydanie na PROD) dalej bez propozycji, ale strona **Flow** pokazuje przy niej udział pieczątek z dopiskiem,
      że tej bramki nie upraszcza się automatycznie.
 7. **Zakres: bramka i projekt, nigdy osoba.** Raport liczy per bramka, a gdy zmiany mają projekt, też per bramka
-   i projekt. Konsola, MCP i `pdi-stats` nie pokazują czasów ani pieczątek przy osobach. Pojedynczy pomiar w rekordzie
+   i projekt. Stan zmiany (`changes/CHG-n`) nie ma dziś pola projektu, więc krok 2 liczy per bramka; podział na
+   projekty dojdzie, gdy zmiana dostanie projekt (sprawdzone w kroku 2). Konsola, MCP i `pdi-stats` nie pokazują czasów ani pieczątek przy osobach. Pojedynczy pomiar w rekordzie
    pozycji jest potrzebny do liczenia; nie trafia na żadną listę osób.
 8. **Miara M11 w AN3:** „zatwierdzenia szybsze niż czytanie” tydzień po tygodniu na stronie **Value**,
    w `value_report` i w `pdi-stats`, z podstawą (liczba zmierzonych zatwierdzeń); bez pomiaru wartość jest pusta,

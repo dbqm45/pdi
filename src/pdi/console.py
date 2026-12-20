@@ -2889,11 +2889,26 @@ _STAGE_LABEL = {
 }
 
 
+def _stamped_cell(row: dict[str, Any]) -> str:
+    """AN8: zatwierdzenia szybsze niż czytanie wśród zmierzonych w oknie bramki; przy chronionej B5 ostrzeżenie."""
+    if not row["measured_approvals"]:
+        return "—"
+    text = f"{row['stamped']} of {row['measured_approvals']}"
+    if row["stamped_share"] is None:
+        return _escape(text) + " <small>(too few to judge)</small>"
+    cell = _escape(f"{text} ({_share(row['stamped_share'])})")
+    if row["recommendation"].get("warning"):
+        cell = f"{_pill('waiting', 'warning')} {cell} <small>protected gate: never simplified automatically</small>"
+    return cell
+
+
 def _flow_body(deps: Deps, token: str, now: datetime) -> str:
     """DV4: gdzie zmiana czeka — otwarte bramki od najdłużej czekającej, bramki, rodzaje pozycji, czekanie i praca."""
     states = deps.changes.all(status=None)
     r = delays.report(states, deps.inbox.items(status=None), now=now)
-    stopped = {p["gate"]: f"{p['stopped']} of {p['measured']}" for p in process.report(states, now=now)}
+    gate_report = process.report(states, now=now)
+    stopped = {p["gate"]: f"{p['stopped']} of {p['measured']}" for p in gate_report}
+    stamped = {p["gate"]: _stamped_cell(p) for p in gate_report}
     t = _escape(token)
     waiting_rows = (
         "".join(
@@ -2909,10 +2924,11 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
         "".join(
             f"<tr><td>{_escape(g['gate'])}</td><td>{g['decided']}</td><td>{_h(g['median_hours'])}</td>"
             f"<td>{_h(g['p90_hours'])}</td><td>{_h(g['max_hours'])}</td>"
-            f"<td>{_escape(stopped.get(g['gate'], '—'))}</td><td>{g['open']}</td></tr>"
+            f"<td>{_escape(stopped.get(g['gate'], '—'))}</td><td>{stamped.get(g['gate'], '—')}</td>"
+            f"<td>{g['open']}</td></tr>"
             for g in r["gates"]
         )
-        or "<tr><td colspan=7><small>no gates in the history of the changes</small></td></tr>"
+        or "<tr><td colspan=8><small>no gates in the history of the changes</small></td></tr>"
     )
     kind_rows = (
         "".join(
@@ -2957,7 +2973,12 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
         "<table><thead><tr><th>Change</th><th>Gate</th><th>Since</th><th>Waiting</th><th>Deadline</th><th>Risk</th></tr></thead>"
         f"<tbody>{waiting_rows}</tbody></table>"
         "<h2>Gates</h2>"
-        "<table><thead><tr><th>Gate</th><th>Decisions</th><th>Median</th><th>p90</th><th>Longest</th><th>Stopped</th><th>Open</th></tr>"
+        "<p><small>“Too fast to read” counts approvals recorded sooner after the decision form was first shown than "
+        f"reading the gate's artifact takes (at least {process.MIN_READ_SECONDS} s, or one second per "
+        f"{process.WORDS_PER_SECOND} words), among the measured approvals in the gate's window; a share shows from "
+        f"{process.MIN_MEASURED_APPROVALS} of them (AN8). Per gate, never per person.</small></p>"
+        "<table><thead><tr><th>Gate</th><th>Decisions</th><th>Median</th><th>p90</th><th>Longest</th><th>Stopped</th>"
+        "<th>Too fast to read</th><th>Open</th></tr>"
         f"</thead><tbody>{gate_rows}</tbody></table>"
         "<h2>Inbox</h2>"
         "<table><thead><tr><th>Kind</th><th>Decisions</th><th>Median to decision</th><th>p90</th>"
