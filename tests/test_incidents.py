@@ -64,7 +64,7 @@ def test_the_test_events_and_the_contract_examples_are_valid() -> None:
     assert contract_errors("incident", json.loads((EXAMPLES / "incident.json").read_text(encoding="utf-8"))) == []
 
 
-def test_an_opened_incident_gets_the_next_number_and_no_inbox_item(inbox: Inbox, registry: Registry) -> None:
+def test_an_opened_incident_gets_the_next_number(inbox: Inbox, registry: Registry) -> None:
     first = inbox.receive(opened())
     second = inbox.receive(opened("evt-inc-9", source_id="alertmanager:other"))
     saved = incidents.IncidentStore(registry).get(first["incident"])
@@ -75,7 +75,7 @@ def test_an_opened_incident_gets_the_next_number_and_no_inbox_item(inbox: Inbox,
                                    "deployed_at": "2026-12-19T08:55:00Z"}  # fmt: skip
     assert (saved["change"], saved["updated_at"]) == ("CHG-12", "2026-10-23T09:30:00Z")
     assert contract_errors("incident", saved) == []
-    assert inbox.items(None) == []
+    assert [i["id"] for i in inbox.items(None)] == ["incident-INC-1", "incident-INC-2"]  # sev2: decyzja o reakcji
     assert (registry.root / "incidents" / "INC-1.json").is_file()
 
 

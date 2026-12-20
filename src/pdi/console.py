@@ -89,6 +89,8 @@ from pdi import (
     export,
     guardian,
     hints,
+    incident_views,
+    incidents,
     operating_model,
     overlap,
     personal_tokens,
@@ -353,6 +355,7 @@ TEAM_MENU = (
     ("discuss", "/discuss", "Discuss"),
     ("drafts", "/drafts", "Drafts"),
     ("flow", "/flow", "Flow"),
+    ("incidents", "/incidents", "Incidents"),
     ("value", "/value", "Value"),
     ("operating-model", "/operating-model", "Operating model"),
     ("ai", "/ai", "AI inventory"),
@@ -1146,6 +1149,7 @@ ITEM_OPTIONS = {
     "capture": ("approved", "rejected"),
     "process": ("approved", "rejected"),
     "value": ("approved", "rejected"),
+    "incident": incidents.RESPONSES,
     guardian.KIND: guardian.OUTCOMES,
 }
 ASK_HOURS = (("4", "4 h"), ("24", "24 h"), ("72", "3 days"))
@@ -1641,6 +1645,12 @@ def _action_buttons_for(kind: str) -> str:
             "reconsider (open a problem report)</button>"
             "</div>"
         )
+    if kind == "incident":
+        buttons = " ".join(
+            f'<button name="outcome" value="{value}">{incident_views.RESPONSE_LABEL[value].lower()}</button>'
+            for value in incidents.RESPONSES
+        )
+        return f'<div class="dd-actions">{buttons}</div>'
     if kind in ("autonomy", "capture", "process", "value"):
         return (
             '<div class="dd-actions">'
@@ -1698,6 +1708,10 @@ OUTCOME_CHOICES = {
     "reviewed": ("Reviewed", "closes the item"),
     "holds": ("Assumption holds", "the decision stays as it is"),
     "reconsider": ("Reconsider", "opens a problem report to revisit the decision"),
+    "rollback": ("Roll back", "a person rolls the deployment back in DI Release"),
+    "fix_forward": ("Fix forward", "a fix goes out as a new change"),
+    "flag_off": ("Turn the flag off", "a person turns the flag off in DI Release Control"),
+    "none": ("No action", "the incident needs no change to the product"),
 }
 # Ocena trafności strażnika założeń (dokument 12 §4.3): obowiązkowa przy zamknięciu, bez niej nie ma kalibracji.
 ACCURACY_CHOICES = {
@@ -1715,9 +1729,11 @@ _KIND_TITLE = {
     "capture": "Captured decision",
     "process": "Process",
     "value": "Value baseline",
+    "incident": "Incident response",
 }
 _OUTCOME_PILL = {
     "approved": "ok", "met": "ok", "accepted": "ok", "reviewed": "ok", "holds": "ok", "unknown": "neutral",
+    "rollback": "ok", "fix_forward": "ok", "flag_off": "ok", "none": "neutral",
 }  # fmt: skip
 
 
@@ -1835,6 +1851,10 @@ def _decider_html(deps: Deps, item: dict[str, Any], viewer: Any) -> str:
         if item.get("kind") == guardian.KIND and item.get("decider"):
             # bez operating modelu powiadomienie idzie do autora przeglądanej decyzji (N1, plan strażnika §3)
             return f"{_escape(item['decider'])} <small>(author of the decision)</small>"
+        owner = operating_model.recipients(deps.registry, item) if item.get("kind") == "incident" else []
+        if owner:  # AN2: bez operating modelu powiadomienie idzie do właściciela usługi incydentu
+            anyone = "anyone with the editor or admin role" if viewer is not None else "you, on this computer"
+            return f"{_escape(owner[0]['name'])} <small>(service owner, notified; {anyone} may decide)</small>"
         return "anyone with the editor or admin role" if viewer is not None else "you, on this computer"
     rule = operating_model.rule_for(model, item)
     name = str(rule.decider.get("name") or "?")
@@ -1917,6 +1937,12 @@ def _gate_body(deps: Deps, item_id: str, token: str, viewer: Any, now: datetime)
     )
     if kind == "value" and isinstance(item.get("measurement"), dict):
         evidence += value_views.evidence_html(item["measurement"])  # AN3: liczby do zamrożenia, nie w nagłówku
+    if kind == "incident":  # AN2: incydent, właściciele usług i flagi z chwili otwarcia
+        try:
+            record = deps.inbox.incidents.get(str(item.get("incident") or ""))
+        except (incidents.IncidentNotFound, incidents.InvalidIncident):
+            record = None
+        evidence = incident_views.evidence_html(item, record, token) + evidence
     if change and deps.files is not None:
         evidence += f"<h3>Change files</h3>{_files_section(deps, change, token)}"
     evidence_html = f'<section aria-label="Evidence"><h2>Evidence</h2>{evidence}</section>' if evidence else ""
@@ -3313,6 +3339,11 @@ def make_server(
                 if path == "/flow":
                     body = _flow_body(deps, token, clock())
                     return self._html(200, self._page("Flow", body))
+                if path == "/incidents":  # AN2: incydenty, każda rola; zgłasza każda rola
+                    return self._incidents_page(token if suite is None else "")
+                one_incident = re.match(r"^/incidents/(INC-[0-9]{1,9})$", path)
+                if one_incident is not None:  # AN2: rozwiązanie i powiązania tylko editor i admin
+                    return self._incident_page(one_incident.group(1), token if suite is None else "")
                 if path == "/value":  # AN3: miary wartości, każda rola; „Propose baseline” tylko dla decydujących
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
                     body = _value_body(deps, token if suite is None else "", params, decides=decides)
@@ -3483,6 +3514,8 @@ def make_server(
             topic_action = re.match(r"^/decisions/topics/(DEC-[0-9]{1,9})/(approve|reject)$", url.path)  # P6
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             value_baseline = url.path == "/value/baseline"  # AN3: pozycja „zamrozić baseline?” w skrzynce
+            incident_open = url.path == "/incidents"  # AN2: zgłoszenie incydentu, każda rola
+            incident_action = re.match(r"^/incidents/(INC-[0-9]{1,9})/(resolve|links)$", url.path)  # editor, admin
             absence = (  # N1: nieobecność decydenta (tylko suita: potrzebna osoba)
                 re.match(r"^/operating-model/absences(?:/(abs-[0-9]{1,6})/cancel)?$", url.path)
                 if suite is not None
@@ -3502,6 +3535,8 @@ def make_server(
                 and absence is None
                 and agents_action is None
                 and not value_baseline
+                and not incident_open
+                and incident_action is None
                 and draft_action is None
                 and review_action is None
                 and topic_action is None
@@ -3540,6 +3575,7 @@ def make_server(
                     and not hints_ask
                     and hint_irrelevant is None
                     and token_action is None
+                    and not incident_open
                 ):
                     return self._html(403, "<h1>403</h1><p>Only an editor or admin in DI Decision decides.</p>")
             length = self.headers.get("content-length", "")
@@ -3597,6 +3633,10 @@ def make_server(
                 return None
             if value_baseline:
                 return self._value_baseline(one)
+            if incident_open:
+                return self._incident_open(one, many)
+            if incident_action is not None:
+                return self._incident_action(incident_action.group(1), incident_action.group(2), one, many)
             if absence is not None:
                 return self._absence(absence.group(1), one)
             if om_rule is not None:
@@ -3751,6 +3791,101 @@ def make_server(
                 location = f"/gate/{quote(created[0]['id'])}"
             else:  # już jest otwarta pozycja albo dzisiejszy baseline: strona to pokaże
                 location = "/value" + (f"?project={project}" if project else "")
+            if suite is None:
+                location += ("&" if "?" in location else "?") + f"t={quote(token)}"
+            self.send_response(303)
+            self.send_header("location", location)
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return None
+
+        def _known_services(self) -> list[str]:
+            """Nazwy usług z katalogu (AN4) do formularzy incydentu; bez katalogu albo przy złym pusto."""
+            try:
+                catalog = service_catalog.load(deps.registry)
+            except service_catalog.InvalidCatalog:
+                return []
+            return [str(s["name"]) for s in (catalog or {}).get("services", [])]
+
+        def _incident_items(self) -> dict[str, dict[str, Any]]:
+            """Pozycje „Rollback czy naprawa do przodu?” po numerze incydentu (otwarte i zamknięte)."""
+            return {str(i["incident"]): i for i in deps.inbox.items(status=None) if i.get("kind") == "incident"}
+
+        def _manages_incidents(self) -> bool:
+            return suite is None or (self.session is not None and self.session.access == "decide")
+
+        def _incidents_page(self, page_token: str, *, draft: dict[str, Any] | None = None, error: str = "") -> None:
+            body = incident_views.page_html(
+                deps.inbox.incidents.all(),
+                self._incident_items(),
+                known_services=self._known_services(),
+                token=page_token,
+                draft=draft,
+                error=error,
+            )
+            return self._html(400 if error else 200, self._page("Incidents", body))
+
+        def _incident_page(self, incident_id: str, page_token: str, *, error: str = "") -> None:
+            try:
+                record = deps.inbox.incidents.get(incident_id)
+            except incidents.IncidentNotFound:
+                return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
+            body = incident_views.incident_html(
+                record,
+                self._incident_items().get(incident_id),
+                known_services=self._known_services(),
+                manages=self._manages_incidents(),
+                token=page_token,
+                error=error,
+            )
+            return self._html(400 if error else 200, self._page(incident_id, body))
+
+        def _incident_open(self, one: Callable[[str], str], many: Callable[[str], list[str]]) -> None:
+            """AN2: zgłoszenie incydentu (każda rola); sev1–sev2 otwiera pozycję w skrzynce z powiadomieniem."""
+            page_token = token if suite is None else ""
+            person = {"name": self._decider(), **({"id": self.session.sub} if self.session is not None else {})}
+            draft, problems = incident_views.draft_from_form(one, many, person=person, now=clock())
+            if problems:
+                return self._incidents_page(page_token, draft=draft, error=" ".join(problems))
+            try:
+                opened = deps.inbox.open_incident(draft)
+            except incidents.InvalidIncident as e:
+                return self._incidents_page(page_token, draft=draft, error=str(e))
+            return self._see_other(f"/incidents/{opened['incident']}")
+
+        def _incident_action(
+            self, incident_id: str, action: str, one: Callable[[str], str], many: Callable[[str], list[str]]
+        ) -> None:
+            """AN2: rozwiązanie albo powiązania incydentu (editor, admin; konsola odmówiła wcześniej innym rolom)."""
+            page_token = token if suite is None else ""
+            store = deps.inbox.incidents
+            try:
+                if action == "resolve":
+                    at = incident_views.moment(one("resolved_at"), clock())
+                    if at is None:
+                        return self._incident_page(
+                            incident_id, page_token, error="Resolved at is YYYY-MM-DD HH:MM (UTC), not in the future."
+                        )
+                    status, record, path = store.resolve(incident_id, resolved_at=at)
+                else:
+                    fields, problems = incident_views.links_from_form(one, many)
+                    if problems:
+                        return self._incident_page(incident_id, page_token, error=" ".join(problems))
+                    status, record, path = store.link(incident_id, fields)
+            except incidents.IncidentNotFound:
+                return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
+            except incidents.InvalidIncident as e:
+                return self._incident_page(incident_id, page_token, error=str(e))
+            if status in ("resolved", "updated"):
+                message = (
+                    incidents.commit_message(status, record)
+                    if status == "resolved"
+                    else (f"incident {record['id']}: links updated")
+                )
+                deps.registry.commit([path], message)
+            return self._see_other(f"/incidents/{incident_id}")
+
+        def _see_other(self, location: str) -> None:
             if suite is None:
                 location += ("&" if "?" in location else "?") + f"t={quote(token)}"
             self.send_response(303)

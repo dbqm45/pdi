@@ -33,6 +33,7 @@ from tests.test_ai_views import seed_ai
 from tests.test_ask_team import people
 from tests.test_console import TOKEN, _problem_draft, _seed_runs, _write_change, _write_inbox_gate
 from tests.test_console_suite import APPS, Console, FakeIssuer, StubApps, _person
+from tests.test_incidents import opened
 
 SHOTS = Path(__file__).parent / "screenshots"
 SUITE_HOME = "https://identity.example.test/admin"
@@ -71,6 +72,10 @@ def _sample(registry: Registry) -> None:
     DecisionDrafts(registry).present(draft(statement="Limit kosztu przebiegu zostaje na 10 USD."))
     _seed_runs(registry)
     seed_ai(registry)
+    inbox = Inbox(registry)  # AN2: otwarty incydent sev1 z pozycją „Rollback czy naprawa do przodu?” i rozwiązany
+    inbox.receive(opened())
+    inbox.receive(opened("evt-inc-2", source_id="alertmanager:search", severity="sev3", title="Search is slow"))
+    inbox.incidents.resolve("INC-2", resolved_at="2026-12-19T09:52:00Z")
 
 
 @dataclass
@@ -237,6 +242,9 @@ LOCAL_PAGES = {
     "drafts": "/drafts",
     "draft": "/drafts/DRF-1",
     "flow": "/flow",
+    "incidents": "/incidents",
+    "incident": "/incidents/INC-1",
+    "incident-gate": "/gate/incident-INC-1",
     "value": "/value",
     "operating-model": "/operating-model",
     "ai": "/ai",
@@ -261,6 +269,9 @@ SUITE_PAGES = {
     "suite-ai-changes-viewer": ("/ai/changes", "viewer"),
     "suite-ai-log-viewer": ("/ai/log", "viewer"),
     "suite-value-viewer": ("/value", "viewer"),
+    "suite-incidents-viewer": ("/incidents", "viewer"),  # AN2: zgłoszenie każdej roli, bez rozwiązywania
+    "suite-incident": ("/incidents/INC-1", "ola"),
+    "suite-incident-gate": ("/gate/incident-INC-1", "ola"),
 }
 
 
