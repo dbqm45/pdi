@@ -99,6 +99,8 @@ from pdi import (
     process,
     reading,
     review,
+    run_review,
+    run_review_views,
     service_catalog,
     sprintdeck,
     stale,
@@ -363,6 +365,7 @@ TEAM_MENU = (
     ("flow", "/flow", "Flow"),
     ("incidents", "/incidents", "Incidents"),
     ("value", "/value", "Value"),
+    ("run-review", "/run-review", "Run review"),
     ("operating-model", "/operating-model", "Operating model"),
     ("ai", "/ai", "AI inventory"),
 )
@@ -3456,6 +3459,8 @@ def make_server(
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
                     body = _value_body(deps, token if suite is None else "", params, decides=decides)
                     return self._html(200, self._page("Value", body))
+                if path == "/run-review":  # AN9: przegląd przebiegów, każda rola; zapis tylko editor i admin
+                    return self._run_review_page(token if suite is None else "", params.get("month", ""))
                 if path == "/drafts":
                     body = _drafts_body(deps, token if suite is None else "")
                     return self._html(200, self._page("Drafts", body))
@@ -3623,6 +3628,8 @@ def make_server(
             agents_action = re.match(r"^/agents/(pause|resume)$", url.path)  # AN6
             value_baseline = url.path == "/value/baseline"  # AN3: pozycja „zamrozić baseline?” w skrzynce
             incident_open = url.path == "/incidents"  # AN2: zgłoszenie incydentu, każda rola
+            run_review_prepare = url.path == "/run-review/prepare"  # AN9: editor, admin
+            run_review_action = re.match(r"^/run-review/([0-9]{4}-[0-9]{2})/(note|close)$", url.path)
             incident_action = re.match(  # AN2: editor, admin
                 r"^/incidents/(INC-[0-9]{1,9})/(resolve|links|report|action)$", url.path
             )
@@ -3646,6 +3653,8 @@ def make_server(
                 and agents_action is None
                 and not value_baseline
                 and not incident_open
+                and not run_review_prepare
+                and run_review_action is None
                 and incident_action is None
                 and draft_action is None
                 and review_action is None
@@ -3745,6 +3754,10 @@ def make_server(
                 return self._value_baseline(one)
             if incident_open:
                 return self._incident_open(one, many)
+            if run_review_prepare:
+                return self._run_review_prepare(one("month"))
+            if run_review_action is not None:
+                return self._run_review_action(run_review_action.group(1), run_review_action.group(2), one)
             if incident_action is not None:
                 return self._incident_action(incident_action.group(1), incident_action.group(2), one, many)
             if absence is not None:
@@ -4066,9 +4079,67 @@ def make_server(
                     return self._incident_page(incident_id, page_token, error=str(e))
             return self._see_other(f"/incidents/{incident_id}")
 
-        def _see_other(self, location: str) -> None:
+        def _run_review_page(
+            self,
+            page_token: str,
+            month: str,
+            *,
+            error: str = "",
+            drafts: Mapping[str, Mapping[str, Any]] | None = None,
+            status: int = 200,
+        ) -> None:
+            body = run_review_views.page_html(
+                run_review.RunReviewStore(deps.registry).all(),
+                selected=month or None,
+                now=clock(),
+                token=page_token,
+                manages=self._manages_incidents(),
+                error=error,
+                drafts=drafts,
+            )
+            return self._html(status, self._page("Run review", body))
+
+        def _run_review_prepare(self, month: str) -> None:
+            """AN9: próbka miesiąca (editor, admin; konsola odmówiła wcześniej innym rolom), jeden commit rejestru;
+            drugi raz ten sam miesiąc tylko prowadzi do rundy."""
+            page_token = token if suite is None else ""
+            store = run_review.RunReviewStore(deps.registry)
+            try:
+                store.prepare(
+                    month,
+                    deps.inbox.changes.all(status=None),
+                    deps.inbox.runs.list(),
+                    deps.inbox.incidents.all(),
+                )
+            except run_review.InvalidRound as e:
+                return self._run_review_page(page_token, "", error=str(e), status=400)
+            except run_review.AlreadyPrepared:
+                pass
+            return self._see_other(f"/run-review?month={month}")
+
+        def _run_review_action(self, month: str, action: str, one: Callable[[str], str]) -> None:
+            """AN9: notatka do zmiany z próbki albo zamknięcie rundy (editor, admin)."""
+            page_token = token if suite is None else ""
+            store = run_review.RunReviewStore(deps.registry)
+            change = one("change").strip()
+            note = {k: one(k) for k in ("what", "first_step", "category", "fix")}
+            try:
+                if action == "close":
+                    store.close(month)
+                else:
+                    store.save_note(month, change, note)
+            except run_review.RoundNotFound:
+                return self._html(404, self._page("Run review", "<h1>404</h1><p>No such review round.</p>"))
+            except run_review.InvalidRound as e:
+                return self._run_review_page(page_token, month, error=str(e), drafts={change: note}, status=400)
+            except run_review.RoundClosed as e:
+                return self._run_review_page(page_token, month, error=str(e), status=409)
+            return self._see_other(f"/run-review?month={month}", f"note-{change}" if action == "note" else "")
+
+        def _see_other(self, location: str, fragment: str = "") -> None:
             if suite is None:
                 location += ("&" if "?" in location else "?") + f"t={quote(token)}"
+            location += f"#{fragment}" if fragment else ""
             self.send_response(303)
             self.send_header("location", location)
             self.send_header("content-length", "0")
