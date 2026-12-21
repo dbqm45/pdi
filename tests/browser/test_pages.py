@@ -28,6 +28,7 @@ from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
+from pdi.run_review import RunReviewStore
 from tests.conftest import draft
 from tests.test_ai_views import seed_ai
 from tests.test_ask_team import people
@@ -85,6 +86,11 @@ def _sample(registry: Registry) -> None:
     inbox.incidents.resolve("INC-2", resolved_at="2026-12-19T09:52:00Z")
     inbox.incidents.write_report("INC-2", "# INC-2: Search is slow\n\n## Cause\n\nA missing index.\n\n"
                                  "## Actions\n\n- Add an alert on search latency\n")  # fmt: skip
+    # AN9: runda listopada z jedną notatką — strona Run review ma próbkę, notatkę, formularze i kategorię
+    reviews = RunReviewStore(registry)
+    record, _ = reviews.prepare("2026-11", inbox.changes.all(status=None), inbox.runs.list(), inbox.incidents.all())
+    reviews.save_note("2026-11", record["changes"][0]["change"], {"first_step": "delivery", "what": "Tests timed out",
+                      "category": "slow tests", "fix": "Split the suite"})  # fmt: skip
 
 
 @dataclass
@@ -256,6 +262,7 @@ LOCAL_PAGES = {
     "incident-report": "/incidents/INC-2",  # AN2 krok 4: raport, działania, formularz raportu
     "incident-gate": "/gate/incident-INC-1",
     "value": "/value",
+    "run-review": "/run-review",
     "operating-model": "/operating-model",
     "ai": "/ai",
     "ai-log": "/ai/log",
@@ -279,6 +286,8 @@ SUITE_PAGES = {
     "suite-ai-changes-viewer": ("/ai/changes", "viewer"),
     "suite-ai-log-viewer": ("/ai/log", "viewer"),
     "suite-value-viewer": ("/value", "viewer"),
+    "suite-run-review-viewer": ("/run-review", "viewer"),  # AN9: odczyt bez formularzy
+    "suite-run-review": ("/run-review", "ola"),
     "suite-incidents-viewer": ("/incidents", "viewer"),  # AN2: zgłoszenie każdej roli, bez rozwiązywania
     "suite-incident": ("/incidents/INC-1", "ola"),
     "suite-incident-gate": ("/gate/incident-INC-1", "ola"),

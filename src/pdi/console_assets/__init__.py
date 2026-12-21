@@ -36,6 +36,8 @@ MENU_ICONS = {
     "flow": '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
     "incidents": '<path d="M12 3l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
     "value": '<path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M3 20h18"/><path d="M19 4l-3 3"/>',
+    "run-review": '<path d="M4 5h9"/><path d="M4 10h5"/><path d="M4 15h4"/><circle cx="15" cy="14" r="4"/>'
+    '<path d="M18 17l3 3"/>',
     "connect": '<path d="M9 7V3"/><path d="M15 7V3"/><path d="M6 7h12v5a6 6 0 0 1-12 0z"/><path d="M12 18v3"/>',
     "operating-model": '<path d="M9 4h6v4H9z"/><path d="M4 16h6v4H4z"/><path d="M14 16h6v4h-6z"/>'
     '<path d="M12 8v4"/><path d="M7 16v-2h10v2"/>',

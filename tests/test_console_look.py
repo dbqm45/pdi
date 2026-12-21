@@ -26,6 +26,7 @@ PAGES = {
     "/drafts": "Drafts",
     "/flow": "Flow",
     "/value": "Value",
+    "/run-review": "Run review",
     "/operating-model": "Operating model",
     "/ai": "AI inventory",
 }

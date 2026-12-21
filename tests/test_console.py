@@ -553,6 +553,7 @@ def test_menu_links_keep_the_token(registry: Registry) -> None:
             "/flow",
             "/incidents",
             "/value",
+            "/run-review",
             "/operating-model",
             "/ai",
         ]
