@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, escalate, forecast, guardian, incidents, value, value_store
+from pdi import autonomy, escalate, forecast, guardian, incidents, run_review, value, value_store
 from pdi.changes import ChangeStore
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox
@@ -35,6 +35,7 @@ def summarize(registry: Registry, *, shipscope: ShipScopeConfig | None = None) -
         "guardian": guardian.report(registry, now=datetime.now(UTC)),  # jak `decide_channel`: zegar ścienny
         "value": _value(registry, shipscope),
         "incidents": incident_summary(incidents.IncidentStore(registry).all()),
+        "run_review": run_review.summary(run_review.RunReviewStore(registry).all()),
     }
 
 
@@ -173,6 +174,15 @@ def _captures(registry: Registry, decisions: list[dict[str, Any]]) -> dict[str, 
     }
 
 
+def _run_review_lines(r: dict[str, Any]) -> list[str]:
+    if not r["rounds"]:
+        return ["Przegląd przebiegów (AN9): jeszcze żadnej rundy (strona /run-review, Prepare sample)"]
+    return [
+        f"Przegląd przebiegów (AN9): rundy {r['rounds']}, zmiany w próbkach {r['changes']}, notatki {r['notes']}, "
+        f"kategorie {r['categories']} (w kilku zespołach {r['across_teams']})"
+    ]
+
+
 def main() -> None:
     registry = Registry.from_env()
     s = summarize(registry, shipscope=ShipScopeConfig.from_env())
@@ -206,6 +216,8 @@ def main() -> None:
     for line in _value_lines(s["value"]):
         print(line)
     for line in _incident_lines(s["incidents"]):
+        print(line)
+    for line in _run_review_lines(s["run_review"]):
         print(line)
     print("Autonomia (szkice AI bez poprawek w oknie):")
     for row in autonomy.report(registry):

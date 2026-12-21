@@ -255,3 +255,71 @@ def test_categories_count_notes_rounds_and_teams() -> None:
 def test_suggestions_and_summary() -> None:
     assert run_review.suggestions(ROUNDS) == ["flaky test", "missing migration"]
     assert run_review.summary(ROUNDS) == {"rounds": 2, "changes": 6, "notes": 5, "categories": 2, "across_teams": 1}
+
+
+# --- krok 3: do fabryki i odczyt ---
+
+
+def test_run_urls_keep_only_https_links_per_change_without_repeats() -> None:
+    runs = [
+        run("CHG-5", url="https://ci.example/r/1"),
+        run("CHG-5", url="https://ci.example/r/1"),
+        run("CHG-5", url="http://ci.example/r/2"),
+        run("CHG-6", url="https://ci.example/r/3"),
+        run(None, url="https://ci.example/r/4"),
+    ]
+    assert run_review.run_urls(runs) == {"CHG-5": ["https://ci.example/r/1"], "CHG-6": ["https://ci.example/r/3"]}
+
+
+def test_factory_draft_describes_the_category_with_its_changes_and_no_note_authors() -> None:
+    draft = run_review.factory_problem_draft(
+        ROUNDS, "flaky test", reporter="Ola Test", run_urls={"CHG-5": ["https://ci.example/r/5"]}
+    )
+
+    assert draft["channel"] == "postmortem" and draft["kind"] == "problem"
+    assert draft["title"] == "Powtarzający się błąd przebiegów agentów: flaky test"
+    assert "acme/api, acme/web" in draft["who"] and "w kilku zespołach" in draft["impact"]
+    assert draft["impact"].startswith("3 notatek w 2 rundach")
+    assert draft["proposed_solution"] == "retry" and draft["source_url"] == "https://ci.example/r/5"
+    marker, *changes = draft["evidence"]
+    assert marker["text"] == run_review.factory_marker("flaky test")
+    assert [e["text"].split(" ", 1)[0] for e in changes] == ["CHG-5", "CHG-1", "CHG-2"]
+    assert changes[0] == {"text": "CHG-5 (2026-12), krok build: w", "epistemic_status": "observation",
+                          "source_url": "https://ci.example/r/5"}  # fmt: skip
+
+
+@pytest.mark.parametrize(("category", "message"), [("missing migration", "no fix yet"), ("unknown", "No notes")])
+def test_factory_draft_needs_a_category_with_a_fix(category: str, message: str) -> None:
+    with pytest.raises(InvalidRound, match=message):
+        run_review.factory_problem_draft(ROUNDS, category, reporter="Ola Test")
+
+
+def test_factory_problem_is_found_by_its_marker() -> None:
+    problems = [
+        {"id": "PRB-3", "evidence": [{"text": "something else", "epistemic_status": "observation"}]},
+        {"id": "PRB-4", "evidence": [{"text": run_review.factory_marker("flaky test"), "epistemic_status": "x"}]},
+    ]
+    assert run_review.factory_problem(problems, "flaky test") == "PRB-4"
+    assert run_review.factory_problem(problems, "missing migration") is None
+    assert run_review.factory_reports(problems, ROUNDS) == {"flaky test": "PRB-4"}
+
+
+def test_report_for_agents_lists_rounds_notes_and_categories_with_their_report() -> None:
+    problems = [{"id": "PRB-4", "evidence": [{"text": run_review.factory_marker("flaky test")}]}]
+    rounds = [{**r, "changes": list(r["changes"]), "prepared_at": "2026-12-01T09:00:00Z", "closed_at": None}
+              for r in ROUNDS]  # fmt: skip
+    noted = rounds[0]["changes"][0]
+    rounds[0]["changes"][0] = {**noted, "note": {**noted["note"], "at": "2026-12-02T09:00:00Z"}}  # „at” nie wychodzi
+
+    full = run_review.report(rounds, problems)
+    one = run_review.report(rounds, problems, "2026-11")
+
+    assert full["summary"]["notes"] == 5 and [r["month"] for r in full["rounds"]] == ["2026-12", "2026-11"]
+    first = full["rounds"][0]["changes"][0]
+    assert first["note"] == {"what": "w", "first_step": "build", "category": "flaky test", "fix": "retry"}
+    assert full["rounds"][0]["changes"][3]["note"] is None
+    assert [(c["category"], c["factory_problem"]) for c in full["categories"]] == [
+        ("flaky test", "PRB-4"), ("missing migration", None)]  # fmt: skip
+    assert [r["month"] for r in one["rounds"]] == ["2026-11"] and len(one["categories"]) == 2
+    with pytest.raises(InvalidRound):
+        run_review.report(rounds, problems, "2026-13")

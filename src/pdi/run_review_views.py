@@ -1,8 +1,9 @@
-"""Strona „Run review” konsoli (AN9, docs/plan-an9-analiza-bledow.md, krok 2).
+"""Strona „Run review” konsoli (AN9, docs/plan-an9-analiza-bledow.md, kroki 2–3).
 
 Każda rola widzi rundy, próbki, notatki i kategorie. Rundę przygotowuje, notatki pisze i rundę zamyka `editor` albo
 `admin` (`manages`); wejście na stronę nic nie zapisuje. Próbka prowadzi do grafu śladu zmiany (`/trace/CHG-n`), gdzie
-czyta się przebiegi. Wartości z rundy i formularzy idą na stronę wyłącznie przez escape.
+czyta się przebiegi. Kategoria z naprawą idzie do fabryki jako PRB w kanale `postmortem` (krok 3). Wartości z rundy i
+formularzy idą na stronę wyłącznie przez escape.
 """
 
 from __future__ import annotations
@@ -226,20 +227,49 @@ def _close_form(record: Mapping[str, Any], token: str) -> str:
     )
 
 
-def _categories_table(categories: Sequence[Mapping[str, Any]]) -> str:
+def _factory_cell(
+    category: Mapping[str, Any], reported: Mapping[str, str], *, manages: bool, token: str, month: str | None
+) -> str:
+    known = reported.get(str(category["category"]))
+    if known:
+        return f'<a href="{_e(_link("/problems", token))}">{_e(known)}</a>'
+    if not category["fixes"]:
+        return DASH
+    if not manages:
+        return "<small>Not reported yet</small>"
+    return (
+        f'<form class="dd-inline" method="post" action="{_e(_link("/run-review/factory", token))}">{_hidden(token)}'
+        f'<input type="hidden" name="category" value="{_e(category["category"])}">'
+        f'<input type="hidden" name="month" value="{_e(month or "")}">'
+        f'<button class="dis-btn dis-btn--sm" type="submit" aria-label="Report to the factory: '
+        f'{_e(category["category"])}">Report to the factory</button></form>'
+    )
+
+
+def _categories_table(
+    categories: Sequence[Mapping[str, Any]],
+    reported: Mapping[str, str],
+    *,
+    manages: bool,
+    token: str,
+    month: str | None,
+) -> str:
     if not categories:
         return "<p><small>No categories yet: they come from the notes.</small></p>"
     rows = []
     for c in categories:
         teams = console_assets.pill("problem", "Several teams") if c["across_teams"] else ""
         fix = console_assets.pill("ok", "Has a fix") if c["fixes"] else DASH
+        factory = _factory_cell(c, reported, manages=manages, token=token, month=month)
         rows.append(
             f'<tr><th scope="row">{_e(c["category"])} {teams}</th><td>{c["notes"]}</td><td>{c["rounds"]}</td>'
-            f"<td>{len(c['repos'])}</td><td>{fix}</td></tr>"
+            f"<td>{len(c['repos'])}</td><td>{fix}</td><td>{factory}</td></tr>"
         )
     return (
+        "<p><small>A category with a fix can go to the factory as a problem report (PRB, channel postmortem) with "
+        "its changes and run links, so the factory can turn it into a regression scenario.</small></p>"
         '<table><thead><tr><th scope="col">Category</th><th scope="col">Notes</th><th scope="col">Rounds</th>'
-        '<th scope="col">Repositories</th><th scope="col">Fix</th></tr></thead>'
+        '<th scope="col">Repositories</th><th scope="col">Fix</th><th scope="col">Factory</th></tr></thead>'
         f"<tbody>{''.join(rows)}</tbody></table>"
     )
 
@@ -253,10 +283,11 @@ def page_html(
     manages: bool,
     error: str = "",
     drafts: Mapping[str, Mapping[str, Any]] | None = None,
+    reported: Mapping[str, str] | None = None,
 ) -> str:
     """Treść `/run-review`: rundy, formularz przygotowania (tylko `manages`), wybrana runda z próbką i notatkami,
     kategorie ze wszystkich rund. `selected` to miesiąc wybranej rundy (None — najnowsza); `drafts` to notatka
-    z formularza po błędzie, po zmianie."""
+    z formularza po błędzie, po zmianie; `reported` to kategoria → PRB już zgłoszony do fabryki."""
     record = next((r for r in rounds if r.get("month") == selected), rounds[0] if rounds else None)
     chosen = str(record["month"]) if record else None
     categories = run_review.categories([dict(r) for r in rounds])
@@ -282,6 +313,6 @@ def page_html(
             parts.append(_notes(record, manages=manages, token=token, drafts=drafts or {}))
         if manages and not record.get("closed_at"):
             parts.append(_close_form(record, token))
-    parts.append(f'<h2>Categories <span class="dis-count">{len(categories)}</span></h2>')
-    parts.append(_categories_table(categories))
+    parts.append(f'<h2 id="categories">Categories <span class="dis-count">{len(categories)}</span></h2>')
+    parts.append(_categories_table(categories, reported or {}, manages=manages, token=token, month=chosen))
     return "".join(parts)
