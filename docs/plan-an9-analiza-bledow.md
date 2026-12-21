@@ -1,13 +1,13 @@
 # AN9: analiza błędów na prawdziwych przebiegach: plan
 
-Stan: 2026-12-21, plan do przyjęcia. Źródło: wiersz AN9 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („raz
-w miesiącu próbka przebiegów do przeczytania w konsoli: zmiany z revertem, z odrzuceniem na bramce, z kilkoma rundami
-`not_met` (DZ6), najdroższe (`cost_usd`) i kilka losowych; osoba czyta przebieg i zapisuje krótką notatkę (co poszło
-źle, pierwszy krok, w którym się zepsuło); po kilku rundach notatki grupuje w kategorie i liczy; każda kategoria
-z naprawą trafia do tf jako scenariusz ewaluacji regresji”) i plan tf
-`2026-12-11-przeglad-skilli-i-reprodukcja-bledu.md` pkt 3.4 (pole `source` scenariusza, w tf zrobione). AN9 przychodzi
-po AN3 (te same źródła danych); po AN9 przychodzi AN10 (pytania, których agent nie zadał), które czyta przyczyny
-z notatek.
+Stan: 2026-12-21, plan przyjęty (#359); krok 1 (`pdi.run_review`) zrobiony. Źródło: wiersz AN9 w
+[`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („raz w miesiącu próbka przebiegów do przeczytania w konsoli:
+zmiany z revertem, z odrzuceniem na bramce, z kilkoma rundami `not_met` (DZ6), najdroższe (`cost_usd`) i kilka
+losowych; osoba czyta przebieg i zapisuje krótką notatkę (co poszło źle, pierwszy krok, w którym się zepsuło); po
+kilku rundach notatki grupuje w kategorie i liczy; każda kategoria z naprawą trafia do tf jako scenariusz ewaluacji
+regresji”) i plan tf `2026-12-11-przeglad-skilli-i-reprodukcja-bledu.md` pkt 3.4 (pole `source` scenariusza, w tf
+zrobione). AN9 przychodzi po AN3 (te same źródła danych); po AN9 przychodzi AN10 (pytania, których agent nie zadał),
+które czyta przyczyny z notatek.
 
 ## Po co
 
@@ -50,8 +50,8 @@ a kategoria z naprawą wraca do fabryki jako scenariusz regresji.
    sample**; wejście na stronę nic nie zapisuje. Runda trafia do rejestru jako `run-review/YYYY-MM.yaml` (jeden commit
    na przygotowanie). Losowanie ma ziarno z miesiąca, więc tę samą próbkę da się odtworzyć. Rundy nie przygotowuje się
    drugi raz; zmiana, która spełni powód po przygotowaniu, czeka do następnej rundy.
-3. **Powody wyboru, z limitami** (łącznie około 10 zmian, bez powtórzeń; zmiana może mieć kilka powodów, zapisujemy
-   wszystkie), ze zmian, które w danym miesiącu miały przebieg albo decyzję:
+3. **Powody wyboru, z limitami** (sygnały razem najwyżej 8 zmian i 2 losowe, bez powtórzeń; zmiana może mieć kilka
+   powodów, zapisujemy wszystkie), ze zmian, które w danym miesiącu miały przebieg, wpis w historii albo incydent:
    - bramka zatrzymała zmianę (`rejected` albo `changes_requested`), do 3;
    - co najmniej dwie rundy `not_met` (DZ6), do 2;
    - incydent powiązany ze zmianą (AN2), do 2;
@@ -66,7 +66,7 @@ a kategoria z naprawą wraca do fabryki jako scenariusz regresji.
    źle”); kategoria (dowolna etykieta, z podpowiedziami z wcześniejszych notatek); opcjonalnie naprawa (co zmienić
    w fabryce, skillu, szablonie albo bramce). Notatki zapisują się w pliku rundy. Formularz mówi wprost: opisz
    warunki, nie osoby. Notatka dotyczy przebiegu i zespołu, nigdy osoby: nie zapisujemy, kto uruchomił przebieg ani
-   kto zatwierdził bramkę, a autor notatki jest tylko w historii commitów rejestru.
+   kto zatwierdził bramkę ani kto napisał notatkę.
 5. **Kategorie:** tabela na stronie, z kolumnami: kategoria, liczba notatek, liczba rund, liczba różnych repozytoriów
    (zespołów) i czy ma naprawę. Kategorię w kilku zespołach strona wyróżnia, bo to wzorzec, którego tf w jednym
    projekcie nie zobaczy. Zmiana nazwy kategorii to edycja notatek, nie osobny słownik.
