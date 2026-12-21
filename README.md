@@ -366,7 +366,8 @@ uv run pdi-forecast        # {"settled": [{"change": "CHG-12", "forecast": "ok",
 Narzędzie MCP `value_report` (odczyt) liczy tydzień po tygodniu (8 tygodni ISO, UTC) i dla całego okna: autonomię
 (udział decyzji automatu), interwencję (decyzje automatu zastąpione przez człowieka), szkice AI bez poprawek, skutek
 „not met”, PR oddane człowiekowi, koszt przebiegów na zmianę, z ShipScope dni przepływu i CFR, a z rejestru liczbę
-incydentów i MTTR (M10, mediana godzin od otwarcia do rozwiązania); obok autonomię per typ
+incydentów i MTTR (M10, mediana godzin od otwarcia do rozwiązania), a ze stanów zmian M11: zatwierdzenia szybsze
+niż czytanie (AN8, niżej; dla całej organizacji, także przy filtrze projektu); obok autonomię per typ
 decyzji i porównanie zmian w kilku repo z tymi w jednym. Każda liczba ma podstawę; bez danych wartość jest pusta, nigdy
 0%. Miary dotyczą systemu, nigdy osoby.
 
@@ -386,6 +387,30 @@ połączenia ShipScope z pdi; na serwerze w `env/pdi.env` di-deploy, który czyt
 mówi „ShipScope not set”, a M7 i M8 zostają puste; błąd odczytu to „No data from ShipScope” z powodem. Sprawdzone na
 żywo z odbiornikiem, zdarzeniami tf i atrapą ShipScope (krok 4). Plan:
 [`docs/plan-an3-pomiar-wartosci.md`](docs/plan-an3-pomiar-wartosci.md).
+
+### Czas decyzji i pieczątki (AN8)
+
+Konsola mierzy, ile trwa decyzja na bramce. Gdy formularz decyzji pierwszy raz zobaczy ktoś, kto może decydować
+(właściciel tokenu konsoli albo osoba z dostępem `decide`), na stronie bramki albo jako karta w skrzynce, konsola
+zapamiętuje tę chwilę w pamięci i w podpisanym (HMAC) ukrytym polu formularza; liczy się wcześniejsza z dwóch. Przy
+zapisie decyzji w pozycji skrzynki i we wpisie `gate.decided` historii zmiany staje `read`: sekundy od pokazania
+(0–3600) i liczba słów artefaktu bramki, liczona z tego samego odczytu co sprawdzenie sha. Samo otwarcie strony
+niczego nie zapisuje, a decyzje ze spotkania (agenda „Discuss”) nie są mierzone. Klucz podpisu pochodzi z sekretu
+klienta suity (`PDI_SUITE_CLIENT_SECRET`), lokalnie z tokenu konsoli; nowych zmiennych nie ma.
+
+Pieczątka to zatwierdzenie szybsze, niż da się przeczytać artefakt: krócej niż max(30 s, słowa / 10). Raport procesu
+(DV1, `process_report` w MCP) liczy w oknie każdej bramki zmierzone zatwierdzenia, pieczątki, ich udział (dopiero od
+10 zmierzonych zatwierdzeń) i medianę sekund. Rekomendacje:
+- „uprościć?” (`challenge`) z pieczątkami w co najmniej połowie zatwierdzeń dostaje je w uzasadnieniu;
+- bramka, która czasem zatrzymuje zmiany, a w co najmniej połowie zatwierdzeń jest pieczątką, dostaje `reduce`:
+  pozycję w skrzynce „zmniejszyć liczbę pytań w tej bramce?” (`propose_process_changes`), nigdy „usunąć”;
+- B5 (wydanie na PROD) nie dostaje propozycji, tylko ostrzeżenie.
+
+Strona **Flow** ma w tabeli bramek kolumnę „Too fast to read”, a strona **Value** wiersz „M11 Approvals faster than
+reading” tydzień po tygodniu (też w `value_report` i `pdi-stats`). Wszystko per bramka albo dla całej organizacji,
+nigdy per osoba: konsola, MCP i `pdi-stats` nie pokazują czasów przy nazwiskach. Pieczątka to sygnał dla zespołu, nie
+kara: konsola nie każe czekać przed zatwierdzeniem. Kontrakt bez zmian (0.42.0). Plan:
+[`docs/plan-an8-zmeczenie-zatwierdzaniem.md`](docs/plan-an8-zmeczenie-zatwierdzaniem.md).
 
 ### Graf śladu (F5)
 

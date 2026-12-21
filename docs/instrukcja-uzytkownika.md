@@ -896,8 +896,8 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done, z liczbą kart w kolumnie; na karcie kto uruchomił i kiedy, co agent robi, koszt; przy sprawie do decyzji kto decyduje i przycisk **Decide** (strona bramki); filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
-| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
-| **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR, liczba incydentów i MTTR) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
+| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; w tabeli bramek kolumna „Too fast to read” (niżej); „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
+| **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR, liczba incydentów, MTTR i zatwierdzenia szybsze niż czytanie) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
 | **Incidents** | otwarte i rozwiązane incydenty z medianą czasu przywrócenia i formularzem zgłoszenia dla każdej roli; strona incydentu z raportem po incydencie (rozdział 14) |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
 | **AI inventory** | systemy AI organizacji z klasą ryzyka wg Aktu o AI (zakładka Inventory), działania agentów (Agent log) i historia zmian inwentarza (Changes); dodaje i zmienia systemy tylko rola `admin` (niżej) |
@@ -933,10 +933,11 @@ dla całego okna i kolumna „Baseline” z ostatnim zamrożonym pomiarem. Przy 
 żeby mała próba była widoczna od razu; „—” znaczy brak danych, nigdy zero. Pole **Project** zawęża decyzje do jednego
 projektu. Niżej autonomia per typ decyzji i porównanie zmian w jednym i w kilku repozytoriach (przy mniej niż 5
 zmianach w grupie: „Too few data”). Wiersze „Incidents opened” i „M10 Median time to restore (hours)” liczą incydenty
-z rejestru pdi (rozdział 14). Czas przepływu i CFR pochodzą z ShipScope; bez połączenia są puste, a strona mówi
-dlaczego: „ShipScope not set” (pdi nie ma adresu i tokenu ShipScope, poproś administratora) albo „No data from
-ShipScope” z powodem (ShipScope nie odpowiedział). Liczby dotyczą systemu, nie osób: strona nie pokazuje nazwisk ani
-treści decyzji.
+z rejestru pdi (rozdział 14), a wiersz „M11 Approvals faster than reading” zatwierdzenia na bramkach szybsze, niż da
+się przeczytać artefakt (niżej, „Pieczątki na bramkach”; dla całej organizacji, także przy wybranym projekcie). Czas
+przepływu i CFR pochodzą z ShipScope; bez połączenia są puste, a strona mówi dlaczego: „ShipScope not set” (pdi nie
+ma adresu i tokenu ShipScope, poproś administratora) albo „No data from ShipScope” z powodem (ShipScope nie
+odpowiedział). Liczby dotyczą systemu, nie osób: strona nie pokazuje nazwisk ani treści decyzji.
 
 Baseline zamraża człowiek:
 1. Na stronie **Value** kliknij **Propose baseline** (rola `editor` albo `admin`). Konsola przechodzi na stronę
@@ -951,6 +952,28 @@ Baseline zamraża człowiek:
 
 Pierwszy baseline zamroź przed pierwszym zespołem pilotażu (DW5). Agent widzi te same liczby w narzędziu
 `value_report`, a `pdi-stats` drukuje je w sekcji „Wartość (AN3)”.
+
+### Pieczątki na bramkach
+
+Konsola mierzy, ile trwa decyzja na bramce: od chwili, w której formularz decyzji pierwszy raz zobaczy osoba, która
+może decydować (na stronie bramki albo jako karta w Skrzynce), do kliknięcia **Record decision**. Przy decyzji
+zapisuje sekundy i liczbę słów artefaktu bramki. Samo otwarcie strony niczego nie zapisuje, a decyzje ze spotkania
+(agenda „Discuss”) nie są mierzone. Nikt nie musi czekać przed zatwierdzeniem.
+
+Zatwierdzenie szybsze, niż da się przeczytać artefakt (krócej niż 30 sekund albo krócej niż sekunda na 10 słów, gdy
+artefakt jest dłuższy), to **pieczątka**. Gdzie to widać:
+- **Flow**, tabela bramek, kolumna „Too fast to read”: „N of M (x%)”, czyli ile zmierzonych zatwierdzeń bramki to
+  pieczątki; przy mniej niż 10 zmierzonych dopisek „too few to judge”. Przy B5 (wydanie na PROD) stoi ostrzeżenie
+  „protected gate: never simplified automatically”.
+- **Value**, wiersz „M11 Approvals faster than reading”: udział pieczątek tydzień po tygodniu, z podstawą.
+- **Skrzynka**: bramka, która czasem zatrzymuje zmiany, a w co najmniej połowie zatwierdzeń jest pieczątką, dostaje
+  pozycję „zmniejszyć liczbę pytań w tej bramce?”; bramka, która nic nie zatrzymuje, dostaje „uprościć bramkę?”,
+  a gdy ma też pieczątki, ich liczba trafia do uzasadnienia. Decyduje człowiek przyciskiem; pdi samo nie zmienia bramek. Propozycje pojawiają się
+  dopiero, gdy bramka ma pełne okno 30 decyzji.
+
+Liczby są per bramka albo dla całej organizacji, nigdy per osoba: konsola nie pokazuje, kto zatwierdza szybko.
+Pieczątka to sygnał, że pytanie może być zbędne albo źle postawione, nie zarzut wobec decydującego. Agent widzi te
+same liczby w narzędziach `process_report` i `value_report`.
 
 ### Inwentarz AI
 
