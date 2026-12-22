@@ -1018,6 +1018,6 @@ AN2 (zrobione 2026-12-20; MTTR i incydenty w M8 i M10; G8 rozstrzygnięte 2026-1
 [`plan-an8-zmeczenie-zatwierdzaniem.md`](plan-an8-zmeczenie-zatwierdzaniem.md)), AN9 (zrobione 2026-12-22;
 przegląd przebiegów w konsoli, kategorie z naprawą jako PRB fabryki, plan
 [`plan-an9-analiza-bledow.md`](plan-an9-analiza-bledow.md)).
-Dalej (decyzja właściciela 2026-12-22): pilot z kilkoma firmami z zewnątrz: komórka na organizację, dostęp, środowisko
-test (§8.1b), landing page, dokumentacja po angielsku i Sprintdeck z wydaniami, plan
+Dalej (decyzja właściciela 2026-12-22): pilot z kilkoma firmami z zewnątrz: wielodostępność w każdej aplikacji, dostęp,
+środowisko test (§8.1b), landing page, dokumentacja po angielsku i Sprintdeck z wydaniami, plan
 [`plan-pilot-uzytkownikow.md`](plan-pilot-uzytkownikow.md).

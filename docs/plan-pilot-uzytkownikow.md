@@ -1,9 +1,9 @@
 # Pilot z firmami z zewnątrz: dostęp, landing page, dokumentacja, Sprintdeck: plan
 
-Stan: 2026-12-22, plan do przyjęcia. Decyzje 1–4 podjął właściciel 2026-12-22; decyzja 5 to rekomendacja do
-potwierdzenia. Źródło: rozmowa po zamknięciu AN9 („Suite możliwe do testów dla wybranych użytkowników, landing page,
-dokumentacja API, żeby użytkownicy mogli łatwo to podłączyć i skonfigurować, Sprintdeck w pełni w suicie”) i punkty
-otwarte z [`plan-budowy-suity.md`](plan-budowy-suity.md) (§8.1b środowiska, §8.2 sprintdeck).
+Stan: 2026-12-22, plan do przyjęcia. Decyzje 1–5 podjął właściciel 2026-12-22. Źródło: rozmowa po zamknięciu AN9 („Suite
+możliwe do testów dla wybranych użytkowników, landing page, dokumentacja API, żeby użytkownicy mogli łatwo to podłączyć
+i skonfigurować, Sprintdeck w pełni w suicie”) i punkty otwarte z [`plan-budowy-suity.md`](plan-budowy-suity.md) (§8.1b
+środowiska, §8.2 sprintdeck).
 
 ## Po co
 
@@ -49,50 +49,64 @@ dokumentacji podłączenia i konfiguracji po angielsku oraz Sprintdecka wydawane
    kroków po angielsku. Docelowo wszystko także po polsku, ale to wymaga tłumaczenia całej suity (interfejsów też),
    więc to osobna, późniejsza praca. Polska `instrukcja-uzytkownika.md` zostaje do czasu angielskiej wersji, potem
    angielska jest źródłem, a polska tłumaczeniem.
-5. **Wiele firm: komórka na organizację teraz, wielodostępność w aplikacjach później** (rekomendacja, do potwierdzenia).
-   Trzy możliwości:
+5. **Wiele firm jak w zwykłym SaaS: wielodostępność w każdej aplikacji** (właściciel, 2026-12-22: „każda firma ma
+   własną przestrzeń, sama tworzy użytkowników, którzy działają w całej suicie, i żadna nie widzi danych innej”).
+   Jedna instalacja suity; każda aplikacja bierze organizację z tokenu logowania (`organization` w ID tokenie DI
+   Identity) i czyta oraz zapisuje tylko jej dane. Odrzucone:
+   - komórka na organizację (osobny zestaw usług jednej organizacji na firmę): szybszy start, ale ręczna praca przy
+     każdej firmie, bez samoobsługi, i późniejsze przenoszenie danych każdej firmy do wspólnej instalacji;
+   - komórki teraz, wielodostępność później: ta sama podwójna praca.
 
-   | | Na czym polega | Za | Przeciw |
-   | --- | --- | --- | --- |
-   | A. Wielodostępność w każdej aplikacji | organizacja z tokenu, dane każdej tabeli i rejestru per organizacja | jedna instalacja, najtańsza w utrzymaniu przy wielu firmach | tygodnie pracy w pięciu aplikacjach; DI Decision trzyma rejestr w repozytorium git, więc to przebudowa; każdy błąd to wyciek między firmami |
-   | B. Komórka na organizację | wspólne DI Identity, DI Release i Caddy; dla każdej firmy osobny zestaw usług jednej organizacji (DI Decision, DI Definition, DI Release Control, Sprintdeck, DI Channels) jako osobny projekt compose z własnymi bazami, rejestrem i adresami | aplikacje bez zmian; mocna izolacja (osobne bazy i rejestry); gotowe w dniach | pamięć rośnie z liczbą firm; wdrożenie i sekrety per komórka; menu suity potrzebuje adresów per organizacja |
-   | C. B teraz, A później | komórki na pilot (3–5 firm), wielodostępność aplikacja po aplikacji, gdy pilot pokaże, które zostają | szybki start bez ryzyka wycieku; praca nad A tylko tam, gdzie się opłaci | dwa modele przez jakiś czas |
-
-   Rekomendacja: **C**. Na pilot kilku firm komórki są najszybsze i najbezpieczniejsze; pamięć sprawdza się przed
-   drugą komórką (krok 1.2) i w razie potrzeby rośnie maszyna albo komórka idzie na drugą. Wielodostępność w aplikacji
-   zaczyna się od najtańszych (Sprintdeck, DI Release Control), DI Decision na końcu.
+   Aplikacje przechodzą na wielodostępność po kolei; firmie włącza się tylko te gotowe (aplikacje włączane per
+   organizacja już są w DI Identity), więc pierwsza firma nie czeka na wszystkie. Każda aplikacja dostaje w CI test
+   izolacji: osoba z organizacji A nie widzi, nie zmienia i nie wylicza niczego z organizacji B (lista, odczyt po
+   identyfikatorze, zapis, wyszukiwanie, zdarzenia, eksport).
 
 ## Etapy
 
 Każdy krok to osobny PR po sygnale właściciela; kroki **[właściciel]** robi właściciel w panelach albo na serwerze,
 z instrukcją krok po kroku.
 
-### Etap 1. Wiele firm: komórki (decyzja 5)
+### Etap 1. Wiele firm w każdej aplikacji (decyzja 5)
 
-1. **Adresy aplikacji per organizacja w DI Identity**: organizacja może mieć własny adres aplikacji, a bez niego zostaje
-   `APP_URL_…`. Menu suity (`/api/suite/applications`) daje adres komórki tej organizacji. Kontrakt `applications`
-   bez zmian, bo pole `url` już jest. Migracja i strona w Admin Console.
-2. **Pomiar pamięci** obecnego zestawu usług jednej organizacji (`docker stats` na serwerze) **[właściciel]**; z niego
-   liczba komórek na 8 GB i decyzja o większej maszynie.
-3. **Komórka w di-deploy**: szablon projektu compose dla usług jednej organizacji (`cells/<alias>/`, własne `env/`,
-   bazy i wolumeny, adresy `<aplikacja>.<alias>.<domena>`), Caddy z regułami komórek, skrypt `scripts/cell-add.sh`
-   (POSIX `sh`, nie nadpisuje ustawionych wartości), `deploy.sh` i `smoke.sh` przechodzą po wszystkich komórkach.
-   Klienci Keycloak wspólni dla aplikacji, z adresami powrotu wszystkich komórek (`configure`).
-4. **Obecna organizacja jako pierwsza komórka**: przeniesienie bez utraty danych, z próbą na lokalnym Dockerze
-   i kopią przed zmianą.
-5. **Sprawdzenie izolacji**: test w CI di-deploy (konfiguracja komórki nie widzi baz, wolumenów ani sekretów innej)
-   i próba na serwerze: osoba z organizacji A nie wchodzi do komórki B.
+Wspólne zasady, w każdej aplikacji: organizacja tylko z podpisanego tokenu, nigdy z treści żądania ani z adresu; osoba
+z rolą w kilku organizacjach wybiera organizację w aplikacji (przełącznik obok menu suity), a aplikacja sprawdza rolę
+w wybranej; konta usługowe i tokeny API (np. `shps_…`, tokeny wgrywania DI Quality) należą do jednej organizacji;
+zdarzenia kontraktu niosą organizację tam, gdzie kontrakt ją ma, a odbiorca odrzuca zdarzenie spoza swojej; logi bez
+danych innej organizacji. Zmienna `SUITE_ORGANIZATION` (i jej odpowiedniki) przestaje ograniczać logowanie; zostaje
+jako organizacja domyślna dla istniejących danych, które migracja przypisuje obecnej organizacji.
+
+Kolejność, od najmniejszej pracy:
+1. **Sprintdeck**: pokoje i głosy oznaczone organizacją, polityki RLS w Supabase po organizacji z tokenu, pokój
+   z agendy DI Decision tylko w organizacji tej agendy.
+2. **DI Channels**: ustawienia, powiązania kanałów i połączenie z modelem (AN14) per organizacja; aplikacja Slack per
+   przestrzeń Slacka przypisana do jednej organizacji.
+3. **DI Release Control**: kolumna organizacji w 9 tabelach (Prisma, migracja), filtr w każdym zapytaniu w jednym
+   miejscu serwisu, poświadczenia usług i webhooki per organizacja, trasa SDK po poświadczeniu usługi.
+4. **DI Definition**: dokończenie przestrzeni roboczych per organizacja (tryb kont już przypisuje przestrzeń
+   organizacji, `docs/WORKSPACES-F5-PLAN.md`): instalacja nie jest już przypięta do `CI_SUITE_ORGANIZATION`, połączenia
+   (Jira, GitHub, pdi) per organizacja.
+5. **DI Decision**: osobny rejestr decyzji dla każdej organizacji (katalog albo repozytorium rejestru wybierane
+   z organizacji tokenu) w konsoli, odbiorniku i MCP; skrzynka, operating model, katalog usług, incydenty i Run review
+   per rejestr; połączenia z ShipScope, DI Definition i tf per organizacja. Największa praca, ale dane firm leżą wtedy
+   w osobnych rejestrach.
+6. **DI Quality**: projekty przypisane do organizacji (sprawdzić w pierwszym kroku, czy już nie są).
+7. **DI Identity**: przegląd, czego potrzebuje administrator firmy bez właściciela suity (zaproszenia, role, aplikacje
+   włączone, połączenie z modelem); brakujące samoobsługowe kroki do Admin Console.
+
+Każdy punkt to osobny plan krok po kroku w repozytorium aplikacji (migracja z danymi obecnej organizacji, test
+izolacji, wdrożenie przez di-deploy), po sygnale właściciela.
 
 ### Etap 2. Dostęp dla firm
 
 1. **Przyjęcie firmy**: lista kroków dla właściciela od maila do pierwszego logowania (organizacja w DI Identity,
-   komórka, aplikacje włączone, zaproszenie pierwszego administratora, Test users w Google). DI Quality: sprawdzić, czy
-   projekty trzeba wiązać z organizacją; jeśli tak, krok w DI Quality.
+   aplikacje włączone (tylko gotowe z etapu 1), przestrzeń w DI Release, zaproszenie pierwszego administratora, Test
+   users w Google). Docelowo administrator firmy robi resztę sam.
 2. **Polityka prywatności i zasady pilota** (angielski): kto przetwarza jakie dane, gdzie (Hetzner, Supabase Frankfurt,
    UE), jak długo, jak usunąć organizację; umowa powierzenia, gdy firma jej zażąda **[właściciel: treść prawna]**.
-3. **Usunięcie organizacji**: komórka i jej dane usuwane skryptem, z potwierdzeniem; organizacja w DI Identity i
-   przestrzeń w DI Release też.
-4. **Uwagi testerów**: zgłoszenia PRB do DI Decision w komórce właściciela (formularz albo DI Channels), więc suita
+3. **Usunięcie organizacji**: dane organizacji usuwane w każdej aplikacji (trasa administracyjna albo skrypt),
+   z potwierdzeniem; organizacja w DI Identity i przestrzeń w DI Release też.
+4. **Uwagi testerów**: zgłoszenia PRB do DI Decision w organizacji właściciela (formularz albo DI Channels), więc suita
    zbiera uwagi o sobie samej.
 5. **Baseline AN3** zamrożony przed pierwszą firmą (DW5); sprawdzenia wymagane w ochronie gałęzi (AN17) i kwartalny
    `restore-check.sh` w kalendarzu **[właściciel]**.
@@ -101,10 +115,10 @@ z instrukcją krok po kroku.
 
 1. Opis środowiska w `HETZNER.md`: mała maszyna, rekordy DNS `*.test`, osobna GitHub App, aplikacja Slack i klient
    Google **[właściciel: maszyna, DNS, panele]**.
-2. `deploy.yml`: merge do `main` wdraża na test, a prod (wszystkie komórki) po akceptacji właściciela; GitHub
+2. `deploy.yml`: merge do `main` wdraża na test, a prod po akceptacji właściciela; GitHub
    Deployments dla obu środowisk.
 
-Firmy pracują na prod; zmiany compose, Caddyfile i komórek najpierw przechodzą przez test.
+Firmy pracują na prod; zmiany compose, Caddyfile i migracje wielodostępności najpierw przechodzą przez test.
 
 ### Etap 4. Landing page (`ROOT_DOMAIN`, decyzje 3 i 4)
 
@@ -132,29 +146,30 @@ Firmy pracują na prod; zmiany compose, Caddyfile i komórek najpierw przechodz�
 1. Wydania jak w pozostałych aplikacjach: workflow Release, CHANGELOG, tag `vX.Y.Z`, obraz z wersją; w `suite.yaml` i
    di-deploy wersja zamiast sha.
 2. Pokój z agendy DI Decision przez schemat w kontrakcie (nowa wersja di-contract) zamiast prywatnego podpisu.
-3. Sprintdeck w komórce (etap 1): projekt Supabase per komórka albo pokoje oznaczone organizacją; wybór w tym kroku,
-   po pomiarze kosztu Supabase **[decyzja]**.
+3. Wielodostępność: etap 1, punkt 1.
 4. Rozdział w dokumentacji i na landing page.
 5. Opcjonalnie: pokój refinementu z historyjki DI Definition (D-P11, po R1–R4).
 
 ### Etap 7. Pilot
 
-Pierwsza firma po etapach 1, 2 i 4; kryteria sukcesu z miar AN3 i Run review po pierwszym miesiącu; kolejne firmy po
-przeglądzie pierwszego miesiąca.
+Pierwsza firma po etapach 2 i 4 i pierwszych aplikacjach z etapu 1 (dostaje tylko gotowe, reszta dochodzi); kryteria
+sukcesu z miar AN3 i Run review po pierwszym miesiącu; kolejne firmy po przeglądzie pierwszego miesiąca.
 
-Kolejność: etap 1 (bez niego nie ma drugiej firmy), etap 4 (z niego przychodzą prośby), etap 2, etap 5 (przynajmniej
-Getting started przed pierwszą firmą), etap 3, etap 6.
+Kolejność: etap 1 od Sprintdecka (bez niego nie ma drugiej firmy w żadnej aplikacji jednej organizacji), równolegle
+etap 4 (z niego przychodzą prośby), potem etap 2, etap 5 (przynajmniej Getting started przed pierwszą firmą), etap 3
+(przed migracjami DI Release Control, DI Definition i DI Decision na prod), etap 6.
 
 ## Czego nie robi
 
 - Nie tłumaczy suity na polski (decyzja 4; osobna praca później).
-- Nie robi wielodostępności w aplikacjach w tym planie (decyzja 5, wariant C: później, aplikacja po aplikacji).
+- Nie stawia osobnej instalacji ani zestawu usług dla firmy (decyzja 5).
 - Nie dodaje płatności, rejestracji samoobsługowej ani formularza zbierającego dane na landing page.
 - Nie zmienia sposobu wdrożenia: dalej di-deploy, akceptacja właściciela w środowisku `prod`.
 
 ## Otwarte
 
-- Domena i adresy komórek (`<aplikacja>.<alias>.<domena>` czy `<alias>-<aplikacja>.<domena>`): przy kroku 1.3.
-- Ile firm naraz w pilocie: po pomiarze z kroku 1.2.
+- Wybór organizacji przez osobę z rolą w kilku: jeden wzór dla wszystkich aplikacji (przełącznik w menu suity czy
+  w każdej aplikacji); przy pierwszej aplikacji z etapu 1.
+- Ile firm naraz w pilocie i czy serwer 8 GB wystarczy: po pierwszych firmach (`docker stats`).
 - Treść polityki prywatności i zasad pilota: właściciel (krok 2.2).
 - Czy DI Channels (Slack) ma osobną aplikację Slack per firma: przy przyjęciu pierwszej firmy, która chce Slacka.
