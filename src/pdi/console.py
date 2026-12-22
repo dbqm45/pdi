@@ -3630,6 +3630,7 @@ def make_server(
             incident_open = url.path == "/incidents"  # AN2: zgłoszenie incydentu, każda rola
             run_review_prepare = url.path == "/run-review/prepare"  # AN9: editor, admin
             run_review_action = re.match(r"^/run-review/([0-9]{4}-[0-9]{2})/(note|close)$", url.path)
+            run_review_factory = url.path == "/run-review/factory"  # AN9: kategoria do fabryki (PRB), editor, admin
             incident_action = re.match(  # AN2: editor, admin
                 r"^/incidents/(INC-[0-9]{1,9})/(resolve|links|report|action)$", url.path
             )
@@ -3655,6 +3656,7 @@ def make_server(
                 and not incident_open
                 and not run_review_prepare
                 and run_review_action is None
+                and not run_review_factory
                 and incident_action is None
                 and draft_action is None
                 and review_action is None
@@ -3758,6 +3760,8 @@ def make_server(
                 return self._run_review_prepare(one("month"))
             if run_review_action is not None:
                 return self._run_review_action(run_review_action.group(1), run_review_action.group(2), one)
+            if run_review_factory:
+                return self._run_review_factory(one("category"), one("month"))
             if incident_action is not None:
                 return self._incident_action(incident_action.group(1), incident_action.group(2), one, many)
             if absence is not None:
@@ -4096,6 +4100,9 @@ def make_server(
                 manages=self._manages_incidents(),
                 error=error,
                 drafts=drafts,
+                reported=run_review.factory_reports(
+                    deps.inbox.problems.all(), run_review.RunReviewStore(deps.registry).all()
+                ),
             )
             return self._html(status, self._page("Run review", body))
 
@@ -4135,6 +4142,25 @@ def make_server(
             except run_review.RoundClosed as e:
                 return self._run_review_page(page_token, month, error=str(e), status=409)
             return self._see_other(f"/run-review?month={month}", f"note-{change}" if action == "note" else "")
+
+        def _run_review_factory(self, category: str, month: str) -> None:
+            """AN9: kategoria z naprawą jako zgłoszenie problemu do fabryki (PRB, kanał `postmortem`; editor,
+            admin); drugie kliknięcie nie zakłada drugiego zgłoszenia."""
+            page_token = token if suite is None else ""
+            back = month if run_review.valid_month(month) else ""
+            rounds = run_review.RunReviewStore(deps.registry).all()
+            if run_review.factory_problem(deps.inbox.problems.all(), category) is None:
+                try:
+                    draft = run_review.factory_problem_draft(
+                        rounds,
+                        category,
+                        reporter=self._decider(),
+                        run_urls=run_review.run_urls(deps.inbox.runs.list()),
+                    )
+                    deps.inbox.problems.record(draft)
+                except (run_review.InvalidRound, InvalidProblem) as e:
+                    return self._run_review_page(page_token, back, error=str(e), status=400)
+            return self._see_other(f"/run-review?month={back}" if back else "/run-review", "categories")
 
         def _see_other(self, location: str, fragment: str = "") -> None:
             if suite is None:

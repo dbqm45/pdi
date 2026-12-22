@@ -47,6 +47,7 @@ from pdi import (
     value_store,
 )
 from pdi import incidents as incident_rules
+from pdi import run_review as run_review_rules
 from pdi import topics as decision_topics
 from pdi.changes import ChangeNotFound
 from pdi.dispatch import DispatchConfig
@@ -1008,6 +1009,23 @@ def build_server(
             "incidents": [{**r, "restore_minutes": incident_rules.restore_minutes(r)} for r in chosen],
             "mttr_hours": round(mttr / 60, 1) if mttr is not None else None,
         }
+
+    @server.tool(annotations=_READ)
+    def run_review(month: str | None = None) -> dict[str, Any]:
+        """Przegląd przebiegów (AN9): miesięczne rundy próbki zmian do przeczytania na grafie śladu (/trace/CHG-n).
+        summary: rounds, changes, notes, categories, across_teams (kategorie w co najmniej dwóch repozytoriach).
+        rounds: month (RRRR-MM), prepared_at, closed_at i changes (change, reasons: gate_stopped, not_met_rounds,
+        incident, failed_run, top_cost, random; facts; note: what, first_step, category, fix albo null). Notatki nie
+        mają autora. categories (ze wszystkich rund, od najczęstszej): category, notes, rounds, repos, across_teams,
+        fixes, changes i factory_problem (PRB zgłoszony do fabryki albo null). month (RRRR-MM) zawęża rundy do jednej.
+        Tylko odczyt: rundę przygotowuje i notatki pisze człowiek w konsoli (/run-review)."""
+        registry = open_registry()
+        try:
+            return run_review_rules.report(
+                run_review_rules.RunReviewStore(registry).all(), open_problems().all(), month
+            )
+        except run_review_rules.InvalidRound as e:
+            raise ToolError(str(e)) from e
 
     @server.tool(annotations=_WRITE)
     def open_incident(

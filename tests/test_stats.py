@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 
-from pdi import value, value_store
+from pdi import run_review, value, value_store
 from pdi.registry import Registry
-from pdi.stats import _value_lines, main, summarize
+from pdi.stats import _run_review_lines, _value_lines, main, summarize
 
 Draft = Callable[..., dict[str, Any]]
 
@@ -88,3 +88,16 @@ def test_the_value_section_names_the_latest_baseline_and_missing_shipscope(tmp_p
     assert lines[0].startswith("Wartość (AN3): ") and "decyzji 0" in lines[0]
     assert "  bez ShipScope (M7, M8): nie ustawiony (PDI_SHIPSCOPE_URL, PDI_SHIPSCOPE_TOKEN)" in lines
     assert lines[-1] == "  baseline: 2026-12-14 (okno 2026-10-26–2026-12-20, decyzja DEC-9)"
+
+
+def test_run_review_line_counts_rounds_notes_and_categories(tmp_path: Path) -> None:
+    reg = Registry(tmp_path, clock=lambda: datetime(2026, 12, 21, 12, tzinfo=UTC))
+    assert _run_review_lines(summarize(reg)["run_review"]) == [
+        "Przegląd przebiegów (AN9): jeszcze żadnej rundy (strona /run-review, Prepare sample)"
+    ]
+    store = run_review.RunReviewStore(reg)
+    store.prepare("2026-11", [], [{"change": "CHG-1", "repo": "acme/api", "started_at": "2026-11-02T09:00:00Z"}])
+    store.save_note("2026-11", "CHG-1", {"first_step": "plan", "what": "x", "category": "flaky test"})
+    assert _run_review_lines(summarize(reg)["run_review"]) == [
+        "Przegląd przebiegów (AN9): rundy 1, zmiany w próbkach 1, notatki 1, kategorie 1 (w kilku zespołach 0)"
+    ]

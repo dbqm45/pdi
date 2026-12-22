@@ -16,6 +16,7 @@ from pdi.incidents import IncidentStore
 from pdi.mcp_server import INSTRUCTIONS, build_server
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
+from pdi.run_review import RunReviewStore
 from tests.conftest import draft
 from tests.drafting import record_via_draft
 from tests.test_inbox import gate_event, metric_event, released_event, stage_event
@@ -60,6 +61,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "check_deadlines",
         "get_trace",
         "incidents",
+        "run_review",
         "open_incident",
         "get_shipscope_connection",
         "record_problem",
@@ -197,7 +199,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 46
+    assert len(listed.tools) == 47
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -599,6 +601,29 @@ async def test_the_model_proposes_topics_for_untagged_decisions(server: Any, reg
     assert shown["proposal"]["topics"] == ["dostawa"]
     with pytest.raises(ToolError, match="1–3"):
         await server.call_tool("propose_topics", {"decision_id": bare["id"], "topics": [], "reasoning": "x"})
+
+
+async def test_run_review_through_tools(server: Any, registry: Registry) -> None:
+    tools = {t.name: t for t in await server.list_tools()}
+    assert tools["run_review"].annotations.read_only_hint is True
+    assert await call(server, "run_review", {}) == {
+        "summary": {"rounds": 0, "changes": 0, "notes": 0, "categories": 0, "across_teams": 0},
+        "rounds": [],
+        "categories": [],
+    }
+    registry.root.mkdir(parents=True, exist_ok=True)
+    store = RunReviewStore(registry)
+    store.prepare("2026-01", [], [{"change": "CHG-1", "repo": "acme/api", "started_at": "2026-01-05T09:00:00Z"}])
+    store.save_note("2026-01", "CHG-1", {"first_step": "plan", "what": "x", "category": "flaky test", "fix": "retry"})
+
+    found = await call(server, "run_review", {"month": "2026-01"})
+
+    assert found["summary"]["notes"] == 1 and found["rounds"][0]["month"] == "2026-01"
+    assert found["rounds"][0]["changes"][0]["note"] == {"what": "x", "first_step": "plan", "category": "flaky test",
+                                                        "fix": "retry"}  # fmt: skip
+    assert found["categories"][0]["factory_problem"] is None
+    with pytest.raises(ToolError, match="month"):
+        await server.call_tool("run_review", {"month": "styczeń"})
 
 
 async def test_incidents_through_tools(server: Any, registry: Registry, monkeypatch: pytest.MonkeyPatch) -> None:

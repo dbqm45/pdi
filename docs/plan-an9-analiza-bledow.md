@@ -1,13 +1,14 @@
 # AN9: analiza błędów na prawdziwych przebiegach: plan
 
-Stan: 2026-12-21, plan przyjęty (#359); krok 1 (`pdi.run_review`, #360) zrobiony; krok 2 (strona `/run-review`)
-zrobiony. Źródło: wiersz AN9 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („raz w miesiącu próbka przebiegów
-do przeczytania w konsoli: zmiany z revertem, z odrzuceniem na bramce, z kilkoma rundami `not_met` (DZ6), najdroższe
-(`cost_usd`) i kilka losowych; osoba czyta przebieg i zapisuje krótką notatkę (co poszło źle, pierwszy krok, w którym
-się zepsuło); po kilku rundach notatki grupuje w kategorie i liczy; każda kategoria z naprawą trafia do tf jako
-scenariusz ewaluacji regresji”) i plan tf `2026-12-11-przeglad-skilli-i-reprodukcja-bledu.md` pkt 3.4 (pole `source`
-scenariusza, w tf zrobione). AN9 przychodzi po AN3 (te same źródła danych); po AN9 przychodzi AN10 (pytania, których
-agent nie zadał), które czyta przyczyny z notatek.
+Stan: 2026-12-21, plan przyjęty (#359); krok 1 (`pdi.run_review`, #360) zrobiony; krok 2 (strona `/run-review`, #361)
+zrobiony; krok 3 (zgłoszenie do fabryki, MCP `run_review`, `pdi-stats`) zrobiony. Źródło: wiersz AN9 w
+[`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („raz w miesiącu próbka przebiegów do przeczytania w konsoli:
+zmiany z revertem, z odrzuceniem na bramce, z kilkoma rundami `not_met` (DZ6), najdroższe (`cost_usd`) i kilka
+losowych; osoba czyta przebieg i zapisuje krótką notatkę (co poszło źle, pierwszy krok, w którym się zepsuło); po
+kilku rundach notatki grupuje w kategorie i liczy; każda kategoria z naprawą trafia do tf jako scenariusz ewaluacji
+regresji”) i plan tf `2026-12-11-przeglad-skilli-i-reprodukcja-bledu.md` pkt 3.4 (pole `source` scenariusza, w tf
+zrobione). AN9 przychodzi po AN3 (te same źródła danych); po AN9 przychodzi AN10 (pytania, których agent nie zadał),
+które czyta przyczyny z notatek.
 
 ## Po co
 
@@ -74,7 +75,8 @@ a kategoria z naprawą wraca do fabryki jako scenariusz regresji.
 6. **Kategoria do fabryki:** przy kategorii z naprawą przycisk **Report to the factory** tworzy PRB w kanale
    `postmortem` (jak działanie z raportu incydentu w AN2; drugie kliknięcie nie tworzy drugiego), z opisem kategorii,
    naprawą i źródłami (zmiany i linki do przebiegów w `source_url` i opisie), żeby tf miał z czego wypełnić pole
-   `source` scenariusza regresji. PRB idzie zwykłą drogą do tf; pdi nie pisze scenariuszy samo.
+   `source` scenariusza regresji. PRB idzie zwykłą drogą do tf; pdi nie pisze scenariuszy samo. Zgłaszającym PRB
+   jest osoba, która kliknęła (jak w AN2), bo to ona odpowiada na pytania triażu; autorów notatek PRB nie zawiera.
 7. **Bez zmiany kontraktu.** Pliki rundy są wewnętrzne dla pdi, a PRB używa istniejącego kanału; kontrakt zostaje
    0.42.0.
 8. **Odczyt dla agentów i liczby:** narzędzie MCP `run_review` (tylko odczyt: rundy, notatki bez autora, kategorie)

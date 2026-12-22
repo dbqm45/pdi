@@ -84,6 +84,11 @@ def check_month(month: str) -> str:
     return month
 
 
+def valid_month(month: str) -> bool:
+    """Czy tekst to miesiąc `RRRR-MM` (bez wyjątku, do parametrów z formularza)."""
+    return bool(_MONTH.match(month))
+
+
 def month_of(at: datetime) -> str:
     return at.astimezone(UTC).strftime("%Y-%m")
 
@@ -284,6 +289,134 @@ def summary(rounds: Sequence[Round]) -> dict[str, Any]:
         "notes": sum(1 for r in rounds for i in r.get("changes") or [] if isinstance(i.get("note"), dict)),
         "categories": len(cats),
         "across_teams": sum(1 for c in cats if c["across_teams"]),
+    }
+
+
+FACTORY_REPORTER = "pdi run review"
+FACTORY_EVIDENCE_MAX = 20
+
+
+def factory_marker(category: str) -> str:
+    """Tekst dowodu PRB z kategorii; po nim konsola poznaje, że kategoria ma już zgłoszenie do fabryki."""
+    return f"pdi, przegląd przebiegów (AN9), kategoria: {category}"
+
+
+def factory_problem(problems: Sequence[dict[str, Any]], category: str) -> str | None:
+    """Numer zgłoszenia (PRB) założonego już z tej kategorii; None, gdy jeszcze go nie ma."""
+    marker = factory_marker(category)
+    for p in problems:
+        if any(isinstance(e, dict) and e.get("text") == marker for e in p.get("evidence") or ()):
+            return str(p["id"])
+    return None
+
+
+def factory_reports(problems: Sequence[dict[str, Any]], rounds: Sequence[Round]) -> dict[str, str]:
+    """Kategoria → numer PRB dla kategorii, które mają już zgłoszenie do fabryki."""
+    out = {}
+    for c in categories(rounds):
+        found = factory_problem(problems, c["category"])
+        if found:
+            out[c["category"]] = found
+    return out
+
+
+def factory_problem_draft(
+    rounds: Sequence[Round],
+    category: str,
+    *,
+    reporter: str,
+    run_urls: dict[str, list[str]] | None = None,
+) -> dict[str, Any]:
+    """Szkic zgłoszenia problemu z kategorii z naprawą (kanał `postmortem`, jak działanie z raportu incydentu w AN2):
+    opis problemu, naprawy z notatek jako proponowane rozwiązanie, zmiany z notatkami i linkami do przebiegów w CI
+    jako dowody, żeby fabryka miała z czego wypełnić pole `source` scenariusza regresji. Bez autorów notatek."""
+    found = next((c for c in categories(rounds) if c["category"] == category), None)
+    if found is None:
+        raise InvalidRound(f"No notes with the category {category!r}.")
+    if not found["fixes"]:
+        raise InvalidRound(f"The category {category!r} has no fix yet: add one to a note first.")
+    urls = run_urls or {}
+    repos = found["repos"]
+    where = f" ({', '.join(repos)})" if repos else ""
+    teams = ", w kilku zespołach" if found["across_teams"] else ""
+    fixes = list(dict.fromkeys(found["fixes"]))
+    evidence: list[dict[str, Any]] = [{"text": factory_marker(category), "epistemic_status": "observation"}]
+    for r in rounds:
+        for item in r.get("changes") or []:
+            note = item.get("note")
+            if not isinstance(note, dict) or note.get("category") != category:
+                continue
+            if len(evidence) > FACTORY_EVIDENCE_MAX:
+                break
+            entry: dict[str, Any] = {
+                "text": f"{item['change']} ({r['month']}), krok {note['first_step']}: {note['what']}",
+                "epistemic_status": "observation",
+            }
+            if urls.get(item["change"]):
+                entry["source_url"] = urls[item["change"]][0]
+            evidence.append(entry)
+    draft: dict[str, Any] = {
+        "kind": "problem",
+        "title": f"Powtarzający się błąd przebiegów agentów: {category}"[:200],
+        "who": f"Zespoły, których przebiegi agentów trafiły na błąd „{category}”{where}"[:500],
+        "cannot": f"Polegać na tym, że fabryka nie powtórzy błędu „{category}”"[:500],
+        "impact": (
+            f"{found['notes']} notatek w {found['rounds']} rundach przeglądu przebiegów, "
+            f"{len(repos)} repozytoriów{teams}"
+        ),
+        "proposed_solution": "\n".join(fixes)[: FIX_MAX * 3],
+        "reporter": reporter[:120] or FACTORY_REPORTER,
+        "channel": "postmortem",
+        "evidence": evidence,
+    }
+    first = next((u[0] for c in found["changes"] if (u := urls.get(c["change"]))), None)
+    if first:
+        draft["source_url"] = first
+    return draft
+
+
+def run_urls(runs: Sequence[dict[str, Any]]) -> dict[str, list[str]]:
+    """Zmiana → adresy jej przebiegów w CI (pole `url`), w kolejności przebiegów, bez powtórzeń."""
+    out: dict[str, list[str]] = {}
+    for run in runs:
+        change, url = run.get("change"), run.get("url")
+        if change and isinstance(url, str) and url.startswith("https://") and url not in out.get(str(change), []):
+            out.setdefault(str(change), []).append(url)
+    return out
+
+
+def report(rounds: Sequence[Round], problems: Sequence[dict[str, Any]], month: str | None = None) -> dict[str, Any]:
+    """Odczyt dla agentów (MCP `run_review`): liczby, rundy z próbką i notatkami (bez autorów, bo runda ich nie
+    zapisuje) i kategorie ze zgłoszeniem do fabryki, jeśli jest. `month` zawęża rundy do jednej; kategorie liczą się
+    zawsze ze wszystkich rund."""
+    if month is not None:
+        check_month(month)
+    reported = factory_reports(problems, rounds)
+    chosen = [r for r in rounds if month is None or r.get("month") == month]
+    return {
+        "summary": summary(rounds),
+        "rounds": [
+            {
+                "month": r["month"],
+                "prepared_at": r.get("prepared_at"),
+                "closed_at": r.get("closed_at"),
+                "changes": [
+                    {
+                        "change": i["change"],
+                        "reasons": list(i.get("reasons") or []),
+                        "facts": i.get("facts") or {},
+                        "note": (
+                            {k: i["note"][k] for k in ("what", "first_step", "category", "fix") if k in i["note"]}
+                            if isinstance(i.get("note"), dict)
+                            else None
+                        ),
+                    }
+                    for i in r.get("changes") or []
+                ],
+            }
+            for r in chosen
+        ],
+        "categories": [{**c, "factory_problem": reported.get(c["category"])} for c in categories(rounds)],
     }
 
 

@@ -465,7 +465,7 @@ async def test_mh11_outsider_sees_no_tools_and_is_refused_with_the_reason(served
 async def test_mh12_stdio_server_without_auth_is_unchanged(registry: Registry) -> None:
     server = build_server(lambda: registry)
     tools = await server.list_tools()
-    assert len(tools) == 48  # 46 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
+    assert len(tools) == 49  # 47 + two card-only tools a client without MCP Apps never gets (test_mcp_app.py)
 
 
 async def test_mh13_agent_opens_an_incident_but_writes_nothing_else(served: str, registry: Registry) -> None:

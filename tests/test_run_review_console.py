@@ -151,3 +151,57 @@ def test_a_viewer_reads_but_cannot_prepare_or_note_and_an_editor_can(app: Consol
     text = (registry.root / "run-review" / "2026-11.yaml").read_text(encoding="utf-8")
     assert "Ola" not in text and "s-ola" not in text  # notatka bez autora
     assert run_review.summary(RunReviewStore(registry).all())["notes"] == 1
+
+
+# --- krok 3: kategoria do fabryki ---
+
+
+def _noted_round(registry: Registry) -> None:
+    registry.root.mkdir(parents=True, exist_ok=True)
+    _run(registry, "r1", "CHG-1", repo="acme/api", url="https://ci.example/runs/1")
+    _run(registry, "r2", "CHG-2", repo="acme/web")
+    store = RunReviewStore(registry)
+    store.prepare("2026-11", [], RunStore(registry).list())
+    store.save_note("2026-11", "CHG-1", {"first_step": "delivery", "what": "Flaky e2e", "category": "flaky test",
+                                         "fix": "Retry e2e once before failing"})  # fmt: skip
+    store.save_note("2026-11", "CHG-2", {"first_step": "plan", "what": "No migration", "category": "missing migration"})
+
+
+def test_a_category_with_a_fix_goes_to_the_factory_once(registry: Registry) -> None:
+    _noted_round(registry)
+    server, url = _serve(registry)
+    try:
+        _, before, _ = _get(f"{url}/run-review?t={TOKEN}")
+        first, _ = _post(f"{url}/run-review/factory?t={TOKEN}", {"t": TOKEN, "category": "flaky test",
+                                                                   "month": "2026-11"})  # fmt: skip
+        second, _ = _post(f"{url}/run-review/factory?t={TOKEN}", {"t": TOKEN, "category": "flaky test"})
+        factory = f"{url}/run-review/factory?t={TOKEN}"
+        no_fix, no_fix_body = _post(factory, {"t": TOKEN, "category": "missing migration"})
+        _, after, _ = _get(f"{url}/run-review?t={TOKEN}")
+    finally:
+        server.shutdown()
+    row = before.decode().split('<th scope="row">flaky test', 1)[1].split("</tr>", 1)[0]
+    assert "Report to the factory" in row
+    other = before.decode().split('<th scope="row">missing migration', 1)[1].split("</tr>", 1)[0]
+    assert "Report to the factory" not in other  # bez naprawy nie ma czego zgłosić
+    assert first == 200 and second == 200
+    assert no_fix == 400 and "no fix yet" in no_fix_body.decode()
+    problems = sorted((registry.root / "problems").glob("PRB-*"))
+    assert len(problems) == 1
+    problem = yaml.safe_load(problems[0].read_text(encoding="utf-8"))
+    assert problem["channel"] == "postmortem" and problem["status"] == "new"
+    assert problem["proposed_solution"] == "Retry e2e once before failing"
+    assert problem["source_url"] == "https://ci.example/runs/1"
+    assert problem["evidence"][0]["text"] == run_review.factory_marker("flaky test")
+    done = after.decode().split('<th scope="row">flaky test', 1)[1].split("</tr>", 1)[0]
+    assert problem["id"] in done and "Report to the factory" not in done
+
+
+def test_a_viewer_sees_the_report_state_but_cannot_send_it(app: Console, registry: Registry) -> None:
+    _noted_round(registry)
+    viewer = sign_in(app, "s-3", "Trzecia Osoba", ["viewer"])
+    _, _, page, _ = app.request("GET", "/run-review", cookie=viewer)
+    assert "Not reported yet" in page and "Report to the factory</button>" not in page
+    assert app.request("POST", "/run-review/factory", cookie=viewer, form={"category": "flaky test"})[0] == 403
+    editor = sign_in(app, "s-ola", "Ola Test", ["editor"])
+    assert app.request("POST", "/run-review/factory", cookie=editor, form={"category": "flaky test"})[0] == 303
