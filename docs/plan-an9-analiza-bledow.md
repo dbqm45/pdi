@@ -1,7 +1,8 @@
 # AN9: analiza błędów na prawdziwych przebiegach: plan
 
-Stan: 2026-12-21, plan przyjęty (#359); krok 1 (`pdi.run_review`, #360) zrobiony; krok 2 (strona `/run-review`, #361)
-zrobiony; krok 3 (zgłoszenie do fabryki, MCP `run_review`, `pdi-stats`) zrobiony. Źródło: wiersz AN9 w
+Stan: 2026-12-22, AN9 zrobione: plan przyjęty (#359); krok 1 (`pdi.run_review`, #360), krok 2 (strona `/run-review`,
+#361), krok 3 (zgłoszenie do fabryki, MCP `run_review`, `pdi-stats`, #362) i krok 4 (README, rozdział 15 instrukcji
+użytkownika, wiersz AN9 w planie suity) zrobione. Źródło: wiersz AN9 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („raz w miesiącu próbka przebiegów do przeczytania w konsoli:
 zmiany z revertem, z odrzuceniem na bramce, z kilkoma rundami `not_met` (DZ6), najdroższe (`cost_usd`) i kilka
 losowych; osoba czyta przebieg i zapisuje krótką notatkę (co poszło źle, pierwszy krok, w którym się zepsuło); po

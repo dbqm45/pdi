@@ -412,6 +412,30 @@ nigdy per osoba: konsola, MCP i `pdi-stats` nie pokazują czasów przy nazwiskac
 kara: konsola nie każe czekać przed zatwierdzeniem. Kontrakt bez zmian (0.42.0). Plan:
 [`docs/plan-an8-zmeczenie-zatwierdzaniem.md`](docs/plan-an8-zmeczenie-zatwierdzaniem.md).
 
+### Przegląd przebiegów (AN9)
+
+Raz w miesiącu zespół czyta małą próbkę zmian, w których coś poszło źle, i zapisuje do każdej krótką notatkę.
+Kategorie błędów nie są ustalone z góry (jak `Rework-Cause` w tf): wychodzą z notatek i liczą się przez rundy
+i repozytoria, więc widać wzorzec, który powtarza się w kilku zespołach. Strona **Run review** (`/run-review`, grupa
+Team, każda rola czyta) i `pdi.run_review`:
+
+- **Próbka** (przycisk „Prepare sample”, `editor` albo `admin`, poprzedni albo bieżący miesiąc, raz na miesiąc):
+  zmiany miesiąca z przebiegiem, decyzją na bramce albo incydentem; zatrzymane na bramce (najwyżej 3), z co najmniej
+  dwiema ocenami `not_met` (2), z incydentem (2), z nieudanym przebiegiem albo PR oddanym człowiekowi (2), najdroższe
+  (2), razem najwyżej 8, plus 2 losowe z ziarnem od miesiąca (ta sama próbka przy powtórzeniu). Runda to plik
+  `run-review/RRRR-MM.yaml` w rejestrze (commit).
+- **Notatka** do zmiany: co poszło źle, pierwszy zepsuty krok (`none`, gdy nic), kategoria i opcjonalna naprawa; bez
+  autora i bez czasu przy osobie. Poprawki do zamknięcia rundy („Close the review of …”).
+- **Kategorie** ze wszystkich rund: notatki, rundy, repozytoria, „Several teams” od dwóch repozytoriów, „Has a fix”.
+  Kategoria z naprawą idzie przyciskiem „Report to the factory” do fabryki jako jedno zgłoszenie PRB w kanale
+  `postmortem` (dowody: zmiany, notatki, linki do przebiegów; zgłaszającym jest osoba, która kliknęła), z którego
+  fabryka robi scenariusz testu regresji. Drugie kliknięcie nie dubluje zgłoszenia.
+
+MCP: `run_review` (odczyt: rundy z notatkami, kategorie z numerem PRB fabryki, opcjonalnie jeden miesiąc).
+`pdi-stats` drukuje wiersz „Przegląd przebiegów (AN9)”. Miary dotyczą przebiegów i zespołów, nigdy osoby. Kontrakt
+bez zmian (0.42.0). Plan: [`docs/plan-an9-analiza-bledow.md`](docs/plan-an9-analiza-bledow.md); instrukcja
+użytkownika, rozdział 15.
+
 ### Graf śladu (F5)
 
 `get_trace(change)` w Claude składa graf jednej zmiany: PRB → CHG → bramki i decyzje → TSK → PR → wdrożenia

@@ -5,9 +5,10 @@ składa i jak przejść każdy proces od początku do końca. Opisuje to, co wid
 Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 
 Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach
-i miary incydentów dopisane 2026-12-20 (AN2). Nazwy przycisków i stron są
-przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku, więc etykiety podaję tak,
-jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone „(nie sprawdzono)”.
+i miary incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9). Nazwy
+przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku,
+więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone
+„(nie sprawdzono)”.
 
 ## Spis treści
 
@@ -27,13 +28,14 @@ jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczo
 12. [Jak zarządzać flagami funkcji](#jak-zarządzać-flagami-funkcji)
 13. [Jak ocenić skutek wydania i pilnować metryk](#jak-ocenić-skutek-wydania-i-pilnować-metryk)
 14. [Jak obsłużyć incydent](#jak-obsłużyć-incydent)
-15. [Jak zobaczyć, co się dzieje](#jak-zobaczyć-co-się-dzieje)
-16. [Rejestr decyzji](#rejestr-decyzji)
-17. [Praca z agentem Claude (MCP)](#praca-z-agentem-claude-mcp)
-18. [Slack](#slack)
-19. [Sprintdeck](#sprintdeck)
-20. [Cała suita na jednym komputerze](#cała-suita-na-jednym-komputerze)
-21. [Słowniczek](#słowniczek)
+15. [Jak przejrzeć przebiegi, które poszły źle](#jak-przejrzeć-przebiegi-które-poszły-źle)
+16. [Jak zobaczyć, co się dzieje](#jak-zobaczyć-co-się-dzieje)
+17. [Rejestr decyzji](#rejestr-decyzji)
+18. [Praca z agentem Claude (MCP)](#praca-z-agentem-claude-mcp)
+19. [Slack](#slack)
+20. [Sprintdeck](#sprintdeck)
+21. [Cała suita na jednym komputerze](#cała-suita-na-jednym-komputerze)
+22. [Słowniczek](#słowniczek)
 
 ## Co daje DI Suite
 
@@ -791,7 +793,7 @@ Opsgenie; incydent przychodzi z monitoringu podpisanym webhookiem albo zgłasza 
    z bramką prowadzi do decyzji w Skrzynce.
 
 Zgłosić może każda rola. Z wiersza poleceń to samo robi `pdi-records incident open`, a z rozmowy z agentem narzędzie
-`open_incident` (rozdział 17).
+`open_incident` (rozdział 18).
 
 ### Krok 2. Zdecyduj o reakcji (sev1 i sev2)
 
@@ -875,12 +877,100 @@ i `resolved_at` w `payload`.
 
 - **MTTR** (M10): mediana godzin od otwarcia do rozwiązania incydentów rozwiązanych w tygodniu. Czas wykrycia
   (`detected_at`) jest pokazany, ale do MTTR nie wchodzi. Strona **Incidents** pokazuje medianę wszystkich
-  rozwiązanych, a strona **Value** tydzień po tygodniu (rozdział 15).
+  rozwiązanych, a strona **Value** tydzień po tygodniu (rozdział 16).
 - **Liczba incydentów** stoi obok CFR i go nie zmienia: na stronie **Value** i w tabeli „Queue and quality” na
   stronie **Flow**, gdzie dopisek „after PROD” liczy incydenty powiązane z wdrożeniem na PROD.
 - `pdi-stats` drukuje sekcję „Incydenty (AN2)” z listą incydentów sev1–sev2 rozwiązanych bez raportu.
 
 Miary dotyczą systemu, nigdy osób.
+
+## Jak przejrzeć przebiegi, które poszły źle
+
+Raz w miesiącu zespół czyta małą próbkę zmian, w których coś poszło źle, i dwie losowe. Do każdej zmiany zapisuje
+krótką notatkę: co poszło źle i w którym kroku. Notatki dostają kategorie, a kategorie liczą się przez miesiące
+i zespoły. Tak widać nowe rodzaje błędów agentów, których nie ma na żadnej gotowej liście. Kategoria, która ma
+naprawę, trafia do fabryki jako zgłoszenie (PRB), a fabryka robi z niej scenariusz testu regresji. pdi nie ocenia
+przebiegów modelem i ich nie streszcza: czyta człowiek.
+
+Notatki dotyczą przebiegu i warunków, nigdy osoby. pdi nie zapisuje w rundzie, kto uruchomił przebieg, kto
+zatwierdził bramkę ani kto napisał notatkę.
+
+### Ścieżka w skrócie
+
+1. Na początku miesiąca `editor` albo `admin` przygotowuje próbkę poprzedniego miesiąca.
+2. Ktoś czyta każdą zmianę z próbki na jej śladzie (`/trace/CHG-n`) i zapisuje notatkę.
+3. Po przeczytaniu całej próbki rundę się zamyka.
+4. Kategoria z naprawą idzie do fabryki przyciskiem **Report to the factory**.
+
+### Kto co może
+
+| Rola | Może |
+| --- | --- |
+| `viewer` | widzieć rundy, próbki, notatki i kategorie |
+| `editor`, `admin` | to samo, a do tego przygotować próbkę, pisać i poprawiać notatki, zamknąć rundę, zgłosić kategorię do fabryki |
+| agent (MCP) | czytać rundy, notatki i kategorie (`run_review`); nie przygotowuje próbki i nie pisze notatek |
+
+### Krok 1. Przygotuj próbkę
+
+1. W konsoli pdi otwórz **Run review** (grupa Team).
+2. W karcie **Prepare a sample** wybierz **Month**: poprzedni albo bieżący miesiąc, o ile nie ma jeszcze jego rundy.
+3. Kliknij **Prepare sample**. Runda zapisuje się w rejestrze jako `run-review/RRRR-MM.yaml`.
+
+Próbka to najwyżej 10 zmian z tego miesiąca, w których był przebieg agenta, decyzja na bramce albo incydent:
+
+| Powód (kolumna **Why in the sample**) | Najwyżej |
+| --- | --- |
+| bramka zatrzymała zmianę (odrzucenie albo prośba o poprawki) | 3 |
+| co najmniej dwie oceny skutku `not_met` | 2 |
+| incydent powiązany ze zmianą | 2 |
+| nieudany przebieg albo PR oddany człowiekowi | 2 |
+| najdroższe przebiegi | 2 |
+| losowe spośród pozostałych | 2 |
+
+Zmian z powodami jest razem najwyżej 8, do tego 2 losowe. Zmiana może mieć kilka powodów; tabela pokazuje wszystkie,
+a obok fakty i repozytoria. Losowanie zależy tylko od miesiąca, więc ten sam miesiąc zawsze daje tę samą próbkę.
+Miesiąc przygotowuje się raz; zmiana, która spełni powód później, czeka na następną rundę. Samo wejście na stronę
+niczego nie zapisuje.
+
+### Krok 2. Przeczytaj zmianę i zapisz notatkę
+
+1. W tabeli próbki kliknij numer zmiany. Otwiera się jej ślad: przebiegi, decyzje, bramki, PR-y, incydenty i wydania.
+2. Wróć na **Run review**. Kolumna **Note** pokazuje **To read** albo **Noted** i prowadzi do karty zmiany. Wypełnij:
+   - **What went wrong**: krótko, co się stało i w jakich warunkach. Opisz warunki, nie osoby.
+   - **First broken step**: faza albo krok śladu, w którym zaczął się problem; `none`, gdy nic nie poszło źle.
+   - **Category**: krótka etykieta. Użyj już istniejącej, gdy pasuje (pole podpowiada wcześniejsze), żeby dało się
+     ją policzyć.
+   - **Fix (optional)**: co zmienić w fabryce, skillu, szablonie albo bramce, żeby to się nie powtórzyło.
+3. Kliknij **Save note**. Notatkę można poprawiać do zamknięcia rundy.
+
+Osobnego słownika kategorii nie ma: zmiana nazwy kategorii to poprawka notatek.
+
+### Krok 3. Zamknij rundę
+
+Po przeczytaniu próbki kliknij **Close the review of …** (nazwa miesiąca). Notatek nie da się już zmienić, ale ich
+kategorie dalej się liczą.
+
+### Krok 4. Zgłoś kategorię do fabryki
+
+Tabela **Categories** zbiera kategorie ze wszystkich rund: liczbę notatek (**Notes**), rund (**Rounds**)
+i repozytoriów (**Repositories**) oraz to, czy jest naprawa (**Has a fix**). Kategoria w co najmniej dwóch
+repozytoriach ma znacznik **Several teams**: to wzorzec, którego fabryka w jednym projekcie nie zobaczy.
+
+1. Przy kategorii ze znacznikiem **Has a fix** kliknij w kolumnie **Factory** przycisk **Report to the factory**.
+2. pdi zakłada zgłoszenie (PRB) w kanale `postmortem`. Zgłoszenie opisuje problem, naprawy z notatek podaje jako
+   proponowane rozwiązanie, a jako dowody zmiany z notatkami i linkami do przebiegów. Zgłaszającym jesteś Ty, bo to
+   Ty odpowiesz na pytania triażu. Autorów notatek zgłoszenie nie zawiera.
+3. W kolumnie **Factory** pojawia się numer PRB z linkiem do strony zgłoszeń. Drugie kliknięcie nie zakłada drugiego
+   zgłoszenia.
+
+Zgłoszenie idzie zwykłą drogą: triaż (rozdział 6), potem zmiana w fabryce. Scenariusz testu regresji pisze fabryka,
+nie pdi. Kategoria bez naprawy nie ma przycisku: najpierw dopisz naprawę w którejś notatce otwartej rundy. Role bez
+prawa zgłaszania widzą w tej kolumnie „Not reported yet”.
+
+### Liczby
+
+`pdi-stats` drukuje wiersz „Przegląd przebiegów (AN9)”: rundy, zmiany w próbkach, notatki i kategorie, w tym
+kategorie w kilku zespołach. Agent widzi rundy, notatki i kategorie w narzędziu `run_review` (rozdział 18).
 
 ## Jak zobaczyć, co się dzieje
 
@@ -1033,7 +1123,7 @@ W Claude Code możesz rozmawiać z suitą przez serwery MCP:
 
 | Serwer | Co daje |
 | --- | --- |
-| **pdi** | 46 narzędzi: 25 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty) i 21 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
+| **pdi** | 47 narzędzi: 26 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty, przegląd przebiegów) i 21 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
 | **shipscope** (DI Release) | sześć narzędzi tylko do odczytu nad API usługi: zmiany, plan wydania, flagi, środowiska, status elementu, metryki (nazw narzędzi nie sprawdzono); potrzebny token usługi `shps_…` z Settings → General → Service tokens |
 | DI Definition | odczyt gotowości (opis w `packages/mcp/README.md` repo ci_for_sdlc; nie sprawdzono) |
 
@@ -1043,7 +1133,8 @@ rola i agent, bo zgłosić awarię ma być łatwo; rozwiązanie i decyzja o reak
 shipscope`.
 
 Przykłady próśb: „co czeka na moją decyzję?”, „pokaż ślad CHG-12”, „zapisz zgłoszenie: …”, „przygotuj podsumowanie
-agendy na spotkanie”, „czy EBO-123 jest już na PROD?”, „jakie incydenty są otwarte?”, „pokaż raport INC-3”.
+agendy na spotkanie”, „czy EBO-123 jest już na PROD?”, „jakie incydenty są otwarte?”, „pokaż raport INC-3”,
+„jakie kategorie błędów powtarzają się w kilku zespołach?”.
 
 Agent nie decyduje na bramkach, nie zamyka spraw w Skrzynce, nie triażuje zgłoszeń i nie odpowiada za zespół —
 to zawsze przycisk w konsoli. Zapisy przez agenta niosą Twój identyfikator z logowania.
@@ -1168,3 +1259,4 @@ Cały przebieg na repozytorium próbnym, krok po kroku z oczekiwanymi wynikami: 
 | **INC-n** | incydent: awaria na produkcji zapisana w pdi, z ważnością sev1–sev4 (rozdział 14) |
 | **MTTR** | mediana czasu od otwarcia do rozwiązania incydentu (M10) |
 | **Raport po incydencie** | plik `incidents/INC-n.md`: przebieg, skutek, przyczyna, co zadziałało i działania; wymagany przy sev1 i sev2 |
+| **Runda przeglądu przebiegów** | miesięczna próbka zmian do przeczytania z notatkami, plik `run-review/RRRR-MM.yaml` (rozdział 15) |
