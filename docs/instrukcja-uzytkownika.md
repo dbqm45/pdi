@@ -6,7 +6,7 @@ Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 
 Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach
 i miary incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9), rozdział
-o Sprintdecku z organizacjami 2026-12-23. Nazwy
+o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23. Nazwy
 przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku,
 więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone
 „(nie sprawdzono)”.
@@ -104,6 +104,7 @@ Dla administratora organizacji (rola `di-admin:admin`). Konsola: `http://127.0.0
 | **Invitations** | **Create an invitation link**: wybierasz role, konsola pokazuje link raz; link działa raz i przez 7 dni; otwarte zaproszenie można odwołać |
 | **Agents** | agenci organizacji z właścicielem, celem i datą przeglądu; wyłączenie i włączenie agenta; wyłącznik wszystkich agentów organizacji |
 | **Sign-in** | własny dostawca tożsamości organizacji, OpenID Connect (wystawca, identyfikator i sekret klienta) albo SAML 2.0 (adres metadanych), oraz domena; **Save** |
+| **Channels** | **Connect Slack**: przestrzeń Slacka firmy dla DI Channels; zasady powiadomień (godziny ciszy, zatwierdzający zapasowy, obserwowane kanały, propozycje); rozdział [Slack](#slack) |
 | **Change log** | kto, co i kiedy zmienił (When, Who, What, About) |
 
 ### Jak zaprosić osobę
@@ -1147,6 +1148,43 @@ to zawsze przycisk w konsoli. Zapisy przez agenta niosą Twój identyfikator z l
 
 Produkt: **DI Channels**.
 
+### Podłączenie Slacka Twojej firmy (administrator)
+
+Każda firma w suicie ma własną przestrzeń Slacka. Jedna przestrzeń należy do jednej organizacji suity, a żadna
+organizacja nie widzi przestrzeni, osób ani wiadomości innej. Podłącza osoba z rolą `di-channels:admin` w organizacji,
+która w Slacku może instalować aplikacje.
+
+1. W Admin Console wybierz organizację → **Channels** → **Connect Slack**.
+2. Na stronie **Continue in Slack** kliknij **Continue in Slack**. Link działa raz, przez 10 minut.
+3. Slack pyta o zgodę dla aplikacji **DI Suite**. W prawym górnym rogu sprawdź, że wybrana jest przestrzeń Twojej
+   firmy, i kliknij **Allow**.
+4. Wracasz na stronę **Channels** z komunikatem **Slack connected**; pod nim **Installed in <przestrzeń>** i zasady
+   powiadomień. Kliknięcie **Cancel** w Slacku daje **Slack not connected: The installation was cancelled in Slack.**
+5. Ustaw zasady na tej samej stronie (**Change the rules**): godziny ciszy i strefę, zatwierdzającego zapasowego,
+   obserwowane kanały i propozycje.
+
+**Disconnect Slack** odłącza przestrzeń: Slack usuwa z niej aplikację. Podłączenie i odłączenie trafiają do **Change
+log**. Inne komunikaty po powrocie ze Slacka:
+
+| Komunikat | Co zrobić |
+| --- | --- |
+| **This Slack workspace is already connected to another organization in the suite.** | wybierz przestrzeń swojej firmy; jedna przestrzeń nie może należeć do dwóch organizacji |
+| **Your organization already has another Slack workspace connected: disconnect it here first.** | **Disconnect Slack**, potem **Connect Slack** z nową przestrzenią |
+| **Slack did not complete the installation.** | spróbuj jeszcze raz; jeśli znowu się nie uda, operator suity sprawdzi log DI Channels |
+
+Organizacja, od której suita się zaczęła, ma przestrzeń ustawioną na serwerze. Konsola pokazuje przy niej „The
+workspace is set in DI Channels' environment” i przycisk **Move it to the console**, który nie jest potrzebny do pracy.
+
+### Co działa w przestrzeni Twojej firmy
+
+- Zasady powiadomień i model AI organizacji (strona **AI model**) są osobne dla każdej firmy.
+- Wiadomości od DI Decision („czeka na Ciebie”, przypomnienia, pytania zespołu) przychodzą do osób Twojej firmy w jej
+  przestrzeni, gdy DI Decision obsługuje Twoją organizację.
+- **Add question to a story**, **Save a decision**, **Report a problem**, `/di-question` i propozycje w kanałach
+  działają dziś tylko w organizacji, od której suita się zaczęła, bo DI Definition i DI Decision obsługują jeszcze
+  jedną organizację. W przestrzeni innej firmy odpowiadają **This is not set up for your organization yet.**, a
+  podsumowanie wątku przychodzi bez przycisków **Save decision** i **Report it**.
+
 ### Pytanie do historyjki z wiadomości
 
 1. Najedź na wiadomość → **⋮** → **Add question to a story**.
@@ -1184,10 +1222,10 @@ przycisków decyzji: decyzja zapada w DI Decision.
 
 Agent pokaże ten sam skrót w rozmowie (narzędzie `daily_digest`).
 
-Konfigurację robi administrator raz (`slack-setup.md` w repo di-channels): aplikacja Slack z manifestu, sekrety,
-adres usługi, identyfikator zatwierdzającego, połączenie z pdi i opcjonalnie z suitą (autor pytania jako osoba z
-suity). Dziś jeden zatwierdzający na instalację; dzienny skrót wysyła `sdlc digest` z crona. Teams, głosowanie i odpowiedzi w
-wątku jeszcze nie działają.
+Serwer konfiguruje operator suity raz (`slack-setup.md` w repo di-channels): jedna aplikacja Slack suity z
+manifestu, sekrety, adres usługi, połączenie z pdi i z suitą oraz podłączanie przestrzeni z konsoli (punkt 11).
+Zatwierdzającego zapasowego i resztę zasad ustawia administrator organizacji na stronie **Channels**; dzienny skrót
+wysyła `sdlc digest` z crona. Teams, głosowanie i odpowiedzi w wątku jeszcze nie działają.
 
 ## Sprintdeck
 
