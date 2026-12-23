@@ -6,6 +6,11 @@ Sprawy są w części `#` adresu (nie trafiają do logów serwerów), podpisane 
 (`PDI_SPRINTDECK_SECRET`, ten sam w sprintdecku) i ważne niecałą godzinę. Sprintdeck sprawdza podpis na serwerze, wymaga
 logowania przez suitę i zakłada pokój z talią „Risk”, w którym prowadzącym jest osoba, która otworzyła link. Decyzję
 zapisuje się dalej na agendzie w pdi. Limity jak w sprintdecku: 30 spraw, tytuł 200 znaków, opis 2000, tytuł pokoju 120.
+
+Organizacja (sprintdeck `docs/plan-wielodostepnosc.md`, krok 4): z `PDI_SUITE_ORGANIZATION` link ma wersję `v: 2` i pole
+`org`, a sprintdeck zakłada pokój w tej organizacji, tylko prowadzącemu z rolą `member` w niej. Wyniki (`v: 2`) podają
+organizację pokoju; pdi z organizacją przyjmuje tylko wyniki pokoju tej samej organizacji. Bez `PDI_SUITE_ORGANIZATION`
+(pdi lokalnie) link zostaje w wersji `v: 1` bez `org`, a organizacji wyników pdi nie sprawdza.
 """
 
 from __future__ import annotations
@@ -27,12 +32,14 @@ PATH = "/from-pdi"
 MAX_ITEMS = 30
 VALID_SECONDS = 50 * 60  # sprintdeck przyjmuje do godziny; zapas na różnicę zegarów
 _LOCAL = ("127.0.0.1", "localhost", "::1")
+_ORGANIZATION = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 
 
 @dataclass(frozen=True)
 class SprintdeckConfig:
     url: str | None
     secret: str | None = field(default=None, repr=False)
+    organization: str | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> SprintdeckConfig:
@@ -42,7 +49,10 @@ class SprintdeckConfig:
             parts = urllib.parse.urlsplit(url)
             if parts.username or not (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in _LOCAL)):
                 raise ValueError("PDI_SPRINTDECK_URL musi być adresem https:// (http tylko dla localhost), bez loginu.")
-        return cls(url=url, secret=(env.get("PDI_SPRINTDECK_SECRET") or "").strip() or None)
+        organization = (env.get("PDI_SUITE_ORGANIZATION") or "").strip() or None
+        if organization and not _ORGANIZATION.fullmatch(organization):
+            raise ValueError("PDI_SUITE_ORGANIZATION musi być aliasem organizacji (małe litery, cyfry, myślniki).")
+        return cls(url=url, secret=(env.get("PDI_SPRINTDECK_SECRET") or "").strip() or None, organization=organization)
 
     @property
     def on(self) -> bool:
@@ -73,8 +83,8 @@ def room_link(entries: list[dict[str, Any]], config: SprintdeckConfig, *, now: d
     """Podpisany link do pokoju ze sprawami agendy; None bez ustawień albo bez spraw."""
     if not config.on or not entries:
         return None
-    payload = {
-        "v": 1,
+    payload: dict[str, Any] = {
+        "v": 2 if config.organization else 1,
         "title": f"Discuss with team — {now.date().isoformat()}"[:120],
         "exp": int(now.timestamp()) + VALID_SECONDS,
         "items": [
@@ -86,6 +96,8 @@ def room_link(entries: list[dict[str, Any]], config: SprintdeckConfig, *, now: d
             for e in entries[:MAX_ITEMS]
         ],
     }
+    if config.organization:
+        payload["org"] = config.organization  # pokój powstaje w organizacji agendy
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     d = base64.urlsafe_b64encode(raw).decode().rstrip("=")
     s = hmac.new(str(config.secret).encode(), d.encode(), hashlib.sha256).hexdigest()
@@ -100,7 +112,21 @@ _MAX_AGE = 3600
 
 
 class ResultsRefused(ValueError):
-    """Wyniki nie do przyjęcia: `off`, `signature`, `expired` albo `malformed` (powód w komunikacie)."""
+    """Wyniki nie do przyjęcia: `off`, `signature`, `expired`, `malformed` albo `organization` (powód w komunikacie)."""
+
+
+REFUSALS = {
+    "off": "this DI Decision is not connected to Sprintdeck",
+    "signature": "the link was not made by Sprintdeck, or it was changed",
+    "expired": "the link has expired; send the results again from the room",
+    "malformed": "the results are not in a shape DI Decision reads",
+    "organization": "the room belongs to another organization than this DI Decision",
+}
+
+
+def refusal_text(reason: str) -> str:
+    """Powód odmowy słowami dla strony konsoli (po angielsku, jak konsola)."""
+    return REFUSALS.get(reason, reason)
 
 
 def _text(v: Any, limit: int) -> bool:
@@ -108,7 +134,7 @@ def _text(v: Any, limit: int) -> bool:
 
 
 def verify_results(config: SprintdeckConfig, d: str, s: str, *, now: datetime) -> dict[str, Any]:
-    """Wyniki z linku sprintdecka po sprawdzeniu podpisu (wspólny sekret), terminu (do godziny) i kształtu."""
+    """Wyniki z linku sprintdecka po sprawdzeniu podpisu (wspólny sekret), terminu, kształtu i organizacji."""
     if not config.on:
         raise ResultsRefused("off")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,60000}", d or "") or not re.fullmatch(r"[0-9a-f]{64}", s or ""):
@@ -126,7 +152,12 @@ def verify_results(config: SprintdeckConfig, d: str, s: str, *, now: datetime) -
     room = p.get("room")
     items = p.get("items")
     if (
-        p.get("v") != 1
+        p.get("v") not in (1, 2)
+        or (
+            p.get("v") == 2
+            and p.get("org") is not None
+            and not (isinstance(p["org"], str) and _ORGANIZATION.fullmatch(p["org"]))
+        )
         or not isinstance(room, dict)
         or not _text(room.get("title"), 120)
         or not (isinstance(room.get("url"), str) and re.fullmatch(r"https?://\S{1,500}", room["url"]))
@@ -151,6 +182,9 @@ def verify_results(config: SprintdeckConfig, d: str, s: str, *, now: datetime) -
         )
         if not ok:
             raise ResultsRefused("malformed")
+    # Z organizacją tylko wyniki pokoju tej samej organizacji; `v: 1` (sprintdeck sprzed kroku 4) jej nie podaje.
+    if config.organization and (p["v"] != 2 or p.get("org") != config.organization):
+        raise ResultsRefused("organization")
     return p
 
 

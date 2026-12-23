@@ -40,7 +40,7 @@ def test_sd01_the_link_carries_the_agenda_in_the_fragment_signed_and_valid_for_l
     assert link.startswith("http://127.0.0.1:3000/from-pdi#d=")
     payload, d, s = decode(link)
     assert s == hmac.new(SECRET.encode(), d.encode(), hashlib.sha256).hexdigest()
-    assert payload["v"] == 1
+    assert payload["v"] == 1 and "org" not in payload, "without PDI_SUITE_ORGANIZATION the link names no organization"
     assert payload["title"] == "Discuss with team — 2026-11-26"
     assert 0 < payload["exp"] - int(NOW.timestamp()) < 3600
     first = payload["items"][0]
@@ -202,3 +202,58 @@ def test_sd06_the_agent_sees_the_room_results_on_the_agenda(registry: Registry) 
     server = build_server(lambda: registry)
     out = asyncio.run(server.call_tool("discussion_agenda", {})).structured_content
     assert out["items"][0]["room"]["final"] == "High"
+
+
+# --- organizacja (sprintdeck docs/plan-wielodostepnosc.md, krok 4) ---
+
+ORG = sprintdeck.SprintdeckConfig(url="http://127.0.0.1:3000", secret=SECRET, organization="acme")
+
+
+def signed(payload: dict[str, Any]) -> tuple[str, str]:
+    d = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    return d, hmac.new(SECRET.encode(), d.encode(), hashlib.sha256).hexdigest()
+
+
+def test_sd07_with_an_organization_the_link_is_v2_and_names_it_inside_the_signature() -> None:
+    payload, d, s = decode(sprintdeck.room_link([entry(1)], ORG, now=NOW))
+    assert payload["v"] == 2 and payload["org"] == "acme"
+    assert s == hmac.new(SECRET.encode(), d.encode(), hashlib.sha256).hexdigest()
+    env = {"PDI_SPRINTDECK_URL": "http://127.0.0.1:3000", "PDI_SPRINTDECK_SECRET": "s"}
+    assert sprintdeck.SprintdeckConfig.from_env({**env, "PDI_SUITE_ORGANIZATION": " acme "}).organization == "acme"
+    assert sprintdeck.SprintdeckConfig.from_env(env).organization is None
+    with pytest.raises(ValueError, match="PDI_SUITE_ORGANIZATION"):
+        sprintdeck.SprintdeckConfig.from_env({**env, "PDI_SUITE_ORGANIZATION": "Acme Corp"})
+
+
+def test_sd08_with_an_organization_only_results_of_a_room_in_it_are_taken() -> None:
+    now = datetime.now(UTC)
+    assert sprintdeck.verify_results(ORG, *signed(results(v=2, org="acme")), now=now)["org"] == "acme"
+    for bad in (results(v=2, org="globex"), results(v=2, org=None), results(), results(org="acme")):
+        with pytest.raises(sprintdeck.ResultsRefused, match="organization"):
+            sprintdeck.verify_results(ORG, *signed(bad), now=now)
+    with pytest.raises(sprintdeck.ResultsRefused, match="malformed"):
+        sprintdeck.verify_results(ORG, *signed(results(v=2, org="Not An Alias")), now=now)
+    with pytest.raises(sprintdeck.ResultsRefused, match="malformed"):
+        sprintdeck.verify_results(ORG, *signed(results(v=3, org="acme")), now=now)
+    # Bez organizacji (pdi lokalnie) pdi nie sprawdza organizacji wyników.
+    for fine in (results(), results(v=2, org="globex"), results(v=2, org=None)):
+        assert sprintdeck.verify_results(CFG, *signed(fine), now=now)["room"]["deck"] == "Risk"
+    assert "another organization" in sprintdeck.refusal_text("organization")
+
+
+def test_sd09_the_console_refuses_results_of_another_organization_in_words(
+    registry: Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PDI_SPRINTDECK_URL", "http://127.0.0.1:3000")
+    monkeypatch.setenv("PDI_SPRINTDECK_SECRET", SECRET)
+    monkeypatch.setenv("PDI_SUITE_ORGANIZATION", "acme")
+    write_gate(registry)
+    app = Console(registry, FakeIssuer(), monkeypatch)
+    try:
+        s = people(app)
+        status, _, page, _ = app.request("GET", results_link(results(v=2, org="globex")), cookie=s["ola"])
+        assert status == 400
+        assert "the room belongs to another organization than this DI Decision" in page
+        assert app.request("GET", results_link(results(v=2, org="acme")), cookie=s["ola"])[0] == 200
+    finally:
+        app.close()
