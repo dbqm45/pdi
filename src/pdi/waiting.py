@@ -9,6 +9,11 @@ Link do konsoli tylko z `PDI_CONSOLE_URL` i **bez tokenu sesji**: konsola lokaln
 nie może trafić do komunikatora. Bez adresu wiadomość mówi, gdzie znaleźć pozycję (`sdlc open` → Skrzynka).
 Błąd wysyłki nie cofa pozycji; wynik zostaje w pozycji (`waiting_notice`).
 
+Organizacja (DI Channels `docs/plan-wielodostepnosc.md`, krok 5): z `PDI_SUITE_ORGANIZATION` każda wiadomość do
+DI Channels (ta i te z `team_notify`) ma w podpisanej treści `organization`, a DI Channels dostarcza ją przez przestrzeń
+Slacka tej organizacji i tylko jej osobom. Bez zmiennej pola nie ma i wiadomość należy do organizacji domyślnej
+DI Channels, jak dotąd.
+
 Terminy i przypomnienia (N3, OM1 §4–§5): `stages()` daje chwile kolejnych etapów pozycji — przypomnienie (bramka
 2-dniowa po 1 dniu roboczym, 5-dniowa po 3, 1-dniowa w połowie), „termin dziś” (początek dnia terminu, UTC; DI Channels
 i tak wstrzyma wiadomość do 8:00), „po terminie”, „wstrzymana” (2 × termin) i „do przeglądu” (4 × termin).
@@ -27,6 +32,7 @@ from pdi.dispatch import Post
 from pdi.notify import _send
 
 PATH = "/pdi/waiting"
+_ORGANIZATION = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _PERSON = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # OM1 §3: bramki trudne do cofnięcia i wydanie mają inne terminy niż reszta.
@@ -41,14 +47,23 @@ class ChannelsConfig:
     url: str | None
     secret: str | None = field(default=None, repr=False)
     console_url: str | None = None
+    organization: str | None = None
 
     @classmethod
     def from_env(cls) -> ChannelsConfig:
+        organization = os.environ.get("PDI_SUITE_ORGANIZATION", "").strip() or None
+        if organization and not _ORGANIZATION.fullmatch(organization):
+            raise ValueError("PDI_SUITE_ORGANIZATION musi być aliasem organizacji (małe litery, cyfry, myślniki).")
         return cls(
             url=os.environ.get("PDI_CHANNELS_URL") or None,
             secret=os.environ.get("PDI_CHANNELS_SIGNING_SECRET") or None,
             console_url=os.environ.get("PDI_CONSOLE_URL") or None,
+            organization=organization,
         )
+
+    def stamp(self, message: dict[str, Any]) -> dict[str, Any]:
+        """Wiadomość z organizacją tej instalacji (`organization`), gdy jest ustawiona; inaczej bez zmian."""
+        return {**message, "organization": self.organization} if self.organization else message
 
 
 def business_days(kind: str, gate: str | None) -> int:
@@ -192,7 +207,7 @@ def message(
     ids = [p["id"] for p in to or [] if _PERSON.fullmatch(str(p.get("id", "")))]
     if ids:  # DI Channels przyjmuje tylko `sub` suity (UUID); inny identyfikator nie blokuje całej wiadomości
         out["to"] = list(dict.fromkeys(ids))[:5]
-    return out
+    return config.stamp(out)
 
 
 def notify(

@@ -91,7 +91,7 @@ def _send(
         }, None
     if not config.secret:
         return {"status": "failed", "error": "Brak PDI_CHANNELS_SIGNING_SECRET — wiadomość nie została wysłana."}, None
-    body = json.dumps(message, ensure_ascii=False).encode()
+    body = json.dumps(config.stamp(message), ensure_ascii=False).encode()
     ts = str(now if now is not None else int(time.time()))
     signature = "v1=" + hmac.new(config.secret.encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
     headers = {

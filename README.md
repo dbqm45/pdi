@@ -492,7 +492,9 @@ nagłówki `X-PDI-*`), z terminem z operating modelu OM1 ([`docs/16-operating-mo
 2 dni robocze, B3 5, B5 i etap flagi na PROD 1, ocena skutku i autonomia 5. DI Channels pisze do zatwierdzającego
 w Slacku i trzyma godziny ciszy. Link do konsoli tylko z `PDI_CONSOLE_URL` i bez tokenu sesji; bez niego wiadomość
 mówi „`sdlc open` → Skrzynka”. Wynik wysyłki zostaje w pozycji (`waiting_notice`); bez `PDI_CHANNELS_URL` nic nie
-jest wysyłane. Zmienne ustawia się dla `pdi-receiver`, konsoli i serwera MCP.
+jest wysyłane. Zmienne ustawia się dla `pdi-receiver`, konsoli i serwera MCP. Z `PDI_SUITE_ORGANIZATION` ta i każda
+inna wiadomość do DI Channels (pytanie do zespołu, eskalacja, dzienny skrót) ma w podpisanej treści `organization`:
+DI Channels dostarcza ją przez przestrzeń Slacka tej organizacji i tylko jej osobom.
 
 Terminy (N3, OM1 §4–§5): `pdi-deadlines` (cron co godzinę; też narzędzie MCP `check_deadlines` i przy otwarciu
 skrzynki w konsoli) wysyła przypomnienie (bramka 2-dniowa po 1 dniu roboczym, B3 po 3, 1-dniowa w połowie), „termin
