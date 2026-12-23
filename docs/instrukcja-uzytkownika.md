@@ -5,7 +5,8 @@ składa i jak przejść każdy proces od początku do końca. Opisuje to, co wid
 Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 
 Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach
-i miary incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9). Nazwy
+i miary incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9), rozdział
+o Sprintdecku z organizacjami 2026-12-23. Nazwy
 przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku,
 więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone
 „(nie sprawdzono)”.
@@ -84,6 +85,7 @@ Role w produktach (`keycloak/suite.json`):
 | DI Release Control | `viewer`, `editor`, `admin` |
 | DI Channels | `viewer`, `admin` |
 | DI Admin (konsola administratora) | `admin` |
+| Sprintdeck | `member` |
 
 Ogólnie: `viewer` czyta, `editor` zmienia i decyduje, `admin` także ustawia produkt. Szczegóły są przy każdym
 procesie. Osoba bez roli w produkcie albo spoza organizacji zobaczy odmowę dostępu.
@@ -509,8 +511,10 @@ Na agendzie widać też, kto zadał pytanie (**asked by**), wszystkie odpowiedzi
 
 **Pokój w sprintdecku** (gdy administrator połączył pdi ze sprintdeckiem): przycisk **Open a room in sprintdeck** nad
 agendą otwiera pokój planowania, w którym każda sprawa z agendy to jedno zadanie z talią „Risk”, a Ty prowadzisz
-spotkanie. Sprintdeck poprosi o **Sign in with the suite**; potrzebna jest rola `member` w Sprintdecku (nadaje ją
-administrator organizacji). Link działa 50 minut. W pokoju zespół głosuje w ciemno i omawia rozbieżności.
+spotkanie. Sprintdeck poprosi o **Sign in with the suite**; potrzebna jest rola `member` w Sprintdecku w organizacji
+agendy (nadaje ją administrator organizacji). Pokój należy do tej organizacji i wchodzą do niego tylko jej
+członkowie z tą rolą (rozdział [Sprintdeck](#sprintdeck)). Link działa 50 minut. W pokoju zespół głosuje w ciemno i
+omawia rozbieżności.
 
 Po sesji kliknij w podsumowaniu pokoju (**Summary**) **Send results to DI Decision**. Wrócisz do pdi na stronę
 **Results from sprintdeck**, która pokazuje dla każdej sprawy ocenę końcową, głosy (ile osób na którą kartę, bez
@@ -1188,12 +1192,59 @@ wątku jeszcze nie działają.
 ## Sprintdeck
 
 Sprintdeck (`dbqm45/sprintdeck`) to planning poker z „Consensus Engine”: zespół głosuje ukrytymi kartami, a aplikacja
-pomaga zrozumieć rozbieżności i dojść do wspólnej decyzji. Ma też talię ryzyka.
+pomaga zrozumieć rozbieżności i dojść do wspólnej decyzji. Ma też talię ryzyka. Na serwerze suity działa pod
+`https://sprintdeck.<domena suity>/`. Interfejs jest po angielsku.
 
-Stan: MVP w budowie. Pokój można założyć anonimowo albo po **Sign in with the suite** (klient `sprintdeck`, rola
-`member`, bez e-maila). Z agendy „Discuss with team” w pdi pokój powstaje jednym przyciskiem (rozdział 10). Zadania
-poza tym dodaje się ręcznie, bez importu z Jiry. Uruchomienie lokalne: README repozytorium (`npm run dev`, baza w
-Dockerze).
+### Organizacje i dostęp
+
+Pokoje należą do organizacji suity, tak jak dane w innych produktach: firma widzi tylko swoje pokoje.
+
+- Do pokoju organizacji wchodzi tylko jej członek z rolą `member` w Sprintdecku, zalogowany przez **Sign in with the
+  suite**. Dla każdego innego pokój nie istnieje: link pokazuje „This room doesn't exist, or it belongs to an
+  organization you're not signed in to.”
+- Rolę nadaje administrator organizacji w konsoli administratora (**People** → **Grant** albo zaproszenie z rolą).
+  Odebrana rola przestaje działać przy następnym logowaniu, najpóźniej po 12 godzinach.
+- Na serwerze suity pokoju nie da się założyć bez logowania. Lokalnie, bez suity, Sprintdeck działa jak dawniej: pokój
+  bez konta, z linkiem.
+- Osoba bez roli widzi po logowaniu powód odmowy, np. „Your suite account has no role in Sprintdeck in any of your
+  organizations. Ask your administrator for the role member.”
+
+### Jak założyć pokój
+
+1. Otwórz stronę główną Sprintdecka i kliknij **Sign in with the suite**.
+2. Jeśli należysz do kilku organizacji, obok Twojej nazwy jest lista z ich nazwami: wybierz tę, dla której jest
+   spotkanie. Wybór zostaje w przeglądarce.
+3. W **Start a room** podaj **Room title**, **Your name** i talię (**Deck**). Pole **For** pokazuje organizację pokoju.
+4. **Create room**. Zostajesz prowadzącym (host). Gdy Sprintdeck pokaże **Save your host link**, kliknij **Copy host
+   link** i zachowaj go: pozwala przejąć rolę prowadzącego z innego urządzenia i jest pokazywany tylko raz.
+5. **Copy link** i wyślij link zespołowi. Działa tylko dla członków tej organizacji z rolą `member`.
+
+### Jak dołączyć
+
+1. Otwórz link od prowadzącego. Bez logowania Sprintdeck poprosi o **Sign in with the suite**.
+2. Ekran dołączenia pokazuje „A room of <organizacja>”, tytuł i kto już jest w pokoju. Podaj **Your name**, wybierz
+   **Voter** (głosujesz) albo **Observer** (tylko patrzysz) i kliknij **Join room**.
+
+### Sesja
+
+1. Prowadzący dodaje zadania (**Add an item to estimate**) i klika **Start voting**.
+2. Każdy wybiera kartę. Nikt nie widzi wartości, dopóki prowadzący nie kliknie **Reveal cards**.
+3. Po odkryciu Sprintdeck pokazuje rozkład głosów i pytania warte omówienia (**Questions**). Prowadzący zatwierdza
+   ocenę (**Estimate**, opcjonalnie **Decision note**), zaczyna nową rundę (**Re-vote**) albo pomija zadanie
+   (**Skip item**).
+4. **Summary** pokazuje wszystkie zadania z ocenami; **Copy as Markdown** i **Download CSV** zabierają je dalej.
+   **End session** kończy sesję.
+
+Pokój z agendy „Discuss with team” w DI Decision powstaje jednym przyciskiem w organizacji tej agendy, a wyniki wracają
+do DI Decision przyciskiem **Send results to DI Decision** w podsumowaniu (rozdział 10, krok 6).
+
+### Ograniczenia dziś
+
+- Nie ma gości spoza organizacji: zespół z innej firmy potrzebuje własnego pokoju w swojej organizacji.
+- Zadania dodaje się ręcznie albo z agendy DI Decision; importu z Jiry nie ma.
+- Pokój znika po 90 dniach bez aktywności. Usuwania wszystkich pokoi organizacji, która kończy pilot, jeszcze nie ma.
+
+Szczegóły techniczne (podpis organizacji, ustawienia serwera, testy): README repozytorium, sekcja „Organizacje”.
 
 ## Cała suita na jednym komputerze
 
