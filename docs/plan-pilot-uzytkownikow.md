@@ -78,9 +78,14 @@ jako organizacja domyślna dla istniejących danych, które migracja przypisuje 
 
 Kolejność, od najmniejszej pracy:
 1. **Sprintdeck**: pokoje i głosy oznaczone organizacją, polityki RLS w Supabase po organizacji z tokenu, pokój
-   z agendy DI Decision tylko w organizacji tej agendy.
+   z agendy DI Decision tylko w organizacji tej agendy. Zrobione 2026-12-23 (plan wielu organizacji w
+   dbqm45/sprintdeck, na serwerze).
 2. **DI Channels**: ustawienia, powiązania kanałów i połączenie z modelem (AN14) per organizacja; aplikacja Slack per
-   przestrzeń Slacka przypisana do jednej organizacji.
+   przestrzeń Slacka przypisana do jednej organizacji. Zrobione 2026-12-23 (dbqm45/di-channels
+   `docs/plan-wielodostepnosc.md`, kroki 1–8, na serwerze od DI Channels 0.1.23 i di-identity 0.1.51): jedna aplikacja
+   Slack suity z dystrybucją publiczną, administrator organizacji podłącza przestrzeń firmy z Admin Console (*Channels*
+   → **Connect Slack**); akcje do DI Definition i DI Decision działają tylko w `SUITE_ORGANIZATION`, dopóki te
+   aplikacje nie przejdą etapu 1.
 3. **DI Release Control**: kolumna organizacji w 9 tabelach (Prisma, migracja), filtr w każdym zapytaniu w jednym
    miejscu serwisu, poświadczenia usług i webhooki per organizacja, trasa SDK po poświadczeniu usługi.
 4. **DI Definition**: dokończenie przestrzeni roboczych per organizacja (tryb kont już przypisuje przestrzeń
@@ -172,4 +177,5 @@ etap 4 (z niego przychodzą prośby), potem etap 2, etap 5 (przynajmniej Getting
   w każdej aplikacji); przy pierwszej aplikacji z etapu 1.
 - Ile firm naraz w pilocie i czy serwer 8 GB wystarczy: po pierwszych firmach (`docker stats`).
 - Treść polityki prywatności i zasad pilota: właściciel (krok 2.2).
-- Czy DI Channels (Slack) ma osobną aplikację Slack per firma: przy przyjęciu pierwszej firmy, która chce Slacka.
+- ~~Czy DI Channels (Slack) ma osobną aplikację Slack per firma~~: rozstrzygnięte w planie DI Channels (decyzja 1:
+  jedna aplikacja suity z dystrybucją publiczną, przestrzeń firmy podłączana z konsoli).
