@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from pdi import agenda, consult, team_notify
+from pdi import agenda, consult, team_notify, waiting
 from pdi.inbox import Inbox
 from pdi.registry import Registry
 from pdi.waiting import ChannelsConfig
@@ -193,3 +193,29 @@ def test_tn06_the_agent_reads_the_digest_through_mcp(tmp_path: Path) -> None:
     out = result.structured_content
     assert out["approver"]["waiting"]["total"] == 1
     assert out["people"] == []
+
+
+def test_tn_org_every_message_names_the_organization_only_when_set(
+    store: consult.Consultations, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Krok 5 planu wielodostępności DI Channels: `organization` z `PDI_SUITE_ORGANIZATION`, w podpisanej treści."""
+    org = ChannelsConfig(url=CFG.url, secret=SECRET, console_url=CFG.console_url, organization="globex")
+    c = store.ask("evt-1", decider=OLA, asked=[ADM], options=["approved"], hours=4)
+    fake = FakeChannels()
+    team_notify.notify_asked(org, item("evt-1"), c, at="x", post=fake)
+    team_notify.notify_asked(CFG, item("evt-1"), c, at="x", post=fake)
+    assert fake.sent[0][2]["organization"] == "globex"  # FakeChannels sprawdził podpis treści z organizacją
+    assert "organization" not in fake.sent[1][2]
+
+    sent: list[bytes] = []
+    waiting.notify(org, item("evt-2"), at="x", post=lambda url, headers, body: sent.append(body) or 200)
+    assert json.loads(sent[0])["organization"] == "globex"
+    assert "organization" not in waiting.message(item("evt-2"), CFG)
+
+    monkeypatch.setenv("PDI_SUITE_ORGANIZATION", " globex ")
+    assert ChannelsConfig.from_env().organization == "globex"
+    monkeypatch.setenv("PDI_SUITE_ORGANIZATION", "")
+    assert ChannelsConfig.from_env().organization is None
+    monkeypatch.setenv("PDI_SUITE_ORGANIZATION", "Globex/x")
+    with pytest.raises(ValueError, match="PDI_SUITE_ORGANIZATION"):
+        ChannelsConfig.from_env()
