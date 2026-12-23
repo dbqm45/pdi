@@ -1395,6 +1395,11 @@ def _room_results_html(r: dict[str, Any] | None) -> str:
     )
 
 
+def _results_refused(e: sprintdeck.ResultsRefused) -> str:
+    """Strona odmowy dla wyników sprintdecka: powód słowami (`sprintdeck.refusal_text`)."""
+    return f"<h1>400</h1><p>These results cannot be attached: {_escape(sprintdeck.refusal_text(str(e)))}.</p>"
+
+
 def _room_results_preview(deps: Deps, results: dict[str, Any], *, decides: bool, d: str, s: str) -> str:
     """Podgląd wyników z linku sprintdecka przed zapisem: co trafi do których spraw, co zostanie pominięte."""
     open_items = {i["id"] for i in deps.inbox.items(status="open")}
@@ -3338,9 +3343,7 @@ def make_server(
                             now=clock(),
                         )
                     except sprintdeck.ResultsRefused as e:
-                        return self._html(
-                            400, f"<h1>400</h1><p>These results cannot be attached: {_escape(str(e))}.</p>"
-                        )
+                        return self._html(400, _results_refused(e))
                     decides = self.session is not None and self.session.access == "decide"
                     preview = _room_results_preview(
                         deps, results, decides=decides, d=params.get("d", ""), s=params.get("s", "")
@@ -3782,7 +3785,7 @@ def make_server(
                         sprintdeck.SprintdeckConfig.from_env(), one("d"), one("s"), now=clock()
                     )
                 except sprintdeck.ResultsRefused as e:
-                    return self._html(400, f"<h1>400</h1><p>These results cannot be attached: {_escape(str(e))}.</p>")
+                    return self._html(400, _results_refused(e))
                 open_items = {i["id"] for i in deps.inbox.items(status="open")}
                 deps.sprint_results.save(results, now=clock(), open_items=open_items)
                 self.send_response(303)

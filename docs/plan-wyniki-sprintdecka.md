@@ -53,3 +53,13 @@ agendę „Discuss with team” jako materiał do decyzji. Poprzedni krok: [`pla
   „High” z notatką; „Send results to DI Decision” → podgląd w pdi z obiema sprawami → „Attach to the agenda” → na
   agendzie „From the sprintdeck room (Risk, 1 round · open the room): Final: High · votes High × 1 · …” przy CHG-1 i
   „Not finished (pending)” przy CHG-2.
+
+## Organizacja pokoju (2026-12-23, sprintdeck `docs/plan-wielodostepnosc.md`, krok 4)
+
+- Wyniki mają `v: 2` i pole `org`. To organizacja pokoju, którą serwer sprintdecka czyta z bazy (`get_room_preview`)
+  tokenem prowadzącego, nie z przeglądarki. Pokój bez organizacji daje `org: null`.
+- Z `PDI_SUITE_ORGANIZATION` `verify_results` przyjmuje tylko `v: 2` z `org` równym tej organizacji. Inaczej odmawia
+  powodem `organization`, który konsola pokazuje słowami (`refusal_text`). Bez `PDI_SUITE_ORGANIZATION` organizacji
+  nie sprawdza.
+- Sprintdeck i pdi idą w jednym wdrożeniu (jeden PR w di-deploy z oboma tagami). Wyniki ze sprintdecka sprzed kroku 4
+  (`v: 1`) pdi z organizacją odrzuca, więc nie wdraża się nowego pdi bez nowego sprintdecka.

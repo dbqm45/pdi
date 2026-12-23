@@ -65,3 +65,14 @@ decyzja 5 (sesja na żywo z głosowaniem zostaje w sprintdecku, pdi daje do niej
   `adm.test` bez roli: komunikat „no role in Sprintdeck”, bez konta.
 - Poza zakresem: Next.js 16.4.3 zgłasza znaną podatność przy `next dev` i `next build` (także na `main` sprintdecka);
   aktualizacja osobnym PR.
+
+## Organizacja agendy (2026-12-23, sprintdeck `docs/plan-wielodostepnosc.md`, krok 4)
+
+- Z `PDI_SUITE_ORGANIZATION` link ma `v: 2` i pole `org` z aliasem tej organizacji, podpisane razem z resztą.
+  Sprintdeck zakłada pokój w tej organizacji (`create_room` z `p_organization`). Prowadzący bez roli `member` w niej
+  dostaje odmowę z nazwą organizacji.
+- Bez `PDI_SUITE_ORGANIZATION` (pdi lokalnie) link zostaje `v: 1` bez `org`. Sprintdeck do kroku 6 swojego planu
+  przyjmuje `v: 1` jako organizację swojego `SUITE_ORGANIZATION`. Na serwerze suity to ta sama organizacja co tutaj
+  (`di`), więc kolejność wdrożenia pdi i sprintdecka nie psuje linków.
+- Alias spoza wzoru (`[a-z0-9][a-z0-9-]{0,62}`) w `PDI_SUITE_ORGANIZATION` zatrzymuje `SprintdeckConfig.from_env()` z
+  komunikatem; tego samego wzoru pilnuje sprintdeck.

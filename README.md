@@ -592,6 +592,8 @@ Na stronie `/discuss` decydent (`editor`, `admin`) ma przycisk **Open a room in 
 agendy w części `#` adresu, podpisane HMAC-SHA256 i ważne 50 minut: tytuł, a w opisie zmiana, bramka, powody miejsca,
 opcje i odpowiedzi zespołu (do 30 spraw). Sprintdeck wymaga logowania przez suitę (klient `sprintdeck`, rola `member`)
 i zakłada pokój z talią „Risk”, w którym prowadzącym jest osoba z linku. Decyzję zapisuje się dalej tutaj, na agendzie.
+Z `PDI_SUITE_ORGANIZATION` link (`v: 2`) niesie też organizację (`org`): pokój powstaje w niej i tylko dla prowadzącego
+z rolą `member` w tej organizacji (sprintdeck `docs/plan-wielodostepnosc.md`, krok 4).
 
 **Wyniki z powrotem** ([plan](docs/plan-wyniki-sprintdecka.md)): każda sprawa w linku ma `ref` (identyfikator
 pozycji), który pokój zapamiętuje przy zadaniu. Po sesji prowadzący klika w sprintdecku „Send results to DI Decision”.
@@ -601,7 +603,9 @@ nazwisk), stan zgody, liczba rund i notatki. Strona pokazuje podgląd. Dopiero *
 `admin`, formularz z tej samej strony) zapisuje je w `sprintdeck-results/<pozycja>.json`. Sprawy zamknięte albo
 nieznane są pomijane i wymienione. Karta sprawy na `/discuss` pokazuje blok „From the sprintdeck room”, a
 `discussion_agenda` (MCP) daje go w polu `room`. To materiał do decyzji: decyzję dalej wpisuje człowiek. Tylko z
-logowaniem przez suitę; konsola loguje samą ścieżkę, bez zapytania.
+logowaniem przez suitę; konsola loguje samą ścieżkę, bez zapytania. Z `PDI_SUITE_ORGANIZATION` konsola przyjmuje tylko
+wyniki (`v: 2`) pokoju tej samej organizacji; wyniki innej organizacji, bez organizacji albo w starym formacie `v: 1`
+odrzuca słowami („the room belongs to another organization than this DI Decision”).
 
 ### „Escalate” w konsoli (DI Team T7, OM2)
 
