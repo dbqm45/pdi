@@ -4,13 +4,15 @@
 rejestrze jednej z nich niesie jej znacznik. Znacznik drugiej organizacji nie może pojawić się w odpowiedzi, na wyjściu
 procesu ani w wiadomości wychodzącej, a jej pliki nie mogą się zmienić.
 
-Krok 2 sprawdza warstwę wspólną: `pdi.tenancy`, rejestr i skrzynkę. Konsola, MCP i odbiornik: kroki 3, 4 i 6.
+Krok 2 sprawdza warstwę wspólną: `pdi.tenancy`, rejestr i skrzynkę. Krok 3: każdą stronę konsoli z eksportem i
+strumieniem zdarzeń oraz zapis z konsoli. MCP i odbiornik: kroki 4 i 6.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -18,12 +20,14 @@ from typing import Any
 
 import pytest
 
-from pdi import agent_audit, export, stats, tenancy
+from pdi import agent_audit, console, export, stats, tenancy
 from pdi.console import inbox_from_env
 from pdi.incidents import IncidentStore
 from pdi.problems import ProblemStore
 from pdi.registry import Registry
 from tests.conftest import draft
+from tests.test_console_organizations import Multi, roles
+from tests.test_console_suite import FakeIssuer
 from tests.test_inbox import gate_event
 from tests.test_incidents import opened
 from tests.test_problems import problem
@@ -192,3 +196,78 @@ def test_is07_one_organization_works_as_before(
         fill(registry, "x")
 
     assert sums(new.root) == sums(old.root) != {}
+
+
+# Każda strona konsoli (GET), z numerami, które istnieją w obu organizacjach. Nowa trasa bez wpisu tutaj nie przechodzi
+# `test_is10` (krok 3 planu).
+CONSOLE_PAGES = [
+    "/", "/board", "/now", "/discuss", "/discuss/results?d=x&s=y", "/inbox", "/inbox/evt-gate-1", "/gate/evt-gate-1",
+    "/problems", "/decisions", "/decisions?q=dostawy", "/decisions/DEC-1", "/decisions/export",
+    "/decisions/export?format=md", "/decisions/hints/stats", "/decisions/topics", "/review", "/connect", "/autonomy",
+    "/operating-model", "/ai", "/ai/changes", "/ai/log", "/flow", "/incidents", "/incidents/INC-1", "/value",
+    "/run-review", "/drafts", "/trace/CHG-12", "/trace/CHG-12/diff", "/sse/progress?change=CHG-12",
+]  # fmt: skip
+
+
+# Strony, które przy tych danych nie odpowiadają 200: stary adres pozycji przekierowuje, wyniki pokoju bez podpisu
+# i pliki zmiany bez klonu są odmową.
+OK = {"/inbox/evt-gate-1": (302,), "/discuss/results?d=x&s=y": (400,), "/trace/CHG-12/diff": (404,)}
+
+
+@pytest.fixture
+def both(tenants: tenancy.Tenants, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Konsola nad obiema organizacjami i osoba z rolą editor w każdej."""
+    app = Multi(tenants, FakeIssuer(), monkeypatch)
+    session = app.as_person(roles(acme=["editor"], globex=["editor"]))
+    yield app, session
+    app.close()
+
+
+@pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])
+def test_is08_no_console_page_shows_the_other_organization(
+    tenants: tenancy.Tenants, both: tuple[Multi, str], capfd: pytest.CaptureFixture[str], mine: str, other: str
+) -> None:
+    app, session = both
+    assert app.switch(session, mine)[0] == 303
+    before = sums(tenants.of(other).root)
+
+    for page in CONSOLE_PAGES:
+        status, _, body, _ = app.request("GET", page, cookie=session)
+        assert status in OK.get(page, (200,)), (page, status)
+        assert MARK[other] not in body, page
+    assert MARK[mine] in app.request("GET", "/decisions/DEC-1", cookie=session)[2]
+    assert MARK[mine] in app.request("GET", "/decisions/export?format=md", cookie=session)[2]
+
+    assert sums(tenants.of(other).root) == before
+    out = capfd.readouterr()
+    assert MARK[other] not in out.out + out.err
+
+
+@pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])
+def test_is09_a_decision_in_the_console_stays_in_its_organization(
+    tenants: tenancy.Tenants, both: tuple[Multi, str], sent: list[str], mine: str, other: str
+) -> None:
+    app, session = both
+    app.switch(session, mine)
+    before = sums(tenants.of(other).root)
+    sent.clear()
+    item = inbox_from_env(tenants.of(mine)).get("evt-gate-1")
+    form = {"t": "", "loaded_at": item["received_at"], "statement": f"Zgoda {MARK[mine]}", "why": "Bo tak.",
+            "outcome": "approved", "org": mine}  # fmt: skip
+
+    status, _, body, _ = app.request("POST", "/inbox/evt-gate-1/decide", cookie=session, form=form)
+
+    assert status == 200 and MARK[other] not in body
+    assert inbox_from_env(tenants.of(mine)).get("evt-gate-1")["status"] == "decided"
+    assert inbox_from_env(tenants.of(other)).get("evt-gate-1")["status"] == "open"
+    assert sums(tenants.of(other).root) == before
+    assert not [s for s in sent if MARK[other] in s]
+    if mine == "globex":
+        assert sent == []  # globex nie ma połączeń, więc nic nie wychodzi
+
+
+def test_is10_the_table_lists_every_console_page() -> None:
+    source = Path(console.__file__).read_text(encoding="utf-8")
+    literal = set(re.findall(r'(?<![.\w])path == "(/[^"]*)"', source)) - {"/login", "/callback"}
+    listed = {page.split("?")[0] for page in CONSOLE_PAGES}
+    assert literal - listed == set()

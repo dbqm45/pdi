@@ -114,7 +114,7 @@ def _send(
 
 def _link(config: waiting.ChannelsConfig, page: str) -> dict[str, str]:
     """Link do strony konsoli, nigdy z tokenem sesji (token nie może trafić do komunikatora)."""
-    return {"url": f"{config.console_url.rstrip('/')}/{page}"} if config.console_url else {}
+    return {"url": f"{config.console_url.rstrip('/')}/{page}{config.console_query}"} if config.console_url else {}
 
 
 def asked_message(item: dict[str, Any], c: dict[str, Any], config: waiting.ChannelsConfig) -> dict[str, Any]:

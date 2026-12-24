@@ -22,7 +22,7 @@ from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import Browser, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
-from pdi import console
+from pdi import console, tenancy
 from pdi.dispatch import DispatchConfig
 from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
@@ -33,6 +33,7 @@ from tests.conftest import draft
 from tests.test_ai_views import seed_ai
 from tests.test_ask_team import people
 from tests.test_console import TOKEN, _problem_draft, _seed_runs, _write_change, _write_inbox_gate
+from tests.test_console_organizations import Multi, roles
 from tests.test_console_suite import APPS, Console, FakeIssuer, StubApps, _person
 from tests.test_incidents import opened
 
@@ -565,3 +566,56 @@ def test_a_gate_is_decided_from_the_page_under_the_content_security_policy(
     finally:
         opened.page.context.close()
         server.shutdown()
+
+
+@pytest.fixture(scope="module")
+def organizations(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Suite]:
+    """Konsola nad dwiema organizacjami (wielodostępność, krok 3) z listą aplikacji: przełącznik obok menu suity."""
+    root = tmp_path_factory.mktemp("organizations")
+    (root / "registries").mkdir()
+    tenants = tenancy.Tenants(Registry(root / "registry", organization="acme"), root / "registries")
+    _sample(tenants.default)
+    _sample(tenants.create("globex"))
+    patch = pytest.MonkeyPatch()
+    app = Multi(tenants, FakeIssuer(), patch)
+    try:
+        session = app.as_person(roles(acme=["editor"], globex=["viewer"]))
+        yield Suite(Site(app.site, cookies={"ola": session}), app)
+    finally:
+        app.close()
+        patch.undo()
+
+
+@pytest.mark.parametrize("size", VIEWPORTS)
+def test_the_organization_switcher_opens_passes_wcag_and_switches(
+    browser: Browser, organizations: Suite, size: str
+) -> None:
+    """Przełącznik to `<details>` bez skryptu z formularzem na organizację; otwarty mieści się w oknie i przechodzi
+    axe, a wybór drugiej organizacji pokazuje jej nazwę i rolę osoby w niej."""
+    opened = _open(browser, organizations.site.url("/inbox"), size, organizations.site.cookies["ola"])
+    try:
+        page = opened.page
+        toggle = page.locator("details.dd-orgs > summary")
+        box = toggle.bounding_box()
+        assert box is not None and box["height"] >= 24  # cel dotyku, WCAG 2.5.8
+        listing = page.locator("details.dd-orgs .dis-pop")
+        assert not listing.is_visible()
+        toggle.click()
+        assert listing.is_visible()
+        assert listing.locator('[aria-current="true"]').inner_text() == "acme"
+        menu_box = listing.bounding_box()
+        width = page.evaluate("() => document.documentElement.clientWidth")
+        assert menu_box is not None and menu_box["x"] >= 0 and menu_box["x"] + menu_box["width"] <= width + 1
+        _shot(page, f"suite-organizations-{size}")
+        assert _sideways(page) == "" and _violations(page) == [] and opened.errors == []
+        listing.get_by_role("button", name="globex").click()
+        page.wait_for_load_state("load")
+        assert page.locator(".dis-ws__name").inner_text() == "globex"
+        assert page.locator(".dis-sidebar__user-role").inner_text() == "Viewer"
+        assert _violations(page) == [] and opened.errors == []
+        page.locator("details.dd-orgs > summary").click()
+        page.locator("details.dd-orgs .dis-pop").get_by_role("button", name="acme").click()
+        page.wait_for_load_state("load")
+        assert page.locator(".dis-ws__name").inner_text() == "acme"
+    finally:
+        opened.page.context.close()

@@ -99,7 +99,7 @@ def similar(
                 "decided_at": str(current.get("decided_at") or ""),
                 "project": current.get("project"),
                 "matched": code or words,
-                "url": _console(f"/decisions/{current['id']}"),
+                "url": _console(f"/decisions/{current['id']}", registry),
             },
         )
     ranked = sorted(found.values(), key=lambda kv: (kv[0], kv[1]["decided_at"]), reverse=True)

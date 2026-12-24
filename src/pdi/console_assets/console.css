@@ -169,6 +169,12 @@ form.dd-inline { display: inline; margin: 0; }
 /* A row of the Connected section without an address to manage it: text, not a link. */
 .dis-snav.dd-snav-text:hover { background: none; }
 .dd-shell-form { margin: 0; }
+/* Przełącznik organizacji obok menu suity (wielodostępność, krok 3): lista pod przyciskiem, prawą krawędzią do niego. */
+.dd-orgs > summary { gap: 6px; }
+.dd-orgs > .dis-pop { left: auto; right: 0; min-width: 220px; max-width: calc(100vw - 40px); }
+.dd-org-form { margin: 0; }
+.dd-org-form .dis-snav { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.dd-org-form .dis-snav:hover { background: var(--hover); }
 /* A viewer reads: the decision forms are not shown (the server refuses them anyway, 403). */
 .dd-read-only form[action*="/decide"], .dd-read-only form[action*="/triage"], .dd-read-only form[action*="/stale"] { display: none; }
 /* A page outside the shell: an error before sign-in or without the address token. */
