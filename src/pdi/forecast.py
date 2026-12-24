@@ -191,12 +191,12 @@ def _count(n: int, one: str, few: str, many: str) -> str:
     return f"{n} {few if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else many}"
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """`pdi-forecast`: wynik prognoz dostarczonych zmian i nowa próba nieudanych (z crona raz dziennie)."""
     from pdi import tenancy  # importuje ten moduł, tak jak skrzynka
     from pdi.inbox import Inbox
 
-    registry = tenancy.default()
+    registry = tenancy.command("pdi-forecast", argv=argv)
     inbox = Inbox(registry, shipscope=tenancy.connections(registry).shipscope)
     json.dump({"settled": inbox.settle_forecasts()}, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")

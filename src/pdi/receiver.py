@@ -406,7 +406,9 @@ def main() -> None:
         names = ", ".join([*(var for var, _ in SENDERS.values()), "PDI_FORM_TOKEN"])
         raise SystemExit(f"Brak sekretu podpisu ani tokenu formularza — ustaw co najmniej jedną zmienną: {names}.")
     try:
-        registry = tenancy.Tenants.from_env().default
+        tenants = tenancy.Tenants.from_env()
+        tenants.check()  # pliki połączeń otwierają się, żaden sekret się nie powtarza (krok 5)
+        registry = tenants.default
     except RuntimeError as e:
         raise SystemExit(str(e)) from e
     host = os.environ.get("PDI_RECEIVER_HOST", DEFAULT_HOST)

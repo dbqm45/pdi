@@ -187,13 +187,18 @@ instalację można wdrożyć: czego jeszcze nie ma, to jest odmową, a nie danym
      biorą rejestr organizacji wołającego. Token osobisty sprawdzany jest w pliku każdej organizacji i należy do tej,
      w której leży; `PDI_PERSONAL_TOKENS_FILE` dotyczy tylko organizacji domyślnej (bez tego tokeny wszystkich firm
      trafiłyby do jednego pliku). `tests/test_isolation.py` ma tabelę wszystkich narzędzi MCP i tras `/api/v1`.
-5. **Połączenia i sekrety per organizacja** (decyzje 6 i 7).
+5. **Połączenia i sekrety per organizacja** (decyzje 6 i 7). Zrobione (2026-12-24).
    - `tenancy.py`, nowy `connections.py`, `records.py`, `impact.py`, `notify.py`, `dispatch.py`, `change_files.py`,
      `suite_model.py`, `waiting.py`, `team_notify.py`, `forecast.py`, `stats.py`.
    - Polecenia (`pdi-records`, `pdi-deadlines`, `pdi-digest`, `pdi-impact-review`, `pdi-forecast`, `pdi-stats`) dostają
      `--organization`; bez niego działają na organizacji domyślnej.
    - Testy: plik jednej firmy skopiowany do drugiej się nie otwiera; sekret nie trafia do logu, na stronę ani do gita;
      ten sam sekret w dwóch organizacjach jest odrzucany przy zapisie i przy starcie.
+   - Jak zrobione: `pdi.connections` (plik, szyfr, `pdi-records connections show|set|unset|check`); `tenancy.Connections`
+     czyta go dla organizacji innej niż domyślna, a `Tenants.check` przy starcie konsoli, odbiornika i MCP. Fazy:
+     `DispatchConfig` z repozytorium organizacji i aplikacją GitHub suity, bez `PDI_GITHUB_TOKEN`; pliki zmiany
+     (`tenancy.Connections.files`) tak samo. Pamięć połączenia z modelem (`suite_model`) per organizacja przechodzi
+     do kroku 6 razem z trasą `/model` odbiornika, jedynym miejscem, które go używa.
 6. **Odbiornik i kontrakt** (decyzje 5 i 8; potrzebny numer kontraktu).
    - `receiver.py`, `inbox.py`, `agent_audit.py`, `agents_pause.py`, `suite_connections.py`, `suite_operating_model.py`,
      `suite_model.py`, `contract/`, `tools/contract-pin.json`.

@@ -203,7 +203,7 @@ def test_gm24_pdi_stats_shows_the_guardian(
     assert summary["guardian"]["rated"] == 30 and summary["guardian"]["stopped"] is not None
 
     monkeypatch.setenv("PDI_REGISTRY_PATH", str(registry.root))
-    stats.main()
+    stats.main([])
     out = capsys.readouterr().out
     assert "Strażnik założeń" in out and "trafność 0%" in out and "tryb tylko-log" in out
 

@@ -411,3 +411,33 @@ def test_is13_the_table_lists_every_mcp_tool(tenants: tenancy.Tenants) -> None:
 
     names = {t.name for t in anyio.run(lambda: super(_PdiServer, server).list_tools())}
     assert names - set(MCP_TOOLS) == set()
+
+
+def test_is14_each_organization_sends_only_through_its_own_connections(
+    tenants: tenancy.Tenants, sent: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Krok 5: globex ma własne połączenia z pliku; jej wiadomości nie idą połączeniami acme, i odwrotnie."""
+    import base64
+
+    from pdi import connections
+
+    monkeypatch.setenv(connections.KEY_ENV, base64.b64encode(b"k" * 32).decode())
+    store = tenants.store("globex")
+    store.set("channels", {"url": "https://channels.znacznikglobex.example"}, {"secret": "znacznikglobex-channels"})
+    store.set("notify", {"url": "https://definition.znacznikglobex.example"}, {"secret": "znacznikglobex-def"})
+    tenants.check()
+    sent.clear()
+
+    globex = inbox_from_env(tenants.of("globex"))
+    globex.receive(gate_event("evt-gate-3", change="CHG-14"))
+    globex.decide("evt-gate-1", draft(statement=f"Zgoda {MARK['globex']}"), outcome="approved")
+    globex.check_deadlines()
+    assert sent, "globex ma teraz własne połączenia, więc jej zdarzenia próbowały wyjść"
+    assert not [s for s in sent if MARK["acme"] in s]
+    assert all("znacznikglobex.example" in s.split(" ", 1)[0] for s in sent)
+
+    sent.clear()
+    acme = inbox_from_env(tenants.default)
+    acme.receive(gate_event("evt-gate-3", change="CHG-14"))
+    acme.check_deadlines()
+    assert sent and not [s for s in sent if MARK["globex"] in s]

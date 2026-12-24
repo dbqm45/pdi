@@ -53,7 +53,7 @@ def test_cli_prints_summary(
     registry_at(tmp_path, datetime(2026, 10, 26, 9, tzinfo=UTC)).record(make_draft())
     monkeypatch.setenv("PDI_REGISTRY_PATH", str(tmp_path))
 
-    main()
+    main([])
 
     out = capsys.readouterr().out
     assert "2026-W44: 1" in out

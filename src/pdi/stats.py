@@ -183,8 +183,8 @@ def _run_review_lines(r: dict[str, Any]) -> list[str]:
     ]
 
 
-def main() -> None:
-    registry = tenancy.default()
+def main(argv: list[str] | None = None) -> None:
+    registry = tenancy.command("pdi-stats", argv=argv)
     s = summarize(registry, shipscope=tenancy.connections(registry).shipscope)
     print(f"Razem: {s['total']} (zastąpione: {s['superseded']})")
     print("Zapisy w tygodniu (W1: cel ≥ 5):")

@@ -376,7 +376,9 @@ class Organizations:
             if found is None:
                 registry = self.tenants.of(alias)
                 links = tenancy.connections(registry)
-                found = Deps(registry, checkout=None, inbox=inbox_from_env(registry), dispatch=links.dispatch)
+                found = Deps(
+                    registry, checkout=None, inbox=inbox_from_env(registry), files=links.files, dispatch=links.dispatch
+                )
                 found.shown_key = self.default.shown_key
                 self._found[alias] = found
         return found
@@ -4849,6 +4851,7 @@ def sessions_file(path: Path) -> Path:
 def main() -> None:
     try:
         tenants = tenancy.Tenants.from_env()
+        tenants.check()  # pliki połączeń otwierają się, żaden sekret się nie powtarza (krok 5)
     except RuntimeError as e:
         raise SystemExit(str(e)) from e
     registry = tenants.default

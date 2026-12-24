@@ -424,13 +424,13 @@ def send_digests(
     return out
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """`pdi-digest`: dzienne skróty do Slacka (z crona w dni robocze tuż przed 8:00)."""
     import sys
 
     from pdi import tenancy
 
-    registry = tenancy.default()
+    registry = tenancy.command("pdi-digest", argv=argv)
     json.dump(
         {"digests": send_digests(registry, tenancy.connections(registry).channels)},
         sys.stdout,
