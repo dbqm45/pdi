@@ -302,12 +302,12 @@ def _get(url: str, headers: dict[str, str]) -> tuple[int, bytes]:
         return int(e.code), b""
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """`pdi-impact-review`: otwiera oceny skutku, których termin minął (do uruchamiania z crona raz dziennie)."""
     from pdi import tenancy  # importuje ten moduł, tak jak skrzynka
     from pdi.inbox import Inbox
 
-    registry = tenancy.default()
+    registry = tenancy.command("pdi-impact-review", argv=argv)
     inbox = Inbox(registry, shipscope=tenancy.connections(registry).shipscope)
     opened = inbox.open_due_reviews()
     report = [{"id": i["id"], "change": i["change"], "verdict": i["draft"]["verdict"]} for i in opened]

@@ -1297,6 +1297,8 @@ def main(argv: list[str] | None = None) -> None:
         )
     try:
         tenants: tenancy.Tenants | None = tenancy.Tenants.from_env()
+        if tenants is not None:
+            tenants.check()  # pliki połączeń otwierają się, żaden sekret się nie powtarza (krok 5)
     except tenancy.TenancyError as e:
         raise SystemExit(str(e)) from e  # sprzeczne ustawienia organizacji zatrzymują start
     except RuntimeError:

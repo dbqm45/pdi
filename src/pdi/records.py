@@ -26,6 +26,11 @@
 - `hints` — decyzje związane z prośbą, tekst prośby ze stdin (P2, docs/plan-przegladanie-decyzji.md; JSON).
 - `review` — obowiązujące decyzje do przeglądu z powodami i progami (P5, DP4; JSON).
 - `export` — stan decyzji projektu: obowiązujące według obszaru z historią (P7; Markdown albo JSON).
+- `connections show|set|unset|check` — połączenia organizacji innej niż domyślna (docs/plan-wielodostepnosc.md,
+  krok 5): `show --organization A` (sekrety tylko jako „set”), `set CONNECTION --organization A [--field pole=wartość
+  …] [--secret POLE < plik] [--random POLE]`, `unset CONNECTION --organization A`, `check` (każdy plik otwiera się
+  kluczem `PDI_CONNECTIONS_KEY`, żaden sekret się nie powtarza; kod 1 przy problemie).
+- Każde polecenie przyjmuje `--organization A`: rejestr tej organizacji; bez niego organizacja domyślna.
 - `guardian pending|log|measures|resume` — strażnik założeń (docs/plan-straznik-zalozen.md): sygnały czekające na
   ocenę modelu z decyzjami-kandydatami, wszystkie oceny z logu strażnika, miary (trafność, szum, obciążenie) albo
   wznowienie po zatrzymaniu z DM9 (`--reason`), jako JSON (`pdi.guardian`; DM8: hook i komenda).
@@ -53,6 +58,7 @@ from pdi import (
     session_inbox,
     tenancy,
 )
+from pdi import connections as stored
 from pdi import export as decisions_state
 from pdi.inbox import Inbox
 from pdi.registry import SUITE_APPS, InvalidDecision, Registry
@@ -127,8 +133,24 @@ def main(argv: list[str] | None = None) -> None:
     state = sub.add_parser("export", help="stan decyzji projektu: obowiązujące według obszaru z historią (P7)")
     state.add_argument("--project", help="projekt (z decyzjami ogólnymi); bez — wszystkie")
     state.add_argument("--format", choices=decisions_state.FORMATS, default="md")
+    links = sub.add_parser(
+        "connections", help="połączenia organizacji innej niż domyślna (krok 5): show, set, unset, check"
+    )
+    links.add_argument("action", choices=["show", "set", "unset", "check"])
+    links.add_argument("connection", nargs="?", choices=sorted(stored.KINDS), help="set, unset: które połączenie")
+    links.add_argument("--field", action="append", default=[], help="set: pole=wartość (adres, nazwa); puste usuwa")
+    links.add_argument("--secret", help="set: pole sekretu, którego wartość idzie przez stdin (jedna linia)")
+    links.add_argument("--random", help="set: pole sekretu do wylosowania; wartość pokazana raz na wyjściu")
+    for each in sub.choices.values():
+        each.add_argument("--organization", help=tenancy.ORGANIZATION_HELP)
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
-    registry = tenancy.default()
+    if args.command == "connections":
+        _connections(parser, args)
+        return
+    try:
+        registry = tenancy.for_command(args.organization)
+    except tenancy.UnknownOrganization as e:
+        parser.exit(2, f"✗ {e}\n")
     if args.command == "export":
         if args.format == "json":
             print(json.dumps(decisions_state.state(registry, project=args.project), ensure_ascii=False))
@@ -224,6 +246,66 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {path}")
     if result.get("warning"):
         print(result["warning"], file=sys.stderr)
+
+
+def _connections(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """`connections`: plik połączeń organizacji (`pdi.connections`). Sekretów nigdy nie wypisuje, poza losowanym raz."""
+    try:
+        tenants = tenancy.Tenants.from_env()
+    except RuntimeError as e:
+        parser.exit(2, f"✗ {e}\n")
+    if args.action == "check":
+        try:
+            tenants.check()
+        except tenancy.TenancyError as e:
+            parser.exit(1, f"✗ {e}\n")
+        print(json.dumps({"ok": True, "organizations": len(tenants.existing())}))
+        return
+    if not args.organization:
+        parser.exit(2, "✗ podaj --organization: organizacja domyślna bierze połączenia ze zmiennych środowiska\n")
+    try:
+        store = tenants.store(args.organization)
+        if args.action == "show":
+            print(json.dumps(store.described(), ensure_ascii=False, indent=2))
+            return
+        if not args.connection:
+            parser.exit(2, "✗ podaj połączenie, np. channels\n")
+        if args.action == "unset":
+            print(json.dumps({"removed": store.remove(args.connection)}))
+            return
+        plain = {}
+        for item in args.field:
+            name, sep, value = item.partition("=")
+            if not sep:
+                parser.exit(2, f"✗ --field {name}: pole=wartość\n")
+            plain[name] = value
+        if args.secret and args.random:
+            parser.exit(2, "✗ --secret albo --random, nie oba\n")
+        hidden: dict[str, str] = {}
+        drawn = None
+        if args.secret:
+            hidden[args.secret] = sys.stdin.readline().rstrip("\r\n")
+        if args.random:
+            drawn = stored.random_secret()
+            hidden[args.random] = drawn
+        before = store.path.read_bytes() if store.path.exists() else None
+        store.set(args.connection, plain, hidden)
+        try:
+            tenants.check()  # ten sam sekret w dwóch organizacjach: zapis jest cofany
+        except tenancy.TenancyError:
+            if before is None:
+                store.path.unlink(missing_ok=True)
+            else:
+                store.path.write_bytes(before)
+            raise
+    except (tenancy.TenancyError, stored.ConnectionsError) as e:
+        parser.exit(1, f"✗ {e}\n")
+    except tenancy.UnknownOrganization as e:
+        parser.exit(2, f"✗ {e}\n")
+    answer: dict[str, object] = {"set": args.connection, "fields": sorted([*plain, *hidden])}
+    if drawn is not None:
+        answer["secret"] = drawn  # jedyny raz: przekaż go nadawcy albo odbiorcy po drugiej stronie
+    print(json.dumps(answer, ensure_ascii=False))
 
 
 def _catalog(parser: argparse.ArgumentParser, registry: Registry, action: str, change: str | None) -> None:

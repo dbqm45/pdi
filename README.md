@@ -848,6 +848,17 @@ docker compose up -d --build
   bieżącej). Token osobisty należy do organizacji, w której go wydano, i leży w jej rejestrze;
   `PDI_PERSONAL_TOKENS_FILE` dotyczy tylko organizacji domyślnej. Konto usługowe czyta organizację z claimu
   `organization`, a bez niego organizację domyślną.
+- **Połączenia innych organizacji** (krok 5 tego planu): organizacja domyślna bierze je ze zmiennych, jak dotąd.
+  Inna ma je w `<rejestr>/.console/connections.json` (0600, poza gitem): adresy jawne, sekrety zaszyfrowane AES-GCM
+  kluczem `PDI_CONNECTIONS_KEY` (32 losowe bajty w base64, np. `openssl rand -base64 32`; bez kopii klucza
+  połączeń nie da się odczytać, więc trzymaj ją osobno od kopii danych). Ustawia je operator:
+  `pdi-records connections set channels --organization globex --field url=https://… --secret secret < plik`
+  (albo `--random secret`: wartość pokazana raz), `show` (sekrety jako „set”), `unset`, `check`. Ten sam sekret
+  w dwóch organizacjach, także w zmiennych domyślnej, jest odrzucany przy zapisie i zatrzymuje start konsoli,
+  odbiornika i MCP; tak samo plik, który nie otwiera się kluczem. Fazy tf innej organizacji idą przez jej
+  repozytorium uruchomień (`dispatch`, pole `repo`) z tokenem aplikacji GitHub suity; `PDI_GITHUB_TOKEN` działa tylko
+  w organizacji domyślnej. `pdi-records`, `pdi-deadlines`, `pdi-digest`, `pdi-impact-review`, `pdi-forecast`
+  i `pdi-stats` przyjmują `--organization <alias>`; bez niego działają na organizacji domyślnej.
 - **Rejestr:** wolumin; z katalogiem `.git` każdy zapis jest commitem (obraz ma `git`), bez niego zwykłe pliki.
   Kopię zapasową woluminu robi host.
 - **Konsola za proxy (DA4 krok 1, [plan](docs/plan-da4-konsola-uslugi.md)):** usługa `console` (`pdi-console`).

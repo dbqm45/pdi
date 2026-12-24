@@ -242,7 +242,7 @@ def notify(
     return {**result, **sent}
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """`pdi-deadlines`: przypomnienia i skutki terminów otwartych pozycji (do uruchamiania z crona co godzinę)."""
     import json
     import sys
@@ -250,7 +250,7 @@ def main() -> None:
     from pdi import tenancy  # importuje ten moduł, tak jak skrzynka
     from pdi.inbox import Inbox
 
-    registry = tenancy.default()
+    registry = tenancy.command("pdi-deadlines", argv=argv)
     done = Inbox(registry, channels=tenancy.connections(registry).channels).check_deadlines()
     stages_done = [{k: d[k] for k in ("item", "change", "stage")} for d in done]
     json.dump({"stages": stages_done}, sys.stdout, ensure_ascii=False)
