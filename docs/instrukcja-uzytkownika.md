@@ -94,6 +94,27 @@ procesie. Osoba bez roli w produkcie albo spoza organizacji zobaczy odmowę dost
 Produkty dostają tylko to, czego potrzebują: e-mail osoby trafia wyłącznie do DI Channels i konsoli administratora.
 Pozostałe znają Cię po identyfikatorze i wyświetlanej nazwie.
 
+### Kilka organizacji w DI Decision
+
+Gdy instalacja obsługuje kilka firm, każda organizacja ma w DI Decision własne decyzje, skrzynkę, zgłoszenia,
+incydenty i połączenia. Osoba z jednej organizacji nie widzi niczego z drugiej, a te same numery (`DEC-1`, `PRB-1`)
+mogą istnieć w obu. Rola w DI Decision jest nadawana osobno w każdej organizacji.
+
+- **Konsola:** pracujesz w jednej organizacji naraz. Na start jest organizacja instalacji, jeśli masz w niej rolę,
+  inaczej pierwsza według nazwy. Nazwa bieżącej jest na górze menu bocznego. Masz rolę w kilku? W pasku górnym, obok
+  ikony siatki, jest przycisk **Organization**: wybierz inną i strona otworzy się w niej, z Twoją rolą w tej
+  organizacji. Po pierwszym wdrożeniu tej zmiany wszyscy logują się jeden raz ponownie.
+- **Stara karta:** formularz otwarty przed przełączeniem nie zapisze się w innej organizacji. Zobaczysz komunikat
+  „This page belongs to another organization…”; otwórz stronę ponownie.
+- **Linki w wiadomościach** (Slack, powiadomienia) mają na końcu `?org=<nazwa>`. Jeśli link jest z innej Twojej
+  organizacji, konsola pokaże przycisk **Switch to <nazwa>**; link z organizacji, w której nie masz roli, prowadzi
+  do „No such page”.
+- **Narzędzia z MCP (Claude Code, Cursor …):** token z rolą w jednej organizacji działa od razu. Gdy masz rolę w kilku,
+  narzędzie musi zalogować się dla jednej. Strona **Connect** w konsoli pokazuje gotową konfigurację dla organizacji
+  bieżącej (w Claude Code `claude mcp add-json pdi '{… "oauth": {"scopes": "openid organization:<nazwa>"}}'`).
+  Bez tego pdi odmówi z instrukcją zamiast zgadywać, w której firmie zapisać.
+- **Tokeny osobiste** działają tylko w organizacji, w której je wydano (strona Connect tej organizacji).
+
 ## Administracja organizacji
 
 Dla administratora organizacji (rola `di-admin:admin`). Konsola: `http://127.0.0.1:3200/admin`, adres strony
