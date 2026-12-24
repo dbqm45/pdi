@@ -1,6 +1,6 @@
 # DI Decision dla wielu firm (wielodostępność): plan
 
-Stan: 2026-12-24, plan do przyjęcia; decyzje niżej to rekomendacje. Źródło:
+Stan: 2026-12-24, plan przyjęty: decyzje 1–9 właściciel potwierdził zgodnie z rekomendacjami tego dnia. Źródło:
 [`plan-pilot-uzytkownikow.md`](plan-pilot-uzytkownikow.md), decyzja 5 i etap 1, punkt 5. Ta sama praca w innych
 aplikacjach: dbqm45/evdt-shipscope-flags i dbqm45/di-channels, w obu `docs/plan-wielodostepnosc.md`.
 
@@ -87,7 +87,7 @@ i `viewer` w `globex`, dwa przebiegi z tym samym wynikiem; konto usługowe w obu
 [py2]: https://docs.python.org/3/library/threading.html
 [py3]: https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread
 
-## Decyzje (rekomendacje, do potwierdzenia przez właściciela)
+## Decyzje (przyjęte 2026-12-24)
 
 1. **Rejestr to katalog na organizację; dzisiejszego nie przenosimy.**
    - Organizacja domyślna (`PDI_SUITE_ORGANIZATION`) ma rejestr pod `PDI_REGISTRY_PATH`, w tym samym miejscu co dziś.

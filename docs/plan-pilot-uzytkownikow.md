@@ -95,7 +95,7 @@ Kolejność, od najmniejszej pracy:
    z organizacji tokenu) w konsoli, odbiorniku i MCP; skrzynka, operating model, katalog usług, incydenty i Run review
    per rejestr; połączenia z ShipScope, DI Definition i tf per organizacja. Największa praca, ale dane firm leżą wtedy
    w osobnych rejestrach.
-   Plan krok po kroku: [`plan-wielodostepnosc.md`](plan-wielodostepnosc.md) (2026-12-24, do przyjęcia).
+   Plan krok po kroku: [`plan-wielodostepnosc.md`](plan-wielodostepnosc.md) (przyjęty 2026-12-24).
 6. **DI Quality**: projekty przypisane do organizacji (sprawdzić w pierwszym kroku, czy już nie są).
 7. **DI Identity**: przegląd, czego potrzebuje administrator firmy bez właściciela suity (zaproszenia, role, aplikacje
    włączone, połączenie z modelem); brakujące samoobsługowe kroki do Admin Console.
