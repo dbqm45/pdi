@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import UTC, date
-from typing import Any, Literal, NotRequired
+from typing import Any, Literal, NotRequired, cast
 
 import uvicorn
 from mcp.server.apps import Apps, client_supports_apps
@@ -266,7 +266,8 @@ class _AuthorizedServer(_PdiServer):
         config: mcp_auth.McpAuthConfig,
         http: Http | None,
         apps: Apps,
-        personal: Callable[[], personal_tokens.PersonalTokens | None] | None = None,
+        personal: Callable[[], Iterable[tuple[str, personal_tokens.PersonalTokens]]] | None = None,
+        has: mcp_auth.Has = None,
     ) -> None:
         super().__init__(
             "pdi",
@@ -281,6 +282,8 @@ class _AuthorizedServer(_PdiServer):
             ),
         )
         self.pdi_auth = config
+        self.pdi_has = has
+        self.pdi_personal = personal
 
     def streamable_http_app(self, *args: Any, **kwargs: Any) -> Starlette:
         """Aplikacja HTTP SDK z metadanymi zasobu ogłaszającymi `mcp_auth.SCOPES`.
@@ -301,7 +304,7 @@ class _AuthorizedServer(_PdiServer):
         token = get_access_token()
         if token is None or token.claims is None:
             return mcp_auth.Caller(sub="", name="", kind="person", access=None, reason="Sign in to the suite first.")
-        return mcp_auth.caller(token.claims, self.pdi_auth)
+        return mcp_auth.caller(token.claims, self.pdi_auth, self.pdi_has)
 
     def _allowed(self, who: mcp_auth.Caller, name: str, annotations: ToolAnnotations | None) -> bool:
         return mcp_auth.allowed(who, name, read_only=bool(annotations and annotations.read_only_hint))
@@ -334,12 +337,42 @@ def build_server(
     *,
     auth: mcp_auth.McpAuthConfig | None = None,
     http: Http | None = None,
+    tenants: Callable[[], tenancy.Tenants] | None = None,
 ) -> MCPServer:
+    """Serwer MCP pdi. Z `auth` (HTTP z tokenami suity) i `tenants` (rejestry innych organizacji, decyzja 4 planu
+    wielodostępności) narzędzie pracuje w rejestrze organizacji osoby z tokenu (`Caller.organization`)."""
+
     def open_registry() -> Registry:
+        who = mcp_auth.current_caller.get()
         try:
-            return registry()
+            if who is None or auth is None or tenants is None or who.organization in ("", auth.organization):
+                return registry()
+            return tenants().of(who.organization)
+        except tenancy.UnknownOrganization as e:
+            raise ToolError(str(e)) from e
         except RuntimeError as e:
             raise ToolError(str(e)) from e
+
+    def personal() -> list[tuple[str, personal_tokens.PersonalTokens]]:
+        """Pliki tokenów osobistych każdej organizacji z rejestrem (token należy do tej, w której leży)."""
+        default = auth.organization if auth is not None else ""
+        found = [(default, personal_tokens.PersonalTokens.for_registry(registry()))]
+        if tenants is not None:
+            found += [
+                (r.organization or "", personal_tokens.PersonalTokens.for_registry(r))
+                for r in tenants().existing()
+                if not r.is_default
+            ]
+        return found
+
+    def has(alias: str) -> bool:
+        if tenants is None:
+            return False
+        try:
+            found = tenants()
+            return found.root is not None and not found.of(alias).is_default
+        except (tenancy.UnknownOrganization, RuntimeError):
+            return False
 
     def card_decider(ctx: Context) -> dict[str, str]:
         """Kto kliknął w karcie: osoba z tokenu suity (HTTP) albo właściciel lokalnego pdi (stdio)."""
@@ -378,7 +411,7 @@ def build_server(
     server = (
         _PdiServer("pdi", instructions=INSTRUCTIONS, extensions=[apps])
         if auth is None
-        else _AuthorizedServer(auth, http, apps, lambda: personal_tokens.PersonalTokens.for_root(registry().root))
+        else _AuthorizedServer(auth, http, apps, personal, has)
     )
 
     def open_inbox() -> Inbox:
@@ -457,6 +490,7 @@ def build_server(
         except (InvalidDecision, DecisionNotFound, CannotSupersede) as e:
             raise ToolError(str(e)) from e
         console = (os.environ.get("PDI_CONSOLE_URL") or "").rstrip("/")
+        org = tenancy.link_query(open_registry())
         shown = entry["decision"]
         near = overlap.similar(open_registry(), shown, entry.get("supersedes"))
         return {
@@ -466,7 +500,7 @@ def build_server(
             # Dla karty MCP App: co człowiek zatwierdza (to samo, co konsola pokazuje przy szkicu).
             "draft": {k: shown[k] for k in _CARD_FIELDS if k in shown},
             "supersedes": entry.get("supersedes"),
-            "approve_url": f"{console}/drafts/{entry['id']}" if console else None,
+            "approve_url": f"{console}/drafts/{entry['id']}{org}" if console else None,
             # P4: podobne obowiązujące decyzje — człowiek wybiera w konsoli: zastąp, zapisz obok albo odrzuć.
             "similar": near,
             "next": f"Poproś człowieka o zatwierdzenie {entry['id']} w konsoli pdi (link albo `sdlc open` → Drafts) "
@@ -500,7 +534,8 @@ def build_server(
         except decision_topics.TopicRefused as e:
             raise ToolError(str(e)) from e
         console = (os.environ.get("PDI_CONSOLE_URL") or "").rstrip("/")
-        return {"proposal": proposal, "review_url": f"{console}/decisions/topics" if console else None}
+        org = tenancy.link_query(open_registry())
+        return {"proposal": proposal, "review_url": f"{console}/decisions/topics{org}" if console else None}
 
     @server.tool(annotations=_WRITE)
     def flag_contradiction(
@@ -526,10 +561,11 @@ def build_server(
         except overlap.ContradictionRefused as e:
             raise ToolError(str(e)) from e
         console = (os.environ.get("PDI_CONSOLE_URL") or "").rstrip("/")
+        org = tenancy.link_query(open_registry())
         return {
             "draft_id": draft_id,
             "contradiction": flagged,
-            "review_url": f"{console}/drafts/{draft_id}" if console else None,
+            "review_url": f"{console}/drafts/{draft_id}{org}" if console else None,
             "next": "Powiedz człowiekowi o sprzeczności z oboma cytatami; rozstrzyga on w konsoli pdi.",
         }
 
@@ -1255,26 +1291,30 @@ def main(argv: list[str] | None = None) -> None:
         config = mcp_auth.config_from_env(os.environ)
     except ValueError as e:
         raise SystemExit(str(e)) from e
-    try:
-        tenancy.Tenants.from_env()  # sprzeczne ustawienia organizacji zatrzymują start
-    except tenancy.TenancyError as e:
-        raise SystemExit(str(e)) from e
     if config is None:
         raise SystemExit(
             "pdi-mcp --http wymaga logowania przez suitę: ustaw PDI_SUITE_ISSUER i PDI_SUITE_ORGANIZATION."
         )
-    app = build_server(auth=config).streamable_http_app(
+    try:
+        tenants: tenancy.Tenants | None = tenancy.Tenants.from_env()
+    except tenancy.TenancyError as e:
+        raise SystemExit(str(e)) from e  # sprzeczne ustawienia organizacji zatrzymują start
+    except RuntimeError:
+        tenants = None  # bez PDI_REGISTRY_PATH: narzędzia odpowiedzą o brakującym rejestrze, jak dotąd
+    found = (lambda: tenants) if tenants is not None else None
+    server = build_server(auth=config, tenants=found)
+    app = server.streamable_http_app(
         stateless_http=True,
         json_response=True,
         host=config.listen,
         transport_security=config.transport_security(),
     )
 
-    # API do odczytu dla tf i DI Definition (DA4 krok 3): ten sam adres i ten sam token suity, tylko odczyt.
-    def personal() -> personal_tokens.PersonalTokens:
-        return personal_tokens.PersonalTokens.for_root(tenancy.default().root)
-
-    app.router.routes.extend(read_api.routes(config, mcp_auth.SuiteTokenVerifier(config, personal=personal)))
+    # API do odczytu dla tf i DI Definition (DA4 krok 3): ten sam adres i ten sam token suity, tylko odczyt; ta sama
+    # organizacja z tokenu co w narzędziach (decyzja 4).
+    authorized = cast(_AuthorizedServer, server)
+    verifier = mcp_auth.SuiteTokenVerifier(config, personal=authorized.pdi_personal)
+    app.router.routes.extend(read_api.routes(config, verifier, tenants=found))
     print(f"pdi MCP: {config.resource_url} (tokeny z {config.issuer})", file=sys.stderr)  # noqa: T201
     uvicorn.run(app, host=config.listen, port=config.port, log_level="warning", proxy_headers=False)
 

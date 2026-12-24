@@ -69,7 +69,14 @@ def _step(title: str, body: str) -> str:
     return f'<section class="dis-card dd-card"><h2>{_e(title)}</h2>{body}</section>'
 
 
-def connect_html(public: str | None, *, tool: str, token: str) -> str:
+def scopes(organization: str) -> str:
+    """Zakresy, które przypinają token klienta do jednej organizacji (decyzja 4 planu wielodostępności)."""
+    return f"openid organization:{organization}"
+
+
+def connect_html(public: str | None, *, tool: str, token: str, organization: str | None = None) -> str:
+    """Strona Connect. Z `organization` (osoba z rolą w kilku organizacjach) konfiguracja klienta przypina token do
+    tej organizacji: pdi odmawia tokenu z rolami w kilku, bo nie zgaduje, w której firmie zapisać."""
     url = server_url(public)
     q = f'<input type="hidden" name="t" value="{_e(token)}">' if token else ""
     chosen = tool_name(tool)
@@ -96,6 +103,20 @@ def connect_html(public: str | None, *, tool: str, token: str) -> str:
     else:
         cursor = json.dumps({"mcpServers": {"pdi": {"url": url}}}, indent=2)
         vscode = json.dumps({"servers": {"pdi": {"type": "http", "url": url}}}, indent=2)
+        claude_code = _code(f"claude mcp add --transport http pdi {url}")
+        if organization:
+            pinned = json.dumps({"type": "http", "url": url, "oauth": {"scopes": scopes(organization)}})
+            claude_code = _code(f"claude mcp add-json pdi '{pinned}'")
+            parts.append(
+                _step(
+                    f"You work in more than one organization: this setup is for {organization}",
+                    "<p>pdi refuses a token with roles in several organizations, so the tool must sign in for one. "
+                    f"Ask for the scope <code>{_e(scopes(organization))}</code>. Claude Code below does it; in "
+                    "another tool set the requested scopes the same way, or use a personal token of this "
+                    "organization. Switch the organization at the top of the console for the setup of another one."
+                    "</p>",
+                )
+            )
         parts += [
             _step(
                 "Server address",
@@ -109,8 +130,7 @@ def connect_html(public: str | None, *, tool: str, token: str) -> str:
             ),
             _step(
                 "Claude Code",
-                _code(f"claude mcp add --transport http pdi {url}")
-                + "<p>Then <code>/mcp</code> in a session → pdi → Authenticate.</p>",
+                claude_code + "<p>Then <code>/mcp</code> in a session → pdi → Authenticate.</p>",
             ),
             _step(
                 "Cursor",

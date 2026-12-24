@@ -841,6 +841,13 @@ docker compose up -d --build
   działa tylko z publicznym adresem. Bez obu zmiennych `pdi-mcp --http` zostaje lokalny jak dotąd (127.0.0.1).
 - **Agent suity** (token `client_credentials` z `private_key_jwt`, ADR 17 §2.6) musi prosić o `scope=openid`, bo MCP
   wymaga tego zakresu; bez niego dostaje 403 `insufficient_scope`.
+- **Kilka organizacji** (z `PDI_REGISTRIES_PATH`, [plan](docs/plan-wielodostepnosc.md), krok 4): narzędzia MCP
+  i `/api/v1` pracują w organizacji z tokenu. Token z rolą w jednej organizacji działa w niej. Token z rolami w kilku
+  dostaje odmowę z instrukcją: zaloguj klienta z zakresem `openid organization:<alias>` (Claude Code:
+  `"oauth": {"scopes": "openid organization:<alias>"}`; strona Connect pokazuje gotową konfigurację dla organizacji
+  bieżącej). Token osobisty należy do organizacji, w której go wydano, i leży w jej rejestrze;
+  `PDI_PERSONAL_TOKENS_FILE` dotyczy tylko organizacji domyślnej. Konto usługowe czyta organizację z claimu
+  `organization`, a bez niego organizację domyślną.
 - **Rejestr:** wolumin; z katalogiem `.git` każdy zapis jest commitem (obraz ma `git`), bez niego zwykłe pliki.
   Kopię zapasową woluminu robi host.
 - **Konsola za proxy (DA4 krok 1, [plan](docs/plan-da4-konsola-uslugi.md)):** usługa `console` (`pdi-console`).

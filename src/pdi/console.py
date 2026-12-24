@@ -3727,12 +3727,14 @@ def make_server(
 
         def _connect_body(self, tool: str, fresh: str | None = None, error: str = "") -> str:
             """Connect (P3a) i, z logowaniem suity, tokeny osobiste osoby (P3b)."""
+            several = shared and self.session is not None and len(self.session.memberships) > 1
             body = connect.connect_html(
-                os.environ.get("PDI_MCP_PUBLIC_URL"), tool=tool[:64], token=token if suite is None else ""
-            )
+                os.environ.get("PDI_MCP_PUBLIC_URL"), tool=tool[:64], token=token if suite is None else "",
+                organization=self.session.organization if several and self.session is not None else None,
+            )  # fmt: skip
             if suite is None or self.session is None:
                 return body
-            store = personal_tokens.PersonalTokens.for_root(self.deps.registry.root)
+            store = personal_tokens.PersonalTokens.for_registry(self.deps.registry)
             scope = "draft" if self.session.access == "decide" else "read"
             return body + connect.tokens_html(
                 store.mine(self.session.sub), scope=scope, now=store.now(), fresh=fresh, error=error
@@ -3741,7 +3743,7 @@ def make_server(
         def _personal_token(self, revoke: str | None, one: Callable[[str], str]) -> None:
             if self.session is None:  # tylko w suicie, po sprawdzeniu sesji
                 return self._redirect("/login")
-            store = personal_tokens.PersonalTokens.for_root(self.deps.registry.root)
+            store = personal_tokens.PersonalTokens.for_registry(self.deps.registry)
             if revoke is not None:
                 if not store.revoke(self.session.sub, revoke):
                     return self._html(404, "<h1>404</h1><p>No such token of yours.</p>")

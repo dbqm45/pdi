@@ -177,11 +177,16 @@ instalację można wdrożyć: czego jeszcze nie ma, to jest odmową, a nie danym
      Linki do konsoli w wiadomościach (`waiting`, `team_notify`, `hints`) biorą `?org=` z `tenancy.console_query`.
      Lista aplikacji suity jest pamiętana po organizacji i osobie. `tests/test_isolation.py` ma tabelę stron konsoli,
      a strona bez wpisu w niej nie przechodzi testu.
-4. **MCP, `/api/v1` i tokeny osobiste** (decyzja 4).
+4. **MCP, `/api/v1` i tokeny osobiste** (decyzja 4). Zrobione (2026-12-24).
    - `mcp_auth.py`, `mcp_server.py`, `read_api.py`, `personal_tokens.py`, `connect.py`.
    - Konto usługowe aplikacji czyta tylko organizację z claimu. Bez claimu: organizację domyślną, jak dziś.
    - Testy: izolacja każdego narzędzia i każdej trasy; nowe narzędzie bez wpisu w tabeli testu izolacji nie przechodzi
      CI; token osobisty A nie działa w B; odmowa przy kilku organizacjach nie zdradza danych.
+   - Jak zrobione: `mcp_auth.Caller` niesie organizację. Liczą się organizacje z rolą w DI Decision, które mają tu
+     rejestr (domyślna zawsze); rejestru nie zakłada MCP, tylko pierwsze logowanie w konsoli. Narzędzia i `/api/v1`
+     biorą rejestr organizacji wołającego. Token osobisty sprawdzany jest w pliku każdej organizacji i należy do tej,
+     w której leży; `PDI_PERSONAL_TOKENS_FILE` dotyczy tylko organizacji domyślnej (bez tego tokeny wszystkich firm
+     trafiłyby do jednego pliku). `tests/test_isolation.py` ma tabelę wszystkich narzędzi MCP i tras `/api/v1`.
 5. **Połączenia i sekrety per organizacja** (decyzje 6 i 7).
    - `tenancy.py`, nowy `connections.py`, `records.py`, `impact.py`, `notify.py`, `dispatch.py`, `change_files.py`,
      `suite_model.py`, `waiting.py`, `team_notify.py`, `forecast.py`, `stats.py`.

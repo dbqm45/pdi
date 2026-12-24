@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from pdi import console, consult, hints, suite_login, tenancy, waiting
+from pdi import console, consult, hints, personal_tokens, suite_login, tenancy, waiting
 from pdi.inbox import Inbox
 from tests.test_console_suite import CONFIG, OLD_TOKEN, Console, FakeIssuer, _write_inbox_gate
 
@@ -258,3 +258,19 @@ def test_or10_links_in_messages_name_the_organization(
     assert waiting.message(item, channels)["url"] == "https://decide.example.test/inbox/evt-1?org=acme"
     globex = tenants.create("globex")
     assert hints._console("/decisions/DEC-1", globex) == "https://decide.example.test/decisions/DEC-1?org=globex"
+
+
+def test_or11_connect_and_personal_tokens_follow_the_current_organization(
+    app: Multi, tenants: tenancy.Tenants, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Krok 4: konfiguracja klienta przypięta do organizacji bieżącej; token osobisty w jej rejestrze."""
+    monkeypatch.setenv("PDI_MCP_PUBLIC_URL", "https://mcp.example.test")
+    session = app.as_person(roles(acme=["editor"], globex=["editor"]))
+    app.switch(session, "globex")
+    page = app.request("GET", "/connect", cookie=session)[2]
+    assert "openid organization:globex" in page
+    status = app.request("POST", "/connect/tokens", cookie=session, form={"label": "cursor", "days": "30",
+                                                                        "org": "globex"})[0]  # fmt: skip
+    assert status == 200
+    assert personal_tokens.PersonalTokens.for_registry(tenants.of("globex")).mine("sub-1")
+    assert personal_tokens.PersonalTokens.for_registry(tenants.default).mine("sub-1") == []
