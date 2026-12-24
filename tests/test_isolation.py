@@ -5,7 +5,7 @@ rejestrze jednej z nich niesie jej znacznik. Znacznik drugiej organizacji nie mo
 procesu ani w wiadomości wychodzącej, a jej pliki nie mogą się zmienić.
 
 Krok 2 sprawdza warstwę wspólną: `pdi.tenancy`, rejestr i skrzynkę. Krok 3: każdą stronę konsoli z eksportem i
-strumieniem zdarzeń oraz zapis z konsoli. MCP i odbiornik: kroki 4 i 6.
+strumieniem zdarzeń oraz zapis z konsoli. Krok 4: każde narzędzie MCP i każdą trasę `/api/v1`. Odbiornik: krok 6.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from starlette.applications import Starlette
 
 from pdi import agent_audit, console, export, stats, tenancy
 from pdi.console import inbox_from_env
@@ -271,3 +272,142 @@ def test_is10_the_table_lists_every_console_page() -> None:
     literal = set(re.findall(r'(?<![.\w])path == "(/[^"]*)"', source)) - {"/login", "/callback"}
     listed = {page.split("?")[0] for page in CONSOLE_PAGES}
     assert literal - listed == set()
+
+
+# Każde narzędzie MCP z argumentami, które w obu organizacjach trafiają w te same numery. Nowe narzędzie bez wpisu tu
+# nie przechodzi `test_is13` (krok 4 planu). Zapis może się nie udać (ToolError): liczy się, że nie dotknie drugiej.
+SOURCE = {"kind": "claude-cli", "excerpt": "ustalamy próg"}
+MCP_TOOLS: dict[str, dict[str, Any]] = {
+    "approve_decision_draft": {"draft_id": "DRF-1", "sha256": "0" * 64},
+    "reject_decision_draft": {"draft_id": "DRF-1", "sha256": "0" * 64, "reason": "nie"},
+    "present_decision_draft": {"statement": "Próg 199 zł.", "why": "Koszt.", "kind": "product", "source": SOURCE,
+                               "drafted_by": "human"},
+    "decisions_without_topics": {},
+    "propose_topics": {"decision_id": "DEC-1", "topics": ["dostawa"], "reasoning": "Dotyczy dostawy."},
+    "flag_contradiction": {"draft_id": "DRF-1", "decision_id": "DEC-1", "draft_quote": "Próg 199 zł.",
+                           "decision_quote": "Próg dostawy", "reasoning": "Inny próg."},
+    "record_decision": {"draft_id": "DRF-1", "sha256": "0" * 64},
+    "find_decisions": {},
+    "decision_hints": {"text": "próg dostawy zmieniamy"},
+    "list_decision_changes": {},
+    "get_decision": {"decision_id": "DEC-1"},
+    "list_inbox": {},
+    "daily_digest": {},
+    "discussion_agenda": {},
+    "add_option_effects": {"item_id": "evt-gate-1", "option": "approved", "effects": "Nic."},
+    "check_deadlines": {},
+    "open_due_impact_reviews": {},
+    "list_changes": {},
+    "get_change": {"change": "CHG-12"},
+    "get_trace": {"change": "CHG-12"},
+    "change_context": {"change": "CHG-12"},
+    "get_shipscope_connection": {},
+    "record_problem": {"kind": "problem", "title": "Nie działa", "who": "klient", "cannot": "zapłacić",
+                       "impact": "duży", "reporter": "Ola", "channel": "slack"},
+    "clarify_problem": {"problem_id": "PRB-1", "questions": ["Od kiedy?"]},
+    "update_problem": {"problem_id": "PRB-1"},
+    "find_similar_problems": {"problem_id": "PRB-1"},
+    "list_problems": {},
+    "get_problem": {"problem_id": "PRB-1"},
+    "stale_problems": {},
+    "retry_problem_notifications": {"problem_id": "PRB-1"},
+    "retry_dispatch": {"change": "CHG-12"},
+    "forecast_change": {"change": "CHG-12"},
+    "flow_delays": {},
+    "flow_quality": {},
+    "process_report": {},
+    "propose_process_changes": {},
+    "value_report": {},
+    "propose_value_baseline": {},
+    "incidents": {},
+    "run_review": {},
+    "open_incident": {"title": "Awaria", "severity": "sev3"},
+    "forecast_report": {},
+    "autonomy_report": {},
+    "propose_decisions_from_conversation": {"source": SOURCE, "text": "ustalamy próg", "candidates": []},
+    "guardian_pending": {},
+    "propose_basis_invalidated": {"decision": "DEC-1", "assumption": "A1", "signal_source": "metric",
+                                  "signal": "spadek", "quote": "spadek", "attention_level": 1, "reasoning": "bo"},
+    "guardian_dismiss": {"signal_source": "metric", "decision": "DEC-1", "reason": "nie dotyczy"},
+    "record_problem_from_conversation": {"source": SOURCE, "text": "nie działa płatność", "candidate": {},
+                                         "reporter": "Ola"},
+    "propose_autonomy_changes": {},
+}  # fmt: skip
+
+
+def _mcp(tenants: tenancy.Tenants) -> Any:
+    from pdi.mcp_server import _AuthorizedServer, build_server
+    from tests.test_mcp_http import FakeIssuer as Issuer
+    from tests.test_mcp_http import config
+
+    server = build_server(lambda: tenants.default, auth=config(), http=Issuer(), tenants=lambda: tenants)
+    return server, super(_AuthorizedServer, server)
+
+
+@pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])
+def test_is11_no_mcp_tool_reaches_the_other_organization(
+    tenants: tenancy.Tenants, sent: list[str], capfd: pytest.CaptureFixture[str], mine: str, other: str
+) -> None:
+    """Narzędzie dostaje rejestr organizacji osoby z tokenu (`Caller.organization`); sprawdzanie tokenu: test_mcp_*."""
+    import anyio
+
+    from pdi import mcp_auth
+
+    _, inner = _mcp(tenants)
+    before = sums(tenants.of(other).root)
+    sent.clear()  # wiadomości z wypełnienia rejestrów w fixture
+    who = mcp_auth.Caller(sub="person-ola", name="Ola Test", kind="person", access="write", organization=mine)
+
+    async def run() -> list[str]:
+        out = []
+        reset = mcp_auth.current_caller.set(who)
+        try:
+            for name, args in MCP_TOOLS.items():
+                try:
+                    result = await inner.call_tool(name, args, None)
+                except Exception as e:  # noqa: BLE001 — odmowa narzędzia też nie może zdradzić drugiej
+                    result = str(e)
+                out.append(f"{name} {json.dumps(result, ensure_ascii=False, default=str)}")
+        finally:
+            mcp_auth.current_caller.reset(reset)
+        return out
+
+    answers = anyio.run(run)
+    assert [a for a in answers if MARK[other] in a] == []
+    assert any(MARK[mine] in a for a in answers if a.startswith("get_decision "))
+    assert sums(tenants.of(other).root) == before
+    assert not [s for s in sent if MARK[other] in s]
+    out = capfd.readouterr()
+    assert MARK[other] not in out.out + out.err
+
+
+def test_is12_the_read_api_answers_from_the_organization_of_the_token(tenants: tenancy.Tenants) -> None:
+    from starlette.testclient import TestClient
+
+    from pdi import mcp_auth, read_api
+    from tests.test_mcp_http import FakeIssuer as Issuer
+    from tests.test_mcp_http import config, token
+
+    c = config()
+    app = Starlette(routes=read_api.routes(c, mcp_auth.SuiteTokenVerifier(c, http=Issuer()), lambda: tenants.default,
+                                           tenants=lambda: tenants))  # fmt: skip
+    client = TestClient(app)
+    paths = ["/api/v1/inbox", "/api/v1/decisions/changes", "/api/v1/context?change=CHG-12", "/api/v1/decisions",
+             "/api/v1/decisions/DEC-1", "/api/v1/guardian/pending", "/api/v1/related?issue=PAY-1"]  # fmt: skip
+    for mine, other in (("acme", "globex"), ("globex", "acme")):
+        bearer = token({"organization": {mine: {"resource_access": {"di-decision": {"roles": ["viewer"]}}}}})
+        for path in paths:
+            answer = client.get(path, headers={"authorization": f"Bearer {bearer}"})
+            assert answer.status_code == 200, (mine, path, answer.text)
+            assert MARK[other] not in answer.text, (mine, path)
+        assert MARK[mine] in client.get("/api/v1/decisions/DEC-1", headers={"authorization": f"Bearer {bearer}"}).text
+
+
+def test_is13_the_table_lists_every_mcp_tool(tenants: tenancy.Tenants) -> None:
+    import anyio
+
+    server, _ = _mcp(tenants)
+    from pdi.mcp_server import _PdiServer
+
+    names = {t.name for t in anyio.run(lambda: super(_PdiServer, server).list_tools())}
+    assert names - set(MCP_TOOLS) == set()

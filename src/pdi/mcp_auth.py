@@ -12,6 +12,11 @@ też zapisywać, `viewer` tylko czyta. Agent (DI4: `kind` agent z właścicielem
 Token osobisty (`pdi_pat_…`, P3b, `pdi.personal_tokens`) dla klienta bez OAuth: wydany w konsoli, sprawdzany tu
 z pliku; daje odczyt i szkic (editor, admin przy wydaniu) albo tylko odczyt (viewer), nigdy zapis decyzji (`allowed`).
 
+Kilka organizacji (docs/plan-wielodostepnosc.md, decyzja 4; tylko gdy instalacja ma ich rejestry, `has`): organizacja
+z tokenu, bez zgadywania. Token z rolą w jednej organizacji działa w niej; z rolami w kilku dostaje odmowę z instrukcją
+zalogowania klienta zakresem `openid organization:<alias>`. Token osobisty należy do organizacji, w której rejestrze
+leży. Konto usługowe czyta organizację z claimu, a bez claimu organizację domyślną, jak dotąd.
+
 Konto usługowe innej aplikacji suity (ADR 17 §2.4: token `client_credentials`, `client_id` = `azp`, użytkownik
 `service-account-<klient>`) tylko z klienta na liście `PDI_SERVICE_CLIENTS` i tylko w API do odczytu (`read_api`),
 z rolą `decisions-reader` w `resource_access.di-decision`; narzędzia MCP i konsola nigdy go nie przyjmują.
@@ -21,7 +26,7 @@ from __future__ import annotations
 
 import time
 import urllib.parse
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -171,6 +176,7 @@ class Caller:
     kind: Literal["person", "agent", "service"]
     access: Access | None
     reason: str = ""
+    organization: str = ""  # organizacja, w której woła (pusta przy odmowie); jej rejestr dostaje narzędzie
 
 
 # Zapis, który wolno każdej roli i agentowi (decyzja 5 planu AN2): zgłosić awarię ma być łatwo. Rozwiązanie
@@ -190,7 +196,21 @@ def allowed(who: Caller, tool: str, *, read_only: bool) -> bool:
     return who.access == "read" and read_only
 
 
-def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
+# Sprawdzanie, czy organizacja inna niż domyślna ma tu rejestr; None — instalacja ma tylko organizację domyślną.
+Has = Callable[[str], bool] | None
+PERSONAL_ORGANIZATION = "pdi_organization"  # claim tylko z tokenu osobistego: organizacja jego rejestru
+SEVERAL = (
+    "Your suite account has a role in DI Decision in more than one organization, so pdi does not know which one you "
+    "mean. Sign the client in again with the scope `openid organization:<alias>` of one organization; the Connect page "
+    "of the pdi console shows the setup for the organization you work in there."
+)
+
+
+def _usable(alias: str, config: McpAuthConfig, has: Has) -> bool:
+    return alias == config.organization or (has is not None and alias != "" and has(alias))
+
+
+def caller(claims: Mapping[str, Any], config: McpAuthConfig, has: Has = None) -> Caller:
     sub = str(claims.get("sub") or "")
     name = next(
         (v for v in (claims.get("name"), claims.get("preferred_username")) if isinstance(v, str) and v.strip()), sub
@@ -199,7 +219,8 @@ def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
         # Token osobisty (P3b): zakres nadany przy wydaniu w konsoli; claimy składa tylko SuiteTokenVerifier.
         scope = claims.get("pdi_scope")
         access: Access = "draft" if scope == "draft" else "read"
-        return Caller(sub=sub, name=name.strip()[:200], kind="person", access=access)
+        home = str(claims.get(PERSONAL_ORGANIZATION) or config.organization)
+        return Caller(sub=sub, name=name.strip()[:200], kind="person", access=access, organization=home)
     if is_service(claims):
         # Narzędzia MCP są dla osób i agentów; aplikacja czyta tylko przez API (`service_caller`).
         return Caller(
@@ -210,28 +231,46 @@ def caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
             reason="Suite applications read pdi through its read API, not through MCP tools.",
         )
     kind: Literal["person", "agent"] = "agent" if claims.get("kind") == "agent" else "person"
-    roles = client_roles(claims, config.organization, config.audience)
 
     def refused(reason: str) -> Caller:
         return Caller(sub=sub, name=name.strip()[:200], kind=kind, access=None, reason=reason)
 
-    if config.organization not in organizations(claims.get("organization")):
-        return refused("Your suite account is not a member of the organization that uses this pdi.")
-    if "admin" in roles or "editor" in roles:
-        access = "write"
-    elif "viewer" in roles:
-        access = "read"
-    else:
+    def level(roles: tuple[str, ...]) -> Access | None:
+        if "admin" in roles or "editor" in roles:
+            return "write"
+        return "read" if "viewer" in roles else None
+
+    aliases = organizations(claims.get("organization"))
+    usable = [a for a in aliases if _usable(a, config, has)]
+    found = {a: lvl for a in usable if (lvl := level(client_roles(claims, a, config.audience))) is not None}
+    if not found:
+        if config.organization not in aliases and not usable:
+            return refused("Your suite account is not a member of the organization that uses this pdi.")
         return refused("Your suite account has no role in DI Decision. Ask an administrator to grant you one.")
+    if len(found) > 1:
+        return refused(SEVERAL)  # decyzja 4: bez zgadywania, która to organizacja
+    ((home, access),) = found.items()
     if kind == "agent":
         access = "read"  # AI szkicuje, człowiek zatwierdza: agent nigdy nie zapisuje.
-    return Caller(sub=sub, name=name.strip()[:200], kind=kind, access=access)
+    return Caller(sub=sub, name=name.strip()[:200], kind=kind, access=access, organization=home)
 
 
-def service_caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
-    """Konto usługowe aplikacji suity w API do odczytu: klient z `PDI_SERVICE_CLIENTS` z rolą `decisions-reader`."""
+def service_caller(claims: Mapping[str, Any], config: McpAuthConfig, has: Has = None) -> Caller:
+    """Konto usługowe aplikacji suity w API do odczytu: klient z `PDI_SERVICE_CLIENTS` z rolą `decisions-reader`.
+
+    Czyta organizację z claimu `organization` (konto usługowe w niej, token z `organization:<alias>`); bez claimu
+    organizację domyślną, jak dotąd. Kilka organizacji albo organizacja bez rejestru: odmowa."""
     azp = str(claims.get("azp") or "")
     sub = str(claims.get("sub") or "")
+    aliases = organizations(claims.get("organization"))
+    if len(aliases) > 1:
+        return Caller(
+            sub=sub, name=azp[:200], kind="service", access=None,
+            reason="Ask for a token of one organization: scope organization:<alias>.",
+        )  # fmt: skip
+    home = aliases[0] if aliases else config.organization
+    if not _usable(home, config, has):
+        return Caller(sub=sub, name=azp[:200], kind="service", access=None, reason="This application may not read pdi.")
     if azp not in config.service_clients:
         return Caller(sub=sub, name=azp[:200], kind="service", access=None, reason="This application may not read pdi.")
     if SERVICE_ROLE not in service_roles(claims, config.audience):
@@ -242,7 +281,7 @@ def service_caller(claims: Mapping[str, Any], config: McpAuthConfig) -> Caller:
             access=None,
             reason=f"The application's service account has no role {SERVICE_ROLE} in DI Decision.",
         )
-    return Caller(sub=sub, name=azp[:200], kind="service", access="read")
+    return Caller(sub=sub, name=azp[:200], kind="service", access="read", organization=home)
 
 
 class SuiteTokenVerifier(TokenVerifier):
@@ -254,7 +293,8 @@ class SuiteTokenVerifier(TokenVerifier):
         *,
         http: Http | None = None,
         now: Callable[[], float] = time.time,
-        personal: Callable[[], personal_tokens.PersonalTokens | None] | None = None,
+        personal: Callable[[], Iterable[tuple[str, personal_tokens.PersonalTokens]] | personal_tokens.PersonalTokens]
+        | None = None,
     ) -> None:
         self.config = config
         self.http: Http = http or UrllibHttp()
@@ -293,18 +333,24 @@ class SuiteTokenVerifier(TokenVerifier):
             return signed_claims(token, self._fetch_keys())
 
     def _personal(self, token: str) -> AccessToken | None:
-        store = self.personal() if self.personal is not None else None
-        entry = store.check(token) if store is not None else None
-        if entry is None:
-            return None
-        return AccessToken(
-            token=token,
-            client_id=personal_tokens.CLIENT_ID,
-            scopes=list(REQUIRED_SCOPES),
-            expires_at=int(entry.expires_at),
-            subject=entry.sub,
-            claims=personal_tokens.claims(entry),
-        )
+        """Token osobisty z rejestru jednej z organizacji (`personal`: alias i plik tokenów każdej); należy do tej,
+        w której rejestrze leży."""
+        found = self.personal() if self.personal is not None else ()
+        if isinstance(found, personal_tokens.PersonalTokens):  # jeden plik: organizacja domyślna
+            found = [(self.config.organization, found)]
+        for alias, store in found:
+            entry = store.check(token)
+            if entry is None:
+                continue
+            return AccessToken(
+                token=token,
+                client_id=personal_tokens.CLIENT_ID,
+                scopes=list(REQUIRED_SCOPES),
+                expires_at=int(entry.expires_at),
+                subject=entry.sub,
+                claims={**personal_tokens.claims(entry), PERSONAL_ORGANIZATION: alias},
+            )
+        return None
 
     def check(self, token: str) -> AccessToken | None:
         if token.startswith(personal_tokens.PREFIX):
@@ -316,7 +362,7 @@ class SuiteTokenVerifier(TokenVerifier):
             claims = self._claims(token)
         except (SuiteSignInError, ValueError):
             return None
-        if personal_tokens.CLAIM in claims or "pdi_scope" in claims:
+        if personal_tokens.CLAIM in claims or "pdi_scope" in claims or PERSONAL_ORGANIZATION in claims:
             return None  # te claimy nadaje tylko pdi tokenowi osobistemu
         c = self.config
         exp = claims.get("exp")

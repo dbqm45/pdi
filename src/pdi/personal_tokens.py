@@ -27,7 +27,10 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+if TYPE_CHECKING:
+    from pdi.registry import Registry
 
 PREFIX = "pdi_pat_"
 FILE = Path(".console") / "personal-tokens.json"
@@ -68,6 +71,13 @@ class PersonalTokens:
         self.path = path
         self.now = now
         self._lock = threading.Lock()
+
+    @classmethod
+    def for_registry(cls, registry: Registry) -> PersonalTokens:
+        """Plik tokenów organizacji rejestru. `PDI_PERSONAL_TOKENS_FILE` należy do organizacji domyślnej: rejestr innej
+        trzyma swoje tokeny u siebie, inaczej token jednej firmy działałby w drugiej (wielodostępność, krok 4)."""
+        given = registry.own_setting("PDI_PERSONAL_TOKENS_FILE")
+        return cls(Path(given) if given else registry.root / FILE)
 
     @classmethod
     def for_root(cls, root: Path, env: Mapping[str, str] | None = None) -> PersonalTokens:

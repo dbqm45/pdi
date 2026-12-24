@@ -89,8 +89,28 @@ def routes(
     config: mcp_auth.McpAuthConfig,
     verifier: mcp_auth.SuiteTokenVerifier,
     registry: Callable[[], Registry] = tenancy.default,
+    *,
+    tenants: Callable[[], tenancy.Tenants] | None = None,
 ) -> list[Route]:
-    """Trasy API do dołączenia do aplikacji HTTP zdalnego MCP."""
+    """Trasy API do dołączenia do aplikacji HTTP zdalnego MCP.
+
+    Z `tenants` (rejestry innych organizacji) odpowiedź idzie z rejestru organizacji z tokenu (`Caller.organization`,
+    decyzja 4 planu wielodostępności); bez nich z rejestru domyślnego, jak dotąd."""
+
+    def has(alias: str) -> bool:
+        if tenants is None:
+            return False
+        try:
+            found = tenants()
+            return found.root is not None and not found.of(alias).is_default
+        except (tenancy.UnknownOrganization, RuntimeError):
+            return False
+
+    def open_registry(who: mcp_auth.Caller) -> Registry:
+        if tenants is None or who.organization in ("", config.organization):
+            return registry()
+        return tenants().of(who.organization)
+
     metadata = f"{config.resource_url.rsplit('/mcp', 1)[0]}/.well-known/oauth-protected-resource/mcp"
 
     def _unauthorized(reason: str) -> JSONResponse:
@@ -113,9 +133,9 @@ def routes(
                 return JSONResponse(
                     {"error": "Suite applications read only /api/v1/decisions/changes."}, status_code=403
                 )
-            who = mcp_auth.service_caller(checked.claims, config)
+            who = mcp_auth.service_caller(checked.claims, config, has)
         else:
-            who = mcp_auth.caller(checked.claims, config)
+            who = mcp_auth.caller(checked.claims, config, has)
         if who.access is None:
             return JSONResponse({"error": who.reason}, status_code=403)
         return who
@@ -132,10 +152,12 @@ def routes(
                 except ValueError:
                     return JSONResponse({"error": "the body must be JSON"}, status_code=400)
             try:
-                body = await anyio.to_thread.run_sync(lambda: answer(request, registry()))
+                body = await anyio.to_thread.run_sync(lambda: answer(request, open_registry(who)))
             except (BadRequest, ValueError, InvalidDecision) as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=400)
             except Forbidden as e:
+                return JSONResponse({"error": str(e)[:300]}, status_code=403)
+            except tenancy.UnknownOrganization as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=403)
             except (ChangeNotFound, NotFound) as e:
                 return JSONResponse({"error": str(e)[:300]}, status_code=404)
