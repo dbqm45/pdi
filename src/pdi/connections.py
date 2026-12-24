@@ -62,6 +62,9 @@ KINDS: dict[str, Kind] = {
     "shipscope": Kind(plain=("url",), secret=("token",)),
     "channels": Kind(plain=("url", "console_url"), secret=("secret",), urls=("url", "console_url")),
     "sprintdeck": Kind(plain=("url",), secret=("secret",)),
+    # Sekrety podpisu nadawców, które trzyma firma (decyzja 5, krok 6): podpis tym sekretem wskazuje organizację
+    # zdarzenia. DI Definition i DI Channels mają jeden sekret aplikacji suity, więc ich tu nie ma.
+    "senders": Kind(plain=(), secret=("shipscope", "tf", "di-quality", "monitor"), urls=()),
 }
 # Sekrety organizacji domyślnej w zmiennych: żaden nie może powtórzyć się w innej organizacji.
 DEFAULT_SECRETS = {
@@ -70,6 +73,11 @@ DEFAULT_SECRETS = {
     ("shipscope", "token"): "PDI_SHIPSCOPE_TOKEN",
     ("channels", "secret"): "PDI_CHANNELS_SIGNING_SECRET",
     ("sprintdeck", "secret"): "PDI_SPRINTDECK_SECRET",
+    ("senders", "shipscope"): "PDI_SHIPSCOPE_SIGNING_SECRET",
+    ("senders", "tf"): "PDI_TF_SIGNING_SECRET",
+    ("senders", "di-quality"): "PDI_DI_QUALITY_SIGNING_SECRET",
+    ("senders", "monitor"): "PDI_MONITOR_SIGNING_SECRET",
+    ("senders", "di-channels"): "PDI_DI_CHANNELS_SIGNING_SECRET",
 }
 
 

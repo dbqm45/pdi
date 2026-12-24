@@ -859,6 +859,14 @@ docker compose up -d --build
   repozytorium uruchomień (`dispatch`, pole `repo`) z tokenem aplikacji GitHub suity; `PDI_GITHUB_TOKEN` działa tylko
   w organizacji domyślnej. `pdi-records`, `pdi-deadlines`, `pdi-digest`, `pdi-impact-review`, `pdi-forecast`
   i `pdi-stats` przyjmują `--organization <alias>`; bez niego działają na organizacji domyślnej.
+- **Zdarzenia innych organizacji** (krok 6, kontrakt 0.44.0): sekret nadawcy, który trzyma firma (tf, ShipScope,
+  DI Quality, monitoring), organizacja inna niż domyślna ma w połączeniu `senders`
+  (`pdi-records connections set senders --organization globex --random tf`); podpis tym sekretem wskazuje
+  organizację, a pole `organization` zdarzenia, jeśli jest, musi się z nim zgadzać. DI Definition i DI Channels mają
+  jeden sekret aplikacji i podają organizację w podpisanym polu `organization` (brak pola: organizacja domyślna).
+  Organizacja niezgodna, nieznana albo nieobsługiwana: 403 z tym samym komunikatem, bez aliasów i bez zapisu. To samo
+  `id` zdarzenia w dwóch organizacjach to dwa zdarzenia. Dziennik agentów, wyłącznik, `/model` i ping idą tą samą
+  drogą; trasy Admin Console odpowiadają o każdej organizacji z rejestrem; formularz zgłoszeń tylko w domyślnej.
 - **Rejestr:** wolumin; z katalogiem `.git` każdy zapis jest commitem (obraz ma `git`), bez niego zwykłe pliki.
   Kopię zapasową woluminu robi host.
 - **Konsola za proxy (DA4 krok 1, [plan](docs/plan-da4-konsola-uslugi.md)):** usługa `console` (`pdi-console`).

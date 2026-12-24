@@ -138,8 +138,8 @@ i `viewer` w `globex`, dwa przebiegi z tym samym wynikiem; konto usługowe w obu
 
 ## Zmiana kontraktu
 
-Opcjonalne pole `organization` (alias) w `event.schema.json`. Numer wersji podaje właściciel przed PR-em, a zmianę w
-dbqm45/di-contract robi sesja DI Release Control. Przypięcie w pdi przejdzie z 0.42.0 od razu na nową wersję, więc
+Opcjonalne pole `organization` (alias) w `event.schema.json`: kontrakt 0.44.0 (dbqm45/di-contract#186, 2026-12-24).
+Zmianę w dbqm45/di-contract zrobiła sesja DI Release Control. Przypięcie w pdi przejdzie z 0.42.0 od razu na nową wersję, więc
 obejmie też 0.43.0 (`channels-settings`).
 
 Kolejność ma znaczenie. Starszy odbiornik odrzuca nieznane pole, a odbiornik z nowym schematem bez sprawdzania
@@ -199,12 +199,19 @@ instalację można wdrożyć: czego jeszcze nie ma, to jest odmową, a nie danym
      `DispatchConfig` z repozytorium organizacji i aplikacją GitHub suity, bez `PDI_GITHUB_TOKEN`; pliki zmiany
      (`tenancy.Connections.files`) tak samo. Pamięć połączenia z modelem (`suite_model`) per organizacja przechodzi
      do kroku 6 razem z trasą `/model` odbiornika, jedynym miejscem, które go używa.
-6. **Odbiornik i kontrakt** (decyzje 5 i 8; potrzebny numer kontraktu).
+6. **Odbiornik i kontrakt** (decyzje 5 i 8; kontrakt 0.44.0, dbqm45/di-contract#186). Zrobione (2026-12-24).
    - `receiver.py`, `inbox.py`, `agent_audit.py`, `agents_pause.py`, `suite_connections.py`, `suite_operating_model.py`,
      `suite_model.py`, `contract/`, `tools/contract-pin.json`.
    - Zdarzenia, `/audit/tf`, `/model`, `/agents/status`, ping i trasy Admin Console działają w ustalonej organizacji.
    - Testy: każdy nadawca z dobrą, obcą, nieznaną i brakującą organizacją; to samo `id` zdarzenia w dwóch firmach to dwa
      zdarzenia; odpowiedź i log bez aliasu innej organizacji.
+   - Jak zrobione: `receiver.Organizations` zna sekrety nadawców każdej organizacji (domyślna ze zmiennych, inna
+     z połączenia `senders` w swoim pliku połączeń) i jej skrzynkę. Nadawca, którego sekret trzyma firma, dostaje
+     organizację z sekretu, którym zgadza się podpis; nadawca z sekretem aplikacji suity (`APP_HELD`: `ci_for_sdlc`,
+     `di-channels`) z pola `organization`. To samo dotyczy `/audit/tf`, `/agents/status`, `/model` (pamięć połączenia
+     z modelem per organizacja) i pingu. Trasy Admin Console odpowiadają o każdej organizacji z rejestrem, inna dostaje
+     to co dotąd. Formularz `/problems/new` zostaje przy organizacji domyślnej (decyzja 8). Kontrakt przypięty na
+     0.44.0 w tym samym PR-ze (obejmuje 0.43.0, `channels-settings`, bez zmian w pdi).
 7. **Próba, wycofanie i dokumentacja.**
    - Próba z następnej sekcji, zapisana w tym planie z wynikami.
    - README, `instrukcja-uzytkownika.md`, `deploy/compose.env.example`, `compose.yaml`, wpis w `decyzje.md`.
@@ -284,7 +291,10 @@ trzeba mieć sprzed wdrożenia.
 
 ## Otwarte
 
-- Odbiornik obsługuje jedno żądanie naraz, więc powolny nadawca jednej firmy zatrzymuje pozostałych. Do oceny w kroku 6.
+- Odbiornik obsługuje jedno żądanie naraz, więc powolny nadawca jednej firmy zatrzymuje pozostałych. Ocena w kroku 6:
+  wątków nie dodajemy, bo zapisy skrzynki nie są chronione przed równoległym pisarzem w tym samym rejestrze. Zamiast
+  tego połączenie ma limit 10 sekund (`receiver.TIMEOUT_SECONDS`): powolny albo zawieszony nadawca trzyma odbiornik
+  najwyżej tyle. Do powrotu, gdy liczba firm albo zdarzeń urośnie.
 - Alias usuniętej organizacji można nadać ponownie. Nowa firma zobaczyłaby wtedy stary rejestr, dlatego usunięcie
   organizacji (etap 2, punkt 3 planu pilota) musi objąć rejestr, zanim ktokolwiek dostanie ten alias.
 - Odebrana rola działa w konsoli do końca sesji (12 godzin), a w tokenie osobistym do jego terminu, jak dziś.

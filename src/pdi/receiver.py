@@ -21,6 +21,12 @@ połączenia z GitHubem (`pdi.suite_connections`, podpis `X-DI-*` nad ścieżką
 `GET /problems/new?t=<PDI_FORM_TOKEN>` i `POST /problems` (`pdi.form`), bez tokenu 404. Biblioteka standardowa, jeden
 wątek (plus wątek w tle odczytu ShipScope). ShipScope wysyła tylko na publiczne `https://`, więc
 przed odbiornikiem stoi proxy TLS albo tunel. Kod 2xx kończy ponowienia nadawcy.
+
+Kilka organizacji (docs/plan-wielodostepnosc.md, krok 6, kontrakt 0.44.0; `Organizations`): organizację zdarzenia
+wskazuje sekret, którym zgadza się podpis (nadawcy, których sekret trzyma firma; inna organizacja ma go w połączeniu
+`senders`), a u aplikacji suity (`APP_HELD`) podpisane pole `organization`. Niezgodna, nieznana i nieobsługiwana
+organizacja: 403 `REFUSED`, bez aliasów i bez zapisu. Połączenie ma limit `TIMEOUT_SECONDS`: jeden wątek, więc powolny
+nadawca jednej firmy nie trzyma pozostałych dłużej.
 """
 
 from __future__ import annotations
@@ -31,6 +37,7 @@ import os
 import sys
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
@@ -42,6 +49,7 @@ from pdi.hints import _console
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import BadSignature, Inbox, InvalidEvent, verify_signature
 from pdi.problems import InvalidProblem
+from pdi.registry import Registry
 
 PATH = "/events/shipscope"
 PREFIX = "/events/"
@@ -64,8 +72,135 @@ DEFAULT_PORT = 8787
 SHIPSCOPE_CHECK_SECONDS = 24 * 3600
 
 
+# Nadawcy, których sekret trzyma aplikacja suity (decyzja 5): jeden sekret, organizację podaje podpisane pole
+# `organization` zdarzenia (kontrakt 0.44.0), a brak pola oznacza organizację domyślną. Sekret pozostałych trzyma
+# firma: organizację wskazuje sekret, którym zgadza się podpis.
+APP_HELD = frozenset({"ci_for_sdlc", "di-channels"})
+# Ta sama odpowiedź dla organizacji niezgodnej, nieznanej i nieobsługiwanej: bez aliasów i bez zapisu.
+REFUSED = "This organization is not set up for this sender in DI Decision here."
+TIMEOUT_SECONDS = 10  # powolny nadawca jednej firmy nie trzyma odbiornika dłużej (jeden wątek, krok 6)
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+class Refused(Exception):
+    """Organizacja zdarzenia nie jest tu obsługiwana dla tego nadawcy (403 `REFUSED`)."""
+
+
+class Organizations:
+    """Organizacje odbiornika (docs/plan-wielodostepnosc.md, krok 6): sekrety nadawców, skrzynki i model każdej.
+
+    Organizacja domyślna ma sekrety ze zmiennych (`secrets`) i skrzynkę `inbox`. Inne, tylko z `tenants`
+    (`PDI_REGISTRIES_PATH`), mają sekrety nadawców w swoim pliku połączeń (`senders`) i własną skrzynkę z własnymi
+    połączeniami. Sekret aplikacji suity (`APP_HELD`) jest jeden, ze zmiennych."""
+
+    def __init__(
+        self,
+        inbox: Inbox,
+        secrets: dict[str, str],
+        *,
+        tenants: tenancy.Tenants | None = None,
+        organization: str | None = None,
+        model: suite_model.ModelLink | None = None,
+    ) -> None:
+        self.default_inbox = inbox
+        self.secrets = secrets
+        self.tenants = tenants if tenants is not None and tenants.root is not None else None
+        self.default = organization if organization is not None else inbox.registry.organization
+        self.model = model
+        self._inboxes: dict[str, Inbox] = {}
+        self._models: dict[str, suite_model.SuiteModel] = {}
+        self._lock = threading.Lock()
+
+    def others(self) -> list[Registry]:
+        return [r for r in self.tenants.existing() if not r.is_default] if self.tenants is not None else []
+
+    def candidates(self, sender: str) -> list[tuple[str | None, str]]:
+        """Organizacje z sekretem tego nadawcy: (alias, sekret); domyślna pierwsza. Zły plik innej jest pominięty."""
+        found: list[tuple[str | None, str]] = []
+        if sender in self.secrets:
+            found.append((self.default, self.secrets[sender]))
+        if sender in APP_HELD:
+            return found
+        for registry in self.others():
+            try:
+                stored = self.tenants.store(registry.organization or "").get("senders")  # type: ignore[union-attr]
+            except tenancy.TenancyError:
+                continue
+            if stored.get(sender):
+                found.append((registry.organization, stored[sender]))
+        return found
+
+    def serves(self, sender: str) -> bool:
+        return bool(self.candidates(sender))
+
+    def verify(
+        self, sender: str, timestamp: str | None, body: bytes, signature: str | None, now: datetime
+    ) -> str | None:
+        """Organizacja, której sekret nadawcy zgadza się z podpisem; BadSignature, gdy żaden."""
+        error: BadSignature | None = None
+        for alias, secret in self.candidates(sender):
+            try:
+                verify_signature(secret, timestamp, body, signature, now=now)
+            except BadSignature as e:
+                error = error or e
+                continue
+            return alias
+        raise error or BadSignature("Brak sekretu podpisu tego nadawcy.")
+
+    def of_event(self, sender: str, signed: str | None, event: dict[str, Any]) -> str | None:
+        """Organizacja zdarzenia: z sekretu (firma) albo z pola `organization` (aplikacja suity). Refused, gdy pole
+        nie zgadza się z sekretem albo organizacji nie ma tu rejestru."""
+        field = event.get("organization")
+        if field is not None and not isinstance(field, str):
+            raise Refused
+        if sender in APP_HELD:
+            alias = field if field is not None else self.default
+        else:
+            if field is not None and field != signed:
+                raise Refused
+            alias = signed
+        self.inbox(alias)  # organizacja musi mieć tu rejestr
+        return alias
+
+    def inbox(self, alias: str | None) -> Inbox:
+        if alias is None or alias == self.default:
+            return self.default_inbox
+        if self.tenants is None:
+            raise Refused
+        with self._lock:
+            found = self._inboxes.get(alias)
+            if found is None:
+                try:
+                    registry = self.tenants.of(alias)
+                except tenancy.UnknownOrganization as e:
+                    raise Refused from e
+                if registry.is_default:
+                    return self.default_inbox
+                links = tenancy.connections(registry)
+                found = Inbox(
+                    registry, dispatch=links.dispatch, notify=links.notify, reporters=links.reporters,
+                    channels=links.channels,
+                )  # fmt: skip
+                self._inboxes[alias] = found
+        return found
+
+    def suite_model(self, alias: str | None, default: suite_model.SuiteModel | None) -> suite_model.SuiteModel | None:
+        """Połączenie z modelem organizacji, pamiętane osobno dla każdej (kontrakt 0.40.1)."""
+        if alias is None or alias == self.default:
+            return default
+        if self.model is None:
+            return None
+        with self._lock:
+            found = self._models.get(alias)
+            if found is None:
+                found = suite_model.SuiteModel(
+                    replace(self.model, config=replace(self.model.config, organization=alias))
+                )
+                self._models[alias] = found
+        return found
 
 
 def make_server(
@@ -81,15 +216,22 @@ def make_server(
     admin: suite_operating_model.AdminLink | None = None,
     organization: str | None = None,
     model: suite_model.SuiteModel | None = None,
+    organizations: Organizations | None = None,
 ) -> HTTPServer:
     """Serwer HTTP odbiornika; `secrets`: nadawca → sekret podpisu; `form_token` włącza formularz zgłoszeń;
     `port=0` wybiera wolny port (testy); `organization` — organizacja suity tej instalacji (dziennik agentów
-    odrzuca wpisy innej); `model` — połączenie organizacji z modelem dla drugiego przeglądu (`GET /model`)."""
+    odrzuca wpisy innej); `model` — połączenie organizacji z modelem dla drugiego przeglądu (`GET /model`).
+
+    Z `organizations` (rejestry innych organizacji, krok 6 planu wielodostępności) każde zdarzenie, wpis dziennika
+    i odczyt idzie do organizacji wskazanej przez sekret nadawcy albo, u aplikacji suity, przez pole `organization`."""
+    orgs = organizations or Organizations(inbox, secrets, organization=organization)
 
     def token_ok(given: str) -> bool:
         return bool(form_token) and hmac.compare_digest(given.encode(), str(form_token).encode())
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = TIMEOUT_SECONDS
+
         def do_PUT(self) -> None:  # noqa: N802
             if urlsplit(self.path).path == suite_operating_model.MODEL_PATH:
                 return self._operating_model("PUT")
@@ -101,8 +243,8 @@ def make_server(
             if self.path == AUDIT_PATH:
                 return self._audit()
             sender = self.path.removeprefix(PREFIX) if self.path.startswith(PREFIX) else ""
-            if sender not in SENDERS or sender not in secrets:
-                known = ", ".join(PREFIX + s for s in SENDERS if s in secrets)
+            if sender not in SENDERS or not orgs.serves(sender):
+                known = ", ".join(PREFIX + s for s in SENDERS if orgs.serves(s))
                 return self._answer(404, {"error": f"Zdarzenia przyjmuje: {known}."})
             header = SENDERS[sender][1]
             length = self.headers.get("content-length", "")
@@ -112,13 +254,10 @@ def make_server(
                 return self._answer(413, {"error": f"Treść większa niż {MAX_BODY} bajtów."})
             body = self.rfile.read(int(length))
             try:
-                verify_signature(
-                    secrets[sender],
-                    self.headers.get(f"{header}-timestamp"),
-                    body,
-                    self.headers.get(f"{header}-signature"),
-                    now=clock(),
-                )
+                signed = orgs.verify(
+                    sender, self.headers.get(f"{header}-timestamp"), body, self.headers.get(f"{header}-signature"),
+                    clock(),
+                )  # fmt: skip
             except BadSignature as e:
                 return self._answer(401, {"error": str(e)})
             try:
@@ -132,14 +271,18 @@ def make_server(
             if event.get("source") != sender:
                 return self._answer(400, {"error": f"source zdarzenia nie zgadza się ze ścieżką {self.path}."})
             try:
-                result = inbox.receive(event)
+                target = orgs.inbox(orgs.of_event(sender, signed, event))
+            except Refused:
+                return self._answer(403, {"error": REFUSED})
+            try:
+                result = target.receive(event)
             except InvalidEvent as e:
                 return self._answer(400, {"error": str(e)})
             item = result["item"]
             answer: dict[str, Any] = {"status": result["status"], "item": item["id"] if item else None}
             if "decision" in result:  # decision.recorded: numer DEC dla nadawcy (A2b)
                 answer["decision"] = result["decision"]
-                url = _console(f"/decisions/{result['decision']}", inbox.registry)
+                url = _console(f"/decisions/{result['decision']}", target.registry)
                 if url:  # strona decyzji w konsoli: nadawca może podać link tam, skąd przyszła decyzja (P8)
                     answer["decision_url"] = url
             if "problem" in result:  # problem.reported: numer PRB (powtórka zdarzenia zwraca ten sam)
@@ -172,7 +315,7 @@ def make_server(
 
         def _audit(self) -> None:
             """Paczka wpisów dziennika agentów od tf (AN15): podpis sekretem tf nad `<timestamp>.<treść>`."""
-            if "tf" not in secrets:
+            if not orgs.serves("tf"):
                 return self._answer(404, {"error": "Nie ma takiej strony."})
             if self.headers.get("x-pdi-event") != AUDIT_EVENT:
                 return self._answer(400, {"error": f"Nagłówek x-pdi-event musi być {AUDIT_EVENT}."})
@@ -183,15 +326,14 @@ def make_server(
                 return self._answer(413, {"error": f"Treść większa niż {MAX_AUDIT_BODY} bajtów."})
             body = self.rfile.read(int(length))
             try:
-                verify_signature(
-                    secrets["tf"],
-                    self.headers.get("x-pdi-timestamp"),
-                    body,
-                    self.headers.get("x-pdi-signature"),
-                    now=clock(),
+                alias = orgs.verify(
+                    "tf", self.headers.get("x-pdi-timestamp"), body, self.headers.get("x-pdi-signature"), clock()
                 )
+                registry = orgs.inbox(alias).registry
             except BadSignature as e:
                 return self._answer(401, {"error": str(e)})
+            except Refused:
+                return self._answer(403, {"error": REFUSED})
             try:
                 batch = json.loads(body)
             except (ValueError, UnicodeDecodeError):
@@ -199,52 +341,53 @@ def make_server(
             if not isinstance(batch, dict) or set(batch) != {"records"}:
                 return self._answer(400, {"error": 'Treść musi być obiektem {"records": [...]}.'})
             try:
-                result = agent_audit.record_batch(inbox.registry, batch["records"], organization=organization)
+                result = agent_audit.record_batch(registry, batch["records"], organization=alias)
             except agent_audit.BadBatch as e:
                 return self._answer(400, {"error": str(e)})
             self._answer(200, result)
 
         def _agents_status(self, query: str) -> None:
             """Wyłącznik agentów (AN6) dla tf: podpis sekretem tf nad `<timestamp>.<ścieżka z zapytaniem>`."""
-            if "tf" not in secrets:
+            if not orgs.serves("tf"):
                 return self._answer(404, {"error": "Nie ma takiej strony."})
             if self.headers.get("x-pdi-event") != "agents.status":
                 return self._answer(400, {"error": "Nagłówek x-pdi-event musi być agents.status."})
             try:
-                verify_signature(
-                    secrets["tf"],
-                    self.headers.get("x-pdi-timestamp"),
-                    self.path.encode(),
-                    self.headers.get("x-pdi-signature"),
-                    now=clock(),
-                )
+                registry = self._signed_by_tf()
             except BadSignature as e:
                 return self._answer(401, {"error": str(e)})
+            except Refused:
+                return self._answer(403, {"error": REFUSED})
             change = (parse_qs(query).get("change") or [""])[0] or None
             try:
-                self._answer(200, agents_pause.status(inbox.registry, change))
+                self._answer(200, agents_pause.status(registry, change))
             except ValueError as e:
                 self._answer(400, {"error": str(e)})
 
+        def _signed_by_tf(self) -> Registry:
+            """Rejestr organizacji, której sekret tf podpisał `<timestamp>.<ścieżka z zapytaniem>`."""
+            alias = orgs.verify(
+                "tf", self.headers.get("x-pdi-timestamp"), self.path.encode(), self.headers.get("x-pdi-signature"),
+                clock(),
+            )  # fmt: skip
+            return orgs.inbox(alias).registry
+
         def _model(self) -> None:
             """Model organizacji dla drugiego przeglądu (AN14): podpis sekretem tf nad `<timestamp>.<ścieżka>`."""
-            if "tf" not in secrets:
+            if not orgs.serves("tf"):
                 return self._answer(404, {"error": "Nie ma takiej strony."})
             if self.headers.get("x-pdi-event") != suite_model.EVENT:
                 return self._answer(400, {"error": f"Nagłówek x-pdi-event musi być {suite_model.EVENT}."})
             try:
-                verify_signature(
-                    secrets["tf"],
-                    self.headers.get("x-pdi-timestamp"),
-                    self.path.encode(),
-                    self.headers.get("x-pdi-signature"),
-                    now=clock(),
-                )
+                registry = self._signed_by_tf()
             except BadSignature as e:
                 return self._answer(401, {"error": str(e)})
-            if model is None:  # bez logowania przez suitę: przebieg bierze własne zmienne środowiska
+            except Refused:
+                return self._answer(403, {"error": REFUSED})
+            found = orgs.suite_model(registry.organization if not registry.is_default else None, model)
+            if found is None:  # bez logowania przez suitę: przebieg bierze własne zmienne środowiska
                 return self._answer(404, {"connection": None, "reason": "not_configured"})
-            self._answer(*model.answer())
+            self._answer(*found.answer())
 
         def _connections(self, query: str) -> None:
             """Stan połączenia z GitHubem dla konsoli suity: podpis nad `<timestamp>.<ścieżka z zapytaniem>`."""
@@ -263,10 +406,15 @@ def make_server(
             organization = suite_connections.organization_of(query)
             if organization is None:
                 return self._answer(400, {"error": "organization: jeden alias organizacji suity."})
-            connection = suite_connections.github_connection(
-                dispatch or DispatchConfig(repo=None), inbox.changes.all(status=None)
-            )
-            self._answer(200, suite_connections.summary(organization, console.organization, connection, clock()))
+            served, config, box = console.organization, dispatch or DispatchConfig(repo=None), inbox
+            if organization != console.organization:
+                try:  # Admin Console pyta podpisanym `?organization=` (decyzja 8): inna organizacja z rejestrem tutaj
+                    box = orgs.inbox(organization)
+                    served, config = organization, tenancy.connections(box.registry).dispatch
+                except Refused:
+                    pass  # nieobsługiwana: odpowiedź bez połączeń, jak dotąd
+            connection = suite_connections.github_connection(config, box.changes.all(status=None))
+            self._answer(200, suite_connections.summary(organization, served, connection, clock()))
 
         def _operating_model(self, method: str) -> None:
             """Model operacyjny dla konsoli suity (AC3): podpis nad `<ts>.<METODA>.<ścieżka z zapytaniem>.<treść>`."""
@@ -293,16 +441,20 @@ def make_server(
             organization = suite_connections.organization_of(urlsplit(self.path).query)
             if organization is None:
                 return self._answer(400, {"error": "organization: jeden alias organizacji suity."})
+            registry = inbox.registry
             if organization != admin.organization:
-                return self._answer(404, {"error": "Ta instalacja DI Decision obsługuje inną organizację."})
+                try:  # decyzja 8: podpisane `?organization=`, organizacja z rejestrem w tej instalacji
+                    registry = orgs.inbox(organization).registry
+                except Refused:
+                    return self._answer(404, {"error": "Ta instalacja DI Decision obsługuje inną organizację."})
             if method == "GET":
-                return self._answer(200, suite_operating_model.console_state(inbox.registry, organization))
+                return self._answer(200, suite_operating_model.console_state(registry, organization))
             try:
                 update = json.loads(body)
             except (ValueError, UnicodeDecodeError):
                 return self._answer(400, {"error": "Treść nie jest poprawnym JSON."})
             try:
-                state = suite_operating_model.console_update(inbox.registry, organization, update)
+                state = suite_operating_model.console_update(registry, organization, update)
             except suite_operating_model.BadUpdate as e:
                 refusal: dict[str, Any] = {"error": str(e)}
                 if e.problems:
@@ -312,19 +464,16 @@ def make_server(
 
         def _ping(self, sender: str) -> None:
             """Podpisany ping nadawcy: sprawdza sekret, niczego nie zapisuje."""
-            if sender not in secrets:
+            if not orgs.serves(sender):
                 return self._answer(404, {"error": "Nie ma takiej strony."})
             header = SENDERS[sender][1]
             if self.headers.get(f"{header}-event") != "ping":
                 return self._answer(405, {"error": "Tylko POST (albo podpisany ping)."})
             try:
-                verify_signature(
-                    secrets[sender],
-                    self.headers.get(f"{header}-timestamp"),
-                    b"",
-                    self.headers.get(f"{header}-signature"),
-                    now=clock(),
-                )
+                orgs.verify(
+                    sender, self.headers.get(f"{header}-timestamp"), b"", self.headers.get(f"{header}-signature"),
+                    clock(),
+                )  # fmt: skip
             except BadSignature as e:
                 return self._answer(401, {"error": str(e)})
             self._answer(200, {"status": "ok", "sender": sender})
@@ -427,6 +576,8 @@ def main() -> None:
         model_link = suite_model.ModelLink.from_env(os.environ)
     except ValueError as e:
         raise SystemExit(str(e)) from e
+    model = suite_model.SuiteModel(model_link) if model_link else None
+    organizations = Organizations(inbox, secrets, tenants=tenants, organization=registry.organization, model=model_link)
     server = make_server(
         inbox,
         secrets,
@@ -437,7 +588,8 @@ def main() -> None:
         dispatch=links.dispatch,
         admin=admin,
         organization=registry.organization,
-        model=suite_model.SuiteModel(model_link) if model_link else None,
+        model=model,
+        organizations=organizations,
     )
     shipscope = links.shipscope
     if shipscope.url:
