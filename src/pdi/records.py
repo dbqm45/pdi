@@ -51,6 +51,7 @@ from pdi import (
     review,
     service_catalog,
     session_inbox,
+    tenancy,
 )
 from pdi import export as decisions_state
 from pdi.inbox import Inbox
@@ -127,7 +128,7 @@ def main(argv: list[str] | None = None) -> None:
     state.add_argument("--project", help="projekt (z decyzjami ogólnymi); bez — wszystkie")
     state.add_argument("--format", choices=decisions_state.FORMATS, default="md")
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
-    registry = Registry.from_env()
+    registry = tenancy.default()
     if args.command == "export":
         if args.format == "json":
             print(json.dumps(decisions_state.state(registry, project=args.project), ensure_ascii=False))
@@ -277,7 +278,7 @@ def _audit(parser: argparse.ArgumentParser, registry: Registry, args: argparse.N
     lines = agent_audit.read_lines(text)
     counts = {"accepted": 0, "duplicates": 0, "unknown_ai_system": 0}
     refused: list[dict[str, object]] = []
-    organization = agent_audit.organization_from_env()
+    organization = registry.organization
     for start in range(0, len(lines), agent_audit.MAX_BATCH):
         part = agent_audit.record_batch(
             registry, lines[start : start + agent_audit.MAX_BATCH], organization=organization
@@ -320,10 +321,8 @@ def _incident(parser: argparse.ArgumentParser, registry: Registry, args: argpars
                 "deployment": _deployment(parser, args.deployment),
             }
             # przez skrzynkę: sev1–sev2 dostaje pozycję „Rollback czy naprawa do przodu?” z powiadomieniem
-            from pdi.impact import ShipScopeConfig
-            from pdi.waiting import ChannelsConfig
-
-            inbox = Inbox(registry, channels=ChannelsConfig.from_env(), shipscope=ShipScopeConfig.from_env())
+            links = tenancy.connections(registry)
+            inbox = Inbox(registry, channels=links.channels, shipscope=links.shipscope)
             opened = inbox.open_incident({k: v for k, v in draft.items() if v is not None})
             record = store.get(opened["incident"])
             item = opened["item"]["id"] if opened["item"] else None

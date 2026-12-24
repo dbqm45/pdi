@@ -188,7 +188,7 @@ def inventory_html(registry: Registry, token: str, today: date, *, admin: bool =
 
     `admin` (admin organizacji w trybie suity) dostaje „Add AI system” i „Edit”, gdy plik jest w rejestrze i da się go
     przeczytać; `notice` to komunikat po zapisie (np. nieudany commit)."""
-    edit = admin and ai_inventory.editable()
+    edit = admin and ai_inventory.editable(registry)
     banner = (
         f'<div class="dis-banner dis-banner--waiting"><div class="dis-banner__text">{_e(notice)}</div></div>'
         if notice
@@ -206,7 +206,7 @@ def inventory_html(registry: Registry, token: str, today: date, *, admin: bool =
         )
     if inventory is None:
         lead = "Where the organization uses AI, and how each use is classified."
-        note = "" if edit else f"<p><small>{_read_only_note(edit)}</small></p>"
+        note = "" if edit else f"<p><small>{_read_only_note(registry, edit)}</small></p>"
         return _head("inventory", token, lead) + banner + (_NO_FILE_ADMIN if edit else _NO_FILE) + add + note
     systems = list(inventory["systems"])
     known = {str(s["id"]) for s in systems}
@@ -261,17 +261,17 @@ def inventory_html(registry: Registry, token: str, today: date, *, admin: bool =
         + add
         + table
         + unknown_html
-        + f"<p><small>{_read_only_note(edit)}</small></p>"
+        + f"<p><small>{_read_only_note(registry, edit)}</small></p>"
     )
 
 
-def _read_only_note(edit: bool) -> str:
+def _read_only_note(registry: Registry, edit: bool) -> str:
     if edit:
         return (
             "You are an admin of the organization, so you change the inventory here; every change is kept on the "
             "Changes tab. Systems are retired, never removed: the agent log points to them."
         )
-    if not ai_inventory.editable():
+    if not ai_inventory.editable(registry):
         return (
             f"Read only: the inventory comes from <code>{ai_inventory.ENV_PATH}</code> and changes where that file "
             "is managed."

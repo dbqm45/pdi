@@ -44,6 +44,7 @@ from pdi import (
     sprintdeck,
     stale,
     team_notify,
+    tenancy,
     value_store,
 )
 from pdi import incidents as incident_rules
@@ -52,16 +53,14 @@ from pdi import topics as decision_topics
 from pdi.changes import ChangeNotFound
 from pdi.dispatch import DispatchConfig
 from pdi.drafts import DecisionDrafts, DraftNotFound, DraftRefused
-from pdi.impact import ShipScopeConfig, read_connection
+from pdi.impact import read_connection
 from pdi.inbox import Inbox
 from pdi.incidents import IncidentNotFound, IncidentStore, InvalidIncident
 from pdi.mcp_app import APP_ONLY_TOOLS, DRAFT_CARD_HTML, DRAFT_CARD_URI
-from pdi.notify import NotifyConfig, ReporterNotifyConfig
 from pdi.problems import InvalidProblem, ProblemNotFound, ProblemStore
 from pdi.registry import CannotSupersede, Decision, DecisionNotFound, InvalidDecision, Registry
 from pdi.suite_login import Http
 from pdi.trace import trace
-from pdi.waiting import ChannelsConfig
 
 INSTRUCTIONS = """\
 Rejestr decyzji pdi. Na początku każdej prośby człowieka o rozwiązanie, plan, wybór albo zmianę zawołaj
@@ -330,8 +329,8 @@ class _AuthorizedServer(_PdiServer):
 
 
 def build_server(
-    registry: Callable[[], Registry] = Registry.from_env,
-    dispatch: Callable[[], DispatchConfig] = DispatchConfig.from_env,
+    registry: Callable[[], Registry] = tenancy.default,
+    dispatch: Callable[[], DispatchConfig] | None = None,
     *,
     auth: mcp_auth.McpAuthConfig | None = None,
     http: Http | None = None,
@@ -383,19 +382,23 @@ def build_server(
     )
 
     def open_inbox() -> Inbox:
-        config = dispatch()
+        reg = open_registry()
+        links = tenancy.connections(reg)
+        config = dispatch() if dispatch else links.dispatch
         return Inbox(
-            open_registry(),
+            reg,
             dispatch=config,
-            notify=NotifyConfig.from_env(),
-            shipscope=ShipScopeConfig.from_env(),
-            reporters=ReporterNotifyConfig.from_env(),
-            channels=ChannelsConfig.from_env(),
+            notify=links.notify,
+            shipscope=links.shipscope,
+            reporters=links.reporters,
+            channels=links.channels,
             pr_state=pr_state.checker(config),
         )
 
     def open_problems() -> ProblemStore:
-        return ProblemStore(open_registry(), notify=ReporterNotifyConfig.from_env(), dispatch=dispatch())
+        reg = open_registry()
+        links = tenancy.connections(reg)
+        return ProblemStore(reg, notify=links.reporters, dispatch=dispatch() if dispatch else links.dispatch)
 
     @server.tool(annotations=_WRITE, meta={"ui": {"resourceUri": DRAFT_CARD_URI}})
     def present_decision_draft(
@@ -661,7 +664,7 @@ def build_server(
         wysyła.
         """
         reg = open_inbox().registry
-        approver, personal, names = team_notify.collect(reg, ChannelsConfig.from_env(), now=reg.now())
+        approver, personal, names = team_notify.collect(reg, tenancy.connections(reg).channels, now=reg.now())
         people = [{"name": names.get(d["to"]["person"], ""), "asked_of_you": d["asked_of_you"]} for d in personal]
         return {"approver": approver, "people": people}
 
@@ -755,7 +758,8 @@ def build_server(
         z fazy delivery (gałąź story/tsk-n → TSK-n) i z links.pr decyzji.
         """
         try:
-            return trace(open_registry(), change, shipscope=ShipScopeConfig.from_env(), live=live)
+            reg = open_registry()
+            return trace(reg, change, shipscope=tenancy.connections(reg).shipscope, live=live)
         except ChangeNotFound as e:
             raise ToolError(str(e)) from e
 
@@ -788,7 +792,7 @@ def build_server(
         """Połączenie z ShipScope: nazwa workspace'u i stan połączenia z pdi (none, pending, connected, degraded,
         disconnected), jak widzi je ShipScope (PDI_SHIPSCOPE_URL, PDI_SHIPSCOPE_TOKEN). Odczyt potwierdza ShipScope, że
         pdi go czyta."""
-        value, error = read_connection(ShipScopeConfig.from_env())
+        value, error = read_connection(tenancy.connections(open_registry()).shipscope)
         if error:
             raise ToolError(error)
         assert value is not None  # noqa: S101 — bez błędu jest wartość
@@ -1251,6 +1255,10 @@ def main(argv: list[str] | None = None) -> None:
         config = mcp_auth.config_from_env(os.environ)
     except ValueError as e:
         raise SystemExit(str(e)) from e
+    try:
+        tenancy.Tenants.from_env()  # sprzeczne ustawienia organizacji zatrzymują start
+    except tenancy.TenancyError as e:
+        raise SystemExit(str(e)) from e
     if config is None:
         raise SystemExit(
             "pdi-mcp --http wymaga logowania przez suitę: ustaw PDI_SUITE_ISSUER i PDI_SUITE_ORGANIZATION."
@@ -1264,7 +1272,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # API do odczytu dla tf i DI Definition (DA4 krok 3): ten sam adres i ten sam token suity, tylko odczyt.
     def personal() -> personal_tokens.PersonalTokens:
-        return personal_tokens.PersonalTokens.for_root(Registry.from_env().root)
+        return personal_tokens.PersonalTokens.for_root(tenancy.default().root)
 
     app.router.routes.extend(read_api.routes(config, mcp_auth.SuiteTokenVerifier(config, personal=personal)))
     print(f"pdi MCP: {config.resource_url} (tokeny z {config.issuer})", file=sys.stderr)  # noqa: T201

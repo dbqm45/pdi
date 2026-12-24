@@ -245,10 +245,11 @@ def main() -> None:
     import json
     import sys
 
-    from pdi.inbox import Inbox  # skrzynka importuje ten moduł
-    from pdi.registry import Registry
+    from pdi import tenancy  # importuje ten moduł, tak jak skrzynka
+    from pdi.inbox import Inbox
 
-    done = Inbox(Registry.from_env(), channels=ChannelsConfig.from_env()).check_deadlines()
+    registry = tenancy.default()
+    done = Inbox(registry, channels=tenancy.connections(registry).channels).check_deadlines()
     stages_done = [{k: d[k] for k in ("item", "change", "stage")} for d in done]
     json.dump({"stages": stages_done}, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import fcntl
 import json
-import os
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -149,8 +148,3 @@ def show(
     ]
     found.sort(key=lambda r: str(r.get("at", "")), reverse=True)
     return found[: max(limit, 0)]
-
-
-def organization_from_env() -> str | None:
-    """Organizacja tej instalacji (`PDI_SUITE_ORGANIZATION`); bez niej dziennik nie sprawdza organizacji wpisu."""
-    return os.environ.get("PDI_SUITE_ORGANIZATION", "").strip() or None
