@@ -911,17 +911,24 @@ def test_sessions_survive_a_restart_and_the_file_keeps_only_hashes(tmp_path: Pat
 
 
 def test_expired_and_broken_session_entries_are_skipped(tmp_path: Path) -> None:
-    store = tmp_path / "sessions.json"
+    store = tmp_path / "sessions-v2.json"
     good = hashlib.sha256(b"good").hexdigest()
     old = hashlib.sha256(b"old").hexdigest()
-    entry = {"sub": "s", "name": "Ola", "access": "decide", "admin": False}
-    store.write_text(json.dumps({"sessions": {
+    member = [{"organization": "acme", "access": "decide", "admin": False}]
+    entry = {"sub": "s", "name": "Ola", "access": "decide", "admin": False, "organization": "acme",
+             "memberships": member}  # fmt: skip
+    # Dostęp sesji niezgodny z jej organizacją bieżącą (np. ręcznie poprawiony plik) też jest pomijany.
+    raised = {**entry, "memberships": [{**member[0], "access": "read"}]}
+    store.write_text(json.dumps({"version": 2, "sessions": {
         good: {**entry, "expires_at": 2_000.0}, old: {**entry, "expires_at": 500.0},
         "short": {**entry, "expires_at": 2_000.0}, hashlib.sha256(b"bad").hexdigest(): {"sub": "s"},
+        hashlib.sha256(b"raised").hexdigest(): {**raised, "expires_at": 2_000.0},
     }}), encoding="utf-8")  # fmt: skip
     login = suite_login.SuiteLogin(CONFIG, store=store, now=lambda: 1_000.0)
-    assert login.session("good") == suite_login.Session("s", "Ola", "decide", 2_000.0)
+    acme = (suite_login.Membership("acme", "decide"),)
+    assert login.session("good") == suite_login.Session("s", "Ola", "decide", 2_000.0, False, "acme", acme)
     assert login.session("old") is None
+    assert login.session("raised") is None
     store.write_text("{nie json", encoding="utf-8")
     assert suite_login.SuiteLogin(CONFIG, store=store).session("good") is None
 

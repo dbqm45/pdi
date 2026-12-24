@@ -29,7 +29,7 @@ import secrets
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from pdi import applies_to, semantic
+from pdi import applies_to, semantic, tenancy
 from pdi.drafts import DecisionDrafts
 from pdi.inbox import Inbox
 from pdi.registry import Decision, Registry, project_slug
@@ -223,9 +223,10 @@ def _matched(wanted: list[str], text: str) -> list[str]:
     return [s for s in wanted if any(t.startswith(s) or s.startswith(stem(t)) for t in tokens)]
 
 
-def _console(path: str) -> str | None:
+def _console(path: str, registry: Registry) -> str | None:
+    """Link do konsoli; z rejestrami innych organizacji z `?org=<alias>` (wielodostępność, krok 3)."""
     base = (os.environ.get("PDI_CONSOLE_URL") or "").rstrip("/")
-    return f"{base}{path}" if base else None
+    return f"{base}{path}{tenancy.link_query(registry)}" if base else None
 
 
 def _short(text: Any, limit: int = 140) -> str:
@@ -298,7 +299,7 @@ def decision_hints(
             "at": str(current.get("decided_at") or ""),
             "matched": hit_files or words,
             "action": "review",
-            "url": _console(f"/decisions/{current['id']}"),
+            "url": _console(f"/decisions/{current['id']}", registry),
             "signals": signals(words, hit_files, d["id"]),
         }
         if d["id"] in meaning:
@@ -325,7 +326,7 @@ def decision_hints(
                 "at": str(entry.get("presented_at") or "")[:10],
                 "matched": words,
                 "action": "add",
-                "url": _console(f"/drafts/{entry['id']}"),
+                "url": _console(f"/drafts/{entry['id']}", registry),
                 "signals": signals(words, [], entry["id"]),
                 **({"similarity": meaning[entry["id"]]} if entry["id"] in meaning else {}),
             },
@@ -346,7 +347,7 @@ def decision_hints(
                 "at": str(item.get("received_at") or "")[:10],
                 "matched": words,
                 "action": "review",
-                "url": _console(f"/inbox/{item['id']}"),
+                "url": _console(f"/inbox/{item['id']}", registry),
                 "signals": signals(words, [], ref),
                 **({"similarity": meaning[ref]} if ref in meaning else {}),
             },
@@ -357,7 +358,7 @@ def decision_hints(
     if shown_id:
         for h in ranked:  # link przez konsolę: kliknięcie zapisane jako miara (DP7), potem strona pozycji
             if h.get("url"):
-                h["url"] = _console(f"/hints/{shown_id}/{h['ref']}")
+                h["url"] = _console(f"/hints/{shown_id}/{h['ref']}", registry)
     return {"hints": ranked, "count": len(ranked), "text": render(ranked), "shown": shown_id}
 
 

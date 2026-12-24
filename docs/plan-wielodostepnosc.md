@@ -166,12 +166,17 @@ instalację można wdrożyć: czego jeszcze nie ma, to jest odmową, a nie danym
    - Testy: `tests/test_tenancy.py` (aliasy, dowiązania, wyjście poza katalog, konflikt z domyślną, brak dziedziczenia
      połączeń); test, że poza `tenancy.py` i startem procesów nikt nie czyta połączeń ze środowiska;
      `tests/test_isolation.py` dla dwóch rejestrów z tymi samymi numerami.
-3. **Konsola** (decyzje 2 i 3).
+3. **Konsola** (decyzje 2 i 3). Zrobione (2026-12-24).
    - `suite_login.py`, `console.py`, `suite_apps.py`, `reading.py`, `hints.py`, arkusz w `console_assets/`.
    - Sesje w nowym pliku `sessions-v2.json`. Stary obraz czytałby sesję osoby z firmy B jako dostęp do rejestru
      domyślnego, więc po wycofaniu nie może jej zobaczyć. Skutek: jedno ponowne logowanie po wdrożeniu.
    - Testy: różne role w dwóch organizacjach, przełączenie na obcą = 403, formularz ze starej karty = 409, link
      z `?org=`, izolacja każdej trasy konsoli z eksportem i strumieniem zdarzeń, przełącznik w przeglądarce (axe-core).
+   - Jak zrobione: `console.Organizations` daje `Deps` organizacji bieżącej sesji na każde żądanie; rejestr zakłada
+     `tenancy.Tenants.create` przy logowaniu. Ukryte pole `org` dokleja konsola do każdego formularza `POST` strony.
+     Linki do konsoli w wiadomościach (`waiting`, `team_notify`, `hints`) biorą `?org=` z `tenancy.console_query`.
+     Lista aplikacji suity jest pamiętana po organizacji i osobie. `tests/test_isolation.py` ma tabelę stron konsoli,
+     a strona bez wpisu w niej nie przechodzi testu.
 4. **MCP, `/api/v1` i tokeny osobiste** (decyzja 4).
    - `mcp_auth.py`, `mcp_server.py`, `read_api.py`, `personal_tokens.py`, `connect.py`.
    - Konto usługowe aplikacji czyta tylko organizację z claimu. Bez claimu: organizację domyślną, jak dziś.

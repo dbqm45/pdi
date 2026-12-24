@@ -847,8 +847,14 @@ docker compose up -d --build
   `PDI_CONSOLE_PUBLIC_URL` (np. `https://decide.example.com`) to adres powrotu logowania; `Host`, `Origin` i
   `Referer` muszą być tym adresem (inny `Host` → 421), a ciasteczka mają `Secure`. Wymaga logowania przez suitę
   (`PDI_SUITE_ISSUER`, `PDI_SUITE_CLIENT_SECRET`, `PDI_SUITE_ORGANIZATION`); token w adresie działa tylko lokalnie.
-  `PDI_CONSOLE_LISTEN` (w compose `0.0.0.0`) tylko z publicznym adresem. Sesje w `PDI_CONSOLE_SESSIONS_FILE`
-  (domyślnie `<rejestr>/.console/sessions.json`, 0600, tylko skróty identyfikatorów), więc restart nie wylogowuje.
+  `PDI_CONSOLE_LISTEN` (w compose `0.0.0.0`) tylko z publicznym adresem. Sesje w `<rejestr>/.console/sessions-v2.json`
+  (0600, tylko skróty identyfikatorów), więc restart nie wylogowuje; z `PDI_CONSOLE_SESSIONS_FILE` obok wskazanego
+  pliku, jako `<nazwa>-v2<rozszerzenie>`. Plik `sessions.json` starszego obrazu nie jest czytany: po wdrożeniu każdy
+  loguje się raz ponownie, a po wycofaniu starszy obraz nie widzi sesji z organizacją
+  ([plan wielodostępności](docs/plan-wielodostepnosc.md), krok 3). Z `PDI_REGISTRIES_PATH` osoba z rolą w kilku
+  organizacjach pracuje w jednej naraz: przełącznik **Organization** w pasku górnym, rejestr organizacji powstaje przy
+  pierwszym logowaniu osoby z rolą w niej, formularz ze strony innej organizacji daje 409 bez zapisu, a link
+  w wiadomości niesie `?org=<alias>`.
   Opcjonalne `PDI_SUITE_HOME_URL` (adres strony startowej suity w Admin Console, np.
   `https://identity.example.com/admin`; https, bez zapytania i danych logowania) dodaje w pasku górnym przełącznik
   aplikacji (ikona siatki), a w sekcji **Connected** link „Manage ›” do

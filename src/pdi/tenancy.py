@@ -9,7 +9,9 @@ Plan: docs/plan-wielodostepnosc.md. Każda organizacja ma własny rejestr:
 Bez `PDI_REGISTRIES_PATH` jest tylko organizacja domyślna. To jedyny moduł, który sięga po ustawienia należące do
 organizacji (`tests/test_tenancy.py` tego pilnuje); reszta kodu dostaje rejestr i pyta `connections(rejestr)`.
 
-Na razie konsola, odbiornik i MCP wpuszczają tylko organizację domyślną (kroki 3–6 planu).
+Konsola wpuszcza każdą organizację z rejestrem (krok 3); odbiornik i MCP na razie tylko domyślną (kroki 4–6 planu).
+Link do konsoli w wiadomości niesie `?org=<alias>` (`console_query`), gdy instalacja ma rejestry innych organizacji:
+sam numer jest wtedy niejednoznaczny.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pdi.dispatch import DispatchConfig
@@ -93,6 +95,26 @@ class Tenants:
             raise UnknownOrganization
         return Registry(path, organization=alias, is_default=False)
 
+    def create(self, alias: str) -> Registry:
+        """Rejestr organizacji, założony, gdy go nie ma (pierwsze logowanie osoby z rolą, decyzja 2).
+
+        Raises:
+            UnknownOrganization: zły alias, brak `PDI_REGISTRIES_PATH` albo w miejscu rejestru jest dowiązanie lub plik.
+        """
+        if self.default.organization is not None and alias == self.default.organization:
+            return self.default
+        if self.root is None or not ALIAS.fullmatch(alias):
+            raise UnknownOrganization
+        path = self.root / alias
+        if not os.path.lexists(path):
+            try:
+                path.mkdir(mode=0o700)
+            except FileExistsError:
+                pass  # drugi proces założył go w tej chwili
+            except OSError as e:
+                raise UnknownOrganization from e
+        return self.of(alias)
+
     def existing(self) -> list[Registry]:
         """Wszystkie rejestry: najpierw domyślny, potem pozostałe według aliasu. Obce wpisy w katalogu pomija."""
         if self.root is None or not self.root.is_dir():
@@ -140,7 +162,7 @@ class Connections:
     @property
     def channels(self) -> ChannelsConfig:
         if self._default:
-            return ChannelsConfig.from_env()
+            return replace(ChannelsConfig.from_env(), console_query=console_query(self._organization))
         return ChannelsConfig(url=None, organization=self._organization)
 
     @property
@@ -148,6 +170,18 @@ class Connections:
         if self._default:
             return SprintdeckConfig.from_env()
         return SprintdeckConfig(url=None, organization=self._organization)
+
+
+def console_query(organization: str | None, env: Mapping[str, str] | None = None) -> str:
+    """`?org=<alias>` do linku konsoli, gdy instalacja ma rejestry innych organizacji (`PDI_REGISTRIES_PATH`);
+    inaczej pusty: z jedną organizacją link wygląda jak dotąd."""
+    shared = ((os.environ if env is None else env).get("PDI_REGISTRIES_PATH") or "").strip()
+    return f"?org={organization}" if shared and organization and ALIAS.fullmatch(organization) else ""
+
+
+def link_query(registry: Registry) -> str:
+    """`console_query` dla organizacji rejestru."""
+    return console_query(registry.organization)
 
 
 def connections(registry: Registry) -> Connections:

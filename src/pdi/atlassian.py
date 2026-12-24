@@ -73,13 +73,17 @@ def related(
         if e.get("status") == "pending" and _points_to(e["decision"], issue, page)
     ]
     return {
-        "decisions": [{**summary(d), "url": _console(f"/decisions/{d['id']}")} for d in found[:limit]],
+        "decisions": [{**summary(d), "url": _console(f"/decisions/{d['id']}", registry)} for d in found[:limit]],
         "count": len(found),
         "drafts": [
-            {"id": e["id"], "statement": e["decision"].get("statement"), "url": _console(f"/drafts/{e['id']}")}
+            {
+                "id": e["id"],
+                "statement": e["decision"].get("statement"),
+                "url": _console(f"/drafts/{e['id']}", registry),
+            }
             for e in waiting[:limit]
         ],
-        "console": _console("/decisions"),
+        "console": _console("/decisions", registry),
     }
 
 
@@ -133,6 +137,6 @@ def draft(registry: Registry, payload: Any, *, by: Mapping[str, str]) -> dict[st
         "draft_id": entry["id"],
         "sha256": entry["sha256"],
         "status": entry["status"],
-        "approve_url": _console(f"/drafts/{entry['id']}"),
+        "approve_url": _console(f"/drafts/{entry['id']}", registry),
         "similar": overlap.similar(registry, entry["decision"], None),
     }

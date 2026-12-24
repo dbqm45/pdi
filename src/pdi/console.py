@@ -32,10 +32,14 @@ Bezpieczeństwo:
 - Konsola jako usługa (DA4, docs/plan-da4-konsola-uslugi.md): z `PDI_CONSOLE_PUBLIC_URL` (sam adres https za proxy)
   adres powrotu logowania, `Origin`/`Referer` i nagłówek `Host` muszą być tym adresem, a ciasteczka mają `Secure`.
   Nasłuch poza 127.0.0.1 (`PDI_CONSOLE_LISTEN`, np. 0.0.0.0) tylko z publicznym adresem i logowaniem przez suitę:
-  token w adresie zostaje wyłącznie lokalny. Sesje w pliku `PDI_CONSOLE_SESSIONS_FILE` (domyślnie
-  `<rejestr>/.console/sessions.json`), więc restart kontenera nie wylogowuje. Za proxy nie ma klonu produktu: pliki
-  zmiany i diff cięcia czyta z GitHuba (`pdi.change_files`, `PDI_DISPATCH_REPO` z `PDI_GITHUB_READ_TOKEN` albo
-  `PDI_GITHUB_TOKEN`), a `PDI_DISPATCH=local` i `PDI_DISPATCH_CHECKOUT` zatrzymują start.
+  token w adresie zostaje wyłącznie lokalny. Sesje w pliku `<rejestr>/.console/sessions-v2.json` (albo obok
+  `PDI_CONSOLE_SESSIONS_FILE`, `sessions_file`), więc restart kontenera nie wylogowuje. Za proxy nie ma klonu
+  produktu: pliki zmiany i diff cięcia czyta z GitHuba (`pdi.change_files`, `PDI_DISPATCH_REPO`
+  z `PDI_GITHUB_READ_TOKEN` albo `PDI_GITHUB_TOKEN`), a `PDI_DISPATCH=local` i `PDI_DISPATCH_CHECKOUT` zatrzymują start.
+- Kilka organizacji (docs/plan-wielodostepnosc.md, krok 3; tylko z `PDI_REGISTRIES_PATH`): jedna naraz, z sesji
+  (`Organizations`); przełącznik `POST /organization` przyjmuje tylko organizację z sesji (inaczej 403), każdy
+  formularz niesie ukryte `org` swojej strony (inna organizacja → 409 bez zapisu), a `?org=` w adresie strony niczego
+  nie wybiera: organizacja z sesji dostaje przycisk przełączenia, obca 404.
 - Każde pole treści (tekst decyzji, pytania, logi, ścieżki, nazwy gałęzi) idzie przez `html.escape`; linie postępu
   wyświetlane w `<pre>` po escapie.
 - Pliki artefaktów: tylko biała lista nazw pod `docs/project/changes/<CHG>/`; bez symlinków; rozmiar ≤ 256 KiB;
@@ -58,6 +62,7 @@ import secrets
 import socketserver
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -123,7 +128,8 @@ from pdi.registry import CannotSupersede, Decision, DecisionNotFound, InvalidDec
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
-SESSIONS_FILE = Path(".console") / "sessions.json"
+# Wielodostępność (krok 3): sesje z organizacją w nowym pliku; `sessions.json` starszego obrazu zostaje nietknięty.
+SESSIONS_FILE = Path(".console") / "sessions-v2.json"
 
 
 @dataclass(frozen=True)
@@ -324,6 +330,58 @@ def inbox_from_env(registry: Registry) -> Inbox:
     )
 
 
+class Organizations:
+    """Źródła danych każdej organizacji tej instalacji (docs/plan-wielodostepnosc.md, decyzje 2 i 3).
+
+    Organizacja domyślna to `default`. Inne, tylko z katalogiem na rejestry (`PDI_REGISTRIES_PATH`, `shared`), dostają
+    własne `Deps` z własnym rejestrem i połączeniami (`tenancy.connections`), tworzone przy pierwszym użyciu. Klon
+    produktu i pliki zmiany z GitHuba należą do organizacji domyślnej, więc inne ich nie mają."""
+
+    def __init__(self, default: Deps, tenants: tenancy.Tenants | None = None, *, default_alias: str = "") -> None:
+        self.default = default
+        self.tenants = tenants
+        self.default_alias = default_alias or (default.registry.organization or "")
+        self._found: dict[str, Deps] = {}
+        self._lock = threading.Lock()
+
+    @property
+    def shared(self) -> bool:
+        """Instalacja ma miejsce na rejestry innych organizacji (`PDI_REGISTRIES_PATH`)."""
+        return self.tenants is not None and self.tenants.root is not None
+
+    def usable(self, alias: str) -> bool:
+        """Czy osoba z rolą w `alias` może tu pracować; rejestr powstaje przy pierwszym logowaniu (decyzja 2)."""
+        if alias == self.default_alias:
+            return True
+        if self.tenants is None or not self.shared:
+            return False
+        try:
+            self.tenants.create(alias)
+        except tenancy.UnknownOrganization:
+            return False
+        return True
+
+    def of(self, alias: str) -> Deps:
+        """Źródła danych organizacji; niczego nie zakłada.
+
+        Raises:
+            tenancy.UnknownOrganization: organizacja nie ma tu rejestru.
+        """
+        if alias == self.default_alias or not alias:
+            return self.default
+        if self.tenants is None or not self.shared:
+            raise tenancy.UnknownOrganization
+        with self._lock:
+            found = self._found.get(alias)
+            if found is None:
+                registry = self.tenants.of(alias)
+                links = tenancy.connections(registry)
+                found = Deps(registry, checkout=None, inbox=inbox_from_env(registry), dispatch=links.dispatch)
+                found.shown_key = self.default.shown_key
+                self._found[alias] = found
+        return found
+
+
 def _git_run(argv: list[str], cwd: Path) -> tuple[int, str]:
     """Uruchamia git w klonie produktu bez powłoki, z twardym timeoutem i obcięciem wyjścia do 1 MiB."""
     try:
@@ -401,6 +459,8 @@ class Chrome:
     connection: Mapping[str, Any] | None = None
     # Aplikacje suity dla osoby (kontrakt 0.38.0); None — lista niedostępna, siatka jest wtedy zwykłym linkiem.
     apps: tuple[suite_apps.App, ...] | None = None
+    # Wielodostępność (krok 3): organizacje osoby w tej instalacji; przełącznik w pasku górnym tylko przy kilku.
+    organizations: tuple[str, ...] = ()
 
 
 CURRENT_APP = "di-decision"
@@ -451,6 +511,51 @@ def _switcher_html(chrome: Chrome) -> str:
         '<span class="dis-switcher__title">DI Suite</span>'
         f'<span class="dis-muted">{_escape(chrome.organization)}</span>'
         f'</div><div class="dis-switcher__card">{groups}</div></div></details>'
+    )
+
+
+def _organizations_html(chrome: Chrome) -> str:
+    """Przełącznik organizacji (decyzja 3 planu wielodostępności) obok menu suity: `<details>` bez skryptu, w nim
+    po jednym formularzu `POST /organization` na organizację; bieżąca bez przycisku."""
+    rows = []
+    for alias in chrome.organizations:
+        if alias == chrome.organization:
+            rows.append(
+                f'<span class="dis-snav is-active" aria-current="true"><span class="dis-snav__label">'
+                f"{_escape(alias)}</span></span>"
+            )
+            continue
+        rows.append(
+            '<form class="dd-org-form" method="post" action="/organization">'
+            f'<input type="hidden" name="organization" value="{_escape(alias)}">'
+            f'<button class="dis-snav" type="submit"><span class="dis-snav__label">{_escape(alias)}</span></button>'
+            "</form>"
+        )
+    return (
+        '<details class="dis-menu-pop dd-orgs"><summary class="dis-btn dis-btn--ghost dis-btn--sm">'
+        f'<span class="dis-muted">Organization</span> {_escape(chrome.organization)}{console_assets.icon("chevron")}'
+        f'</summary><div class="dis-pop"><div class="dis-pop__card">{"".join(rows)}</div></div></details>'
+    )
+
+
+_POST_FORM = re.compile(r'<form\b[^>]*\bmethod="post"[^>]*>')
+
+
+def _with_organization(page: str, alias: str) -> str:
+    """Każdy formularz strony niesie organizację, z której powstał (decyzja 3): inna przy zapisie daje 409."""
+    field = f'<input type="hidden" name="org" value="{_escape(alias)}">'
+    return _POST_FORM.sub(lambda m: m.group(0) + field, page)
+
+
+def _other_organization_body(alias: str, path: str) -> str:
+    """Link do strony innej organizacji osoby: nic się nie otwiera, dopóki osoba sama jej nie wybierze."""
+    return (
+        "<h1>This page belongs to another organization</h1>"
+        f"<p>The link is for <strong>{_escape(alias)}</strong>. Switch to it to open the page.</p>"
+        '<form method="post" action="/organization">'
+        f'<input type="hidden" name="organization" value="{_escape(alias)}">'
+        f'<input type="hidden" name="next" value="{_escape(path)}">'
+        f'<button class="dis-btn dis-btn--primary" type="submit">Switch to {_escape(alias)}</button></form>'
     )
 
 
@@ -584,7 +689,10 @@ def _render_page(title: str, body: str, chrome: Chrome | None = None) -> str:
         if chrome.read_only
         else ""
     )
-    apps = f'<div class="dis-topbar__right">{_switcher_html(chrome)}</div>' if chrome.suite_home else ""
+    right = (_organizations_html(chrome) if len(chrome.organizations) > 1 else "") + (
+        _switcher_html(chrome) if chrome.suite_home else ""
+    )
+    apps = f'<div class="dis-topbar__right">{right}</div>' if right else ""
     return (
         f'{head}<body class="dis-app{" dd-read-only" if chrome.read_only else ""}"><div class="dis-shell">'
         f"{_menu_html(chrome)}"
@@ -3140,6 +3248,7 @@ def make_server(
     public_url: str | None = None,
     suite_home: str | None = None,
     apps: suite_apps.SuiteApps | None = None,
+    organizations: Organizations | None = None,
 ) -> ThreadedHTTPServer:
     """Serwer HTTP konsoli; `port=0` wybiera wolny port (do testów).
 
@@ -3152,15 +3261,27 @@ def make_server(
 
     Z `suite_home` (`PDI_SUITE_HOME_URL`, tylko z `suite`) pasek górny ma przełącznik aplikacji, a sekcja Connected
     admina link „Manage ›”; w trybie lokalnym adres jest pomijany, bo nie ma tam suity. Z `apps` (lista aplikacji
-    z usługi tożsamości, tylko z `suite_home`) przełącznik otwiera menu aplikacji osoby zamiast prowadzić do suity."""
+    z usługi tożsamości, tylko z `suite_home`) przełącznik otwiera menu aplikacji osoby zamiast prowadzić do suity.
+
+    Z `organizations` (wielodostępność, docs/plan-wielodostepnosc.md, decyzja 3; tylko z `suite`) każde żądanie
+    pracuje na danych organizacji bieżącej sesji. Gdy instalacja ma rejestry innych organizacji, przełącznik
+    `POST /organization` zmienia organizację bieżącą, każdy formularz niesie organizację swojej strony (inna daje 409),
+    a `?org=` w adresie strony tylko sprawdza organizację: inna z sesji daje przycisk przełączenia, obca 404."""
     if public_url is not None and suite is None:
         raise ValueError("publiczny adres konsoli tylko z logowaniem przez suitę")
     if suite is not None:
         token = SUITE_LINK_TOKEN
     # AN8: klucz podpisu pola `shown` z sekretu, którego osoby nie znają w suicie (sekret klienta), lokalnie z tokenu.
     secret = getattr(getattr(suite, "config", None), "client_secret", "") if suite is not None else token
+    orgs = (
+        organizations
+        if organizations is not None and suite is not None
+        else Organizations(deps, default_alias=suite.config.organization if suite is not None else "")
+    )
     if secret:
-        deps.shown_key = reading.key_from(secret)
+        orgs.default.shown_key = reading.key_from(secret)
+    shared = suite is not None and orgs.shared
+    default_deps = orgs.default
     cookie_attrs = "HttpOnly; SameSite=Lax" + ("; Secure" if public_url else "")
     suite_organization = suite.config.organization if suite is not None else ""
     public_host = urlsplit(public_url).netloc if public_url else None
@@ -3174,6 +3295,7 @@ def make_server(
 
     class Handler(BaseHTTPRequestHandler):
         session: suite_login.Session | None = None
+        deps: Deps = default_deps  # źródła danych organizacji bieżącej sesji (domyślnej bez sesji)
         token_ok = False  # tryb lokalny: żądanie niosło poprawny token (w adresie albo w polu formularza)
 
         def _chrome(self) -> Chrome | None:
@@ -3184,7 +3306,7 @@ def make_server(
                 return None
             counts: dict[str, int] = {}
             try:
-                counts = {"inbox": len(deps.inbox.items(status="open")), "problems": _triage_waiting(deps)}
+                counts = {"inbox": len(self.deps.inbox.items(status="open")), "problems": _triage_waiting(self.deps)}
             except (OSError, ValueError, LookupError):
                 counts = {}  # liczniki to dodatek: strona (także strona błędu) ma się pokazać bez nich
             active = _menu_key(urlsplit(self.path).path)
@@ -3194,15 +3316,25 @@ def make_server(
             connection: dict[str, Any] | None = None
             if self.session.admin:
                 try:
-                    connection = suite_connections.github_connection(deps.dispatch, deps.changes.all(status=None))
+                    connection = suite_connections.github_connection(
+                        self.deps.dispatch, self.deps.changes.all(status=None)
+                    )
                 except (OSError, ValueError, LookupError):
                     connection = None  # sekcja Connected to dodatek: strona ma się pokazać bez niej
+            current = self.session.organization or suite_organization
             return Chrome(
-                active=active, counts=counts, organization=suite_organization,
+                active=active, counts=counts, organization=current,
                 person=self.session.name, role=role, read_only=self.session.access != "decide",
                 suite_home=suite_home or "", connection=connection,
-                apps=apps.for_person(self.session.sub) if apps is not None and suite_home else None,
+                apps=self._apps(current),
+                organizations=tuple(m.organization for m in self.session.memberships) if shared else (),
             )  # fmt: skip
+
+        def _apps(self, current: str) -> tuple[suite_apps.App, ...] | None:
+            if apps is None or not suite_home or self.session is None:
+                return None
+            # Z jedną organizacją lista jak dotąd (organizacja konsoli); z kilkoma: organizacji bieżącej.
+            return apps.for_person(self.session.sub, current) if shared else apps.for_person(self.session.sub)
 
         def _page(self, title: str, body: str) -> str:
             return _render_page(title, body, self._chrome())
@@ -3292,12 +3424,14 @@ def make_server(
                         '<h1>502</h1><p>Signing in through the suite failed. <a href="/login">Try again</a>.</p>',
                     )
                     return True
-                # „Ask team” (T4): kto logował się do tej konsoli, żeby dało się go zapytać (bez e-maila, DI3).
-                deps.people.seen(
-                    consult.Person(sub=signed_in.sub, name=signed_in.name),
-                    decides=signed_in.access == "decide",
-                    admin=signed_in.admin,
-                )
+                # „Ask team” (T4): kto logował się do tej konsoli, żeby dało się go zapytać (bez e-maila, DI3); w każdej
+                # organizacji osoby z jej rolą w tej organizacji.
+                for member in signed_in.memberships:
+                    orgs.of(member.organization).people.seen(
+                        consult.Person(sub=signed_in.sub, name=signed_in.name),
+                        decides=member.access == "decide",
+                        admin=member.admin,
+                    )
                 ttl = suite_login.SESSION_TTL_SECONDS
                 session = f"{SESSION_COOKIE}={session_id}; Path=/; Max-Age={ttl}; {cookie_attrs}"
                 self._redirect("/", [clear, session])
@@ -3306,7 +3440,27 @@ def make_server(
             if self.session is None:
                 self._redirect("/login")
                 return True
+            if not self._use_organization():
+                return True
+            wanted = params.get("org", "")
+            if shared and wanted and wanted != self.session.organization:
+                # `?org=` niczego nie wybiera: organizacja z sesji dostaje przycisk przełączenia, obca zwykłe 404.
+                if self.session.membership(wanted) is None:
+                    self._html(404, "<h1>404</h1><p>No such page.</p>")
+                    return True
+                self._html(200, self._page("Another organization", _other_organization_body(wanted, self.path)))
+                return True
             return False
+
+        def _use_organization(self) -> bool:
+            """Źródła danych organizacji bieżącej sesji; False, gdy odpowiedź poszła (rejestr zniknął)."""
+            assert self.session is not None  # noqa: S101 — wołane po sprawdzeniu sesji
+            try:
+                self.deps = orgs.of(self.session.organization)
+            except tenancy.UnknownOrganization:
+                self._html(403, "<h1>403</h1><p>This organization has no registry in DI Decision here.</p>")
+                return False
+            return True
 
         def do_GET(self) -> None:  # noqa: N802
             if self._host_refused():
@@ -3323,6 +3477,8 @@ def make_server(
             if suite is not None:
                 if self._suite_get(url.path, params):
                     return None
+                if shared:
+                    params.pop("org", None)  # sprawdzone w `_suite_get`; trasy go nie znają
             elif not _token_ok(token, given):
                 return self._html(404, "<h1>404</h1><p>No such page.</p>")
             self.token_ok = suite is None
@@ -3330,13 +3486,13 @@ def make_server(
             path = url.path
             try:
                 if path == "/now":
-                    body = _now_body(deps, token, params.get("who", ""), clock())
+                    body = _now_body(self.deps, token, params.get("who", ""), clock())
                     return self._html(200, self._page("Now", body))
                 if path == "/discuss/results" and suite is not None:
                     # Wyniki pokoju sprintdecka: podgląd; zapis dopiero formularzem z tej strony (POST).
                     try:
                         results = sprintdeck.verify_results(
-                            tenancy.connections(deps.registry).sprintdeck,
+                            tenancy.connections(self.deps.registry).sprintdeck,
                             params.get("d", ""),
                             params.get("s", ""),
                             now=clock(),
@@ -3345,18 +3501,20 @@ def make_server(
                         return self._html(400, _results_refused(e))
                     decides = self.session is not None and self.session.access == "decide"
                     preview = _room_results_preview(
-                        deps, results, decides=decides, d=params.get("d", ""), s=params.get("s", "")
+                        self.deps, results, decides=decides, d=params.get("d", ""), s=params.get("s", "")
                     )
                     return self._html(200, self._page("Results from sprintdeck", preview))
                 if path == "/discuss":
-                    body = _discuss_body(deps, self.session, clock(), token if suite is None else "")
+                    body = _discuss_body(self.deps, self.session, clock(), token if suite is None else "")
                     return self._html(200, self._page("Discuss with team", body))
                 if path == "/" or path == "/board":
-                    return self._html(200, self._page("Change trace", _board_body(deps, token)))
+                    return self._html(200, self._page("Change trace", _board_body(self.deps, token)))
                 if path == "/inbox":
-                    return self._html(200, self._page("Gate inbox", _inbox_body(deps, token, self.session, clock())))
+                    return self._html(
+                        200, self._page("Gate inbox", _inbox_body(self.deps, token, self.session, clock()))
+                    )
                 if path == "/problems":
-                    return self._html(200, self._page("Problem reports", _problems_body(deps, token)))
+                    return self._html(200, self._page("Problem reports", _problems_body(self.deps, token)))
                 gate_page = re.match(r"^/(gate|inbox)/([A-Za-z0-9._-]{1,128})$", path)
                 if gate_page is not None:
                     q = f"?t={token}" if suite is None else ""
@@ -3366,11 +3524,11 @@ def make_server(
                         return self._redirect(f"/gate/{gate_page.group(2)}{q}")
                     try:
                         body = _gate_body(
-                            deps, gate_page.group(2), token if suite is None else "", self.session, clock()
+                            self.deps, gate_page.group(2), token if suite is None else "", self.session, clock()
                         )
                     except ItemNotFound:
                         return self._html(404, "<h1>404</h1><p>No such item.</p>")
-                    item_now = deps.inbox.get(gate_page.group(2))
+                    item_now = self.deps.inbox.get(gate_page.group(2))
                     crumb = _gate_title(item_now) + (f" · {item_now['change']}" if item_now.get("change") else "")
                     return self._html(200, self._page(crumb, body))
                 if path == "/decisions":
@@ -3378,7 +3536,7 @@ def make_server(
                         chosen = decision_views.Filters.parse(params)
                     except decision_views.BadFilter as e:
                         return self._html(400, self._page("Decision log", f"<h1>Decision log</h1><p>{_escape(e)}</p>"))
-                    body = _decisions_body(deps, token if suite is None else "", chosen)
+                    body = _decisions_body(self.deps, token if suite is None else "", chosen)
                     return self._html(200, self._page("Decision log", body))
                 if path == "/decisions/export":  # P7: stan decyzji projektu, każda rola
                     fmt = params.get("format", "")
@@ -3386,18 +3544,18 @@ def make_server(
                         return self._html(400, "<h1>400</h1><p>format: md, or leave it out for this page.</p>")
                     project = _sanitize_text(params.get("project", ""), limit=100) or None
                     if fmt == "md":
-                        text = export.markdown(deps.registry, project=project)
+                        text = export.markdown(self.deps.registry, project=project)
                         return self._raw(200, text.encode("utf-8"), "text/markdown; charset=utf-8", cache="no-store")
-                    body = _export_body(deps, token if suite is None else "", project)
+                    body = _export_body(self.deps, token if suite is None else "", project)
                     return self._html(200, self._page("Decision log", body))
                 if path == "/decisions/hints/stats":  # DP7: miary podpowiedzi, każda rola
                     return self._html(
-                        200, self._page("Decision log", _hints_stats_body(deps, token if suite is None else ""))
+                        200, self._page("Decision log", _hints_stats_body(self.deps, token if suite is None else ""))
                     )
                 hint_open = re.match(r"^/hints/(hs-[0-9a-f]{12})/([A-Za-z0-9._-]{1,128})$", path)
                 if hint_open is not None:  # DP7: kliknięcie w podpowiedź, potem strona pozycji
                     shown_id, ref = hint_open.groups()
-                    if not hints.feedback(deps.registry, shown_id, ref, "click"):
+                    if not hints.feedback(self.deps.registry, shown_id, ref, "click"):
                         return self._html(404, "<h1>404</h1><p>No such hint.</p>")
                     query = [f"t={token}"] if suite is None else []
                     if ref.startswith("DEC-"):
@@ -3405,15 +3563,15 @@ def make_server(
                     return self._redirect(hints.target(ref) + ("?" + "&".join(query) if query else ""))
                 if path == "/decisions/topics":  # P6: propozycje tematów od modelu; zatwierdza decydujący
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
-                    body = _topics_body(deps, token if suite is None else "", decides=decides)
+                    body = _topics_body(self.deps, token if suite is None else "", decides=decides)
                     return self._html(200, self._page("Decision log", body))
                 one_decision = re.match(r"^/decisions/(DEC-[0-9]{1,9})$", path)
                 if one_decision is not None:
-                    page = _decision_page(deps, one_decision.group(1), token if suite is None else "")
+                    page = _decision_page(self.deps, one_decision.group(1), token if suite is None else "")
                     if page is None:
                         return self._html(404, "<h1>404</h1><p>No such decision.</p>")
                     shown_id = params.get("hint", "")
-                    if hints.was_shown(deps.registry, shown_id, one_decision.group(1)):  # z podpowiedzi (DP7)
+                    if hints.was_shown(self.deps.registry, shown_id, one_decision.group(1)):  # z podpowiedzi (DP7)
                         page += (
                             "<p><small>You came here from a hint before a decision. If it has nothing to do with "
                             "what you asked:</small> "
@@ -3422,35 +3580,35 @@ def make_server(
                     return self._html(200, self._page(one_decision.group(1), page))
                 if path == "/review":  # P5: decyzje do przeglądu, każda rola; przyciski tylko dla decydujących
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
-                    body = _review_body(deps, token if suite is None else "", decides=decides)
+                    body = _review_body(self.deps, token if suite is None else "", decides=decides)
                     return self._html(200, self._page("Review", body))
                 if path == "/connect":  # P3: jak podłączyć pdi w narzędziu z MCP, dla każdej roli
                     return self._html(200, self._page("Connect", self._connect_body(params.get("tool", ""))))
                 if path == "/autonomy":
-                    return self._html(200, self._page("Autonomy", _autonomy_body(deps, token)))
+                    return self._html(200, self._page("Autonomy", _autonomy_body(self.deps, token)))
                 if path == "/operating-model":
-                    body = _operating_model_body(deps, token, self.session, edit=params.get("type"))
+                    body = _operating_model_body(self.deps, token, self.session, edit=params.get("type"))
                     return self._html(200, self._page("Operating model", body))
                 if (
                     path == "/ai"
                 ):  # AN15: inwentarz AI, każda rola; „Add” i „Edit” tylko dla admina w trybie suity (DO4)
                     admin = suite is not None and self.session is not None and self.session.admin
                     body = ai_views.inventory_html(
-                        deps.registry, token if suite is None else "", clock().date(), admin=admin
+                        self.deps.registry, token if suite is None else "", clock().date(), admin=admin
                     )
                     return self._html(200, self._page("AI inventory", body))
                 if path == "/ai/changes":  # DO4: historia zmian inwentarza z konsoli, każda rola
-                    body = ai_views.changes_html(deps.registry, token if suite is None else "")
+                    body = ai_views.changes_html(self.deps.registry, token if suite is None else "")
                     return self._html(200, self._page("AI inventory", body))
                 ai_form = re.match(r"^/ai/systems/(new|[a-z0-9]+(?:-[a-z0-9]+)*)$", path) if suite is not None else None
                 if ai_form is not None and len(ai_form.group(1)) <= 64:  # DO4: formularz wpisu, tylko admin
                     return self._ai_form(None if ai_form.group(1) == "new" else ai_form.group(1))
                 if path == "/ai/log":  # AN15: dziennik działań agentów, każda rola, tylko odczyt
                     filters = ai_views.log_filters(params)
-                    body = ai_views.log_html(deps.registry, token if suite is None else "", filters)
+                    body = ai_views.log_html(self.deps.registry, token if suite is None else "", filters)
                     return self._html(200, self._page("Agent log", body))
                 if path == "/flow":
-                    body = _flow_body(deps, token, clock())
+                    body = _flow_body(self.deps, token, clock())
                     return self._html(200, self._page("Flow", body))
                 if path == "/incidents":  # AN2: incydenty, każda rola; zgłasza każda rola
                     return self._incidents_page(token if suite is None else "")
@@ -3459,18 +3617,20 @@ def make_server(
                     return self._incident_page(one_incident.group(1), token if suite is None else "")
                 if path == "/value":  # AN3: miary wartości, każda rola; „Propose baseline” tylko dla decydujących
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
-                    body = _value_body(deps, token if suite is None else "", params, decides=decides)
+                    body = _value_body(self.deps, token if suite is None else "", params, decides=decides)
                     return self._html(200, self._page("Value", body))
                 if path == "/run-review":  # AN9: przegląd przebiegów, każda rola; zapis tylko editor i admin
                     return self._run_review_page(token if suite is None else "", params.get("month", ""))
                 if path == "/drafts":
-                    body = _drafts_body(deps, token if suite is None else "")
+                    body = _drafts_body(self.deps, token if suite is None else "")
                     return self._html(200, self._page("Drafts", body))
                 draft_page = re.match(r"^/drafts/(DRF-[0-9]{1,9})$", path)
                 if draft_page is not None:
                     decides = suite is None or (self.session is not None and self.session.access == "decide")
                     try:
-                        body = _draft_body(deps, draft_page.group(1), token if suite is None else "", decides=decides)
+                        body = _draft_body(
+                            self.deps, draft_page.group(1), token if suite is None else "", decides=decides
+                        )
                     except drafts.DraftNotFound:
                         return self._html(404, "<h1>404</h1><p>No such draft.</p>")
                     return self._html(200, self._page(draft_page.group(1), body))
@@ -3493,24 +3653,24 @@ def make_server(
             if not re.match(r"^CHG-[0-9]+$", change):
                 return self._html(404, "<h1>404</h1>")
             if len(parts) == 3:
-                return self._html(200, self._page(f"Change trace {change}", _trace_body(deps, change, token)))
+                return self._html(200, self._page(f"Change trace {change}", _trace_body(self.deps, change, token)))
             action = parts[3]
             if action == "file":
-                if deps.files is None:
+                if self.deps.files is None:
                     return self._html(404, "<h1>404</h1><p>no access to the change's files</p>")
                 try:
-                    data = _read_artifact(deps, change, params.get("path", ""))
+                    data = _read_artifact(self.deps, change, params.get("path", ""))
                 except Refused as e:
                     return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
                 return self._raw(200, data, "text/plain; charset=utf-8")
             if action == "diff":
-                if deps.files is None:
+                if self.deps.files is None:
                     return self._html(404, "<h1>404</h1><p>no access to the change's files</p>")
                 try:
-                    state = deps.changes.get(change)
+                    state = self.deps.changes.get(change)
                 except LookupError:
                     state = {"change": change, "dispatch": {}}
-                diff = _diff_of_current_cut(state, deps.files)
+                diff = _diff_of_current_cut(state, self.deps.files)
                 return self._raw(200, diff.encode("utf-8")[:FILE_SIZE_LIMIT], "text/plain; charset=utf-8")
             return self._html(404, "<h1>404</h1>")
 
@@ -3519,7 +3679,7 @@ def make_server(
             if not re.match(r"^CHG-[0-9]+$", change):
                 return self._html(404, "<h1>404</h1>")
             try:
-                state = deps.changes.get(change)
+                state = self.deps.changes.get(change)
             except LookupError:
                 state = None
             log_path: Path | None = None
@@ -3572,7 +3732,7 @@ def make_server(
             )
             if suite is None or self.session is None:
                 return body
-            store = personal_tokens.PersonalTokens.for_root(deps.registry.root)
+            store = personal_tokens.PersonalTokens.for_root(self.deps.registry.root)
             scope = "draft" if self.session.access == "decide" else "read"
             return body + connect.tokens_html(
                 store.mine(self.session.sub), scope=scope, now=store.now(), fresh=fresh, error=error
@@ -3581,7 +3741,7 @@ def make_server(
         def _personal_token(self, revoke: str | None, one: Callable[[str], str]) -> None:
             if self.session is None:  # tylko w suicie, po sprawdzeniu sesji
                 return self._redirect("/login")
-            store = personal_tokens.PersonalTokens.for_root(deps.registry.root)
+            store = personal_tokens.PersonalTokens.for_root(self.deps.registry.root)
             if revoke is not None:
                 if not store.revoke(self.session.sub, revoke):
                     return self._html(404, "<h1>404</h1><p>No such token of yours.</p>")
@@ -3600,6 +3760,21 @@ def make_server(
                 return self._html(400, self._page("Connect", self._connect_body("", error=str(e))))
             return self._html(200, self._page("Connect", self._connect_body("", fresh=secret)))
 
+        def _switch(self, alias: str, back: str) -> None:
+            """`POST /organization`: tylko organizacja z sesji, inaczej 403; potem 303 na `next` (tylko ścieżka)."""
+            assert suite is not None  # noqa: S101 — tylko w trybie suity
+            try:
+                suite.switch(self._cookie(SESSION_COOKIE), alias)
+            except suite_login.Refused:
+                return self._html(403, "<h1>403</h1><p>You have no access to that organization in DI Decision.</p>")
+            location = back if back.startswith("/") and not back.startswith("//") and "\\" not in back else "/"
+            self.send_response(303)
+            self.send_header("location", location)
+            self.send_header("content-length", "0")
+            self.send_header("cache-control", "no-store")
+            self.end_headers()
+            return None
+
         def do_POST(self) -> None:  # noqa: N802
             if self._host_refused():
                 return None
@@ -3617,6 +3792,7 @@ def make_server(
             reorder = re.match(r"^/discuss/([A-Za-z0-9._-]{1,128})/(up|down)$", url.path)  # T5
             room_results = suite is not None and url.path == "/discuss/results"  # wyniki pokoju sprintdecka
             logout = suite is not None and url.path == "/logout"
+            switch = shared and url.path == "/organization"  # przełącznik organizacji (decyzja 3), każda rola
             hints_ask = url.path == "/decisions/hints"  # P2: każda rola
             hint_irrelevant = re.match(  # DP7: „nietrafne”, każda rola
                 r"^/hints/(hs-[0-9a-f]{12})/([A-Za-z0-9._-]{1,128})/irrelevant$", url.path
@@ -3670,6 +3846,7 @@ def make_server(
                 and reorder is None
                 and not room_results
                 and not logout
+                and not switch
                 and not hints_ask
                 and hint_irrelevant is None
                 and token_action is None
@@ -3691,6 +3868,8 @@ def make_server(
                     return self._redirect("/login", [f"{SESSION_COOKIE}=; Path=/; Max-Age=0; {cookie_attrs}"])
                 if self.session is None:
                     return self._redirect("/login")
+                if not self._use_organization():
+                    return None
                 # Odpowiedzieć może każdy zapytany, także z rolą viewer; resztę zmian robi editor albo admin.
                 if (
                     self.session.access != "decide"
@@ -3699,6 +3878,7 @@ def make_server(
                     and hint_irrelevant is None
                     and token_action is None
                     and not incident_open
+                    and not switch
                 ):
                     return self._html(403, "<h1>403</h1><p>Only an editor or admin in DI Decision decides.</p>")
             length = self.headers.get("content-length", "")
@@ -3720,13 +3900,23 @@ def make_server(
             if suite is None and not _token_ok(token, one("t")):
                 return self._html(404, "<h1>404</h1>")
             self.token_ok = suite is None
+            if switch:
+                return self._switch(one("organization"), one("next"))
+            if shared and self.session is not None and one("org") != self.session.organization:
+                # Formularz z karty innej organizacji (albo sprzed przełączenia) zapisałby się pod tym samym numerem
+                # w organizacji bieżącej; pole tylko porównujemy, niczego nie wybiera (decyzja 3).
+                return self._html(
+                    409,
+                    "<h1>409</h1><p>This page belongs to another organization than the one you work in now. "
+                    'Nothing was saved. <a href="/">Open the console again</a>.</p>',
+                )
             if token_action is not None:
                 return self._personal_token(token_action.group(1), one)
             if ai_system is not None:
                 return self._ai_save(ai_system.group(1), one, many)
             if hint_irrelevant is not None:
                 shown_id, ref = hint_irrelevant.group(1), hint_irrelevant.group(2)
-                if not hints.feedback(deps.registry, shown_id, ref, "irrelevant"):
+                if not hints.feedback(self.deps.registry, shown_id, ref, "irrelevant"):
                     return self._html(404, "<h1>404</h1><p>No such hint.</p>")
                 q = f"?t={token}" if suite is None else ""
                 body_html = (
@@ -3738,15 +3928,15 @@ def make_server(
             if hints_ask:
                 text = one("text")[: hints.MAX_TEXT]
                 project = _sanitize_text(one("project"), limit=100)
-                body_html = _hints_body(deps, token if suite is None else "", text, project)
+                body_html = _hints_body(self.deps, token if suite is None else "", text, project)
                 return self._html(200, self._page("Decision log", body_html))
             if agents_action is not None:
                 try:
                     if agents_action.group(1) == "pause":
                         reason = _sanitize_text(one("reason"), limit=agents_pause.REASON_MAX)
-                        agents_pause.pause(deps.inbox.registry, by=self._decider(), reason=reason)
+                        agents_pause.pause(self.deps.inbox.registry, by=self._decider(), reason=reason)
                     else:
-                        agents_pause.resume(deps.inbox.registry, by=self._decider())
+                        agents_pause.resume(self.deps.inbox.registry, by=self._decider())
                 except ValueError as e:
                     return self._html(400, f"<h1>400</h1><p>{_escape(str(e))}</p>")
                 self.send_response(303)
@@ -3781,12 +3971,12 @@ def make_server(
             if room_results:
                 try:
                     results = sprintdeck.verify_results(
-                        tenancy.connections(deps.registry).sprintdeck, one("d"), one("s"), now=clock()
+                        tenancy.connections(self.deps.registry).sprintdeck, one("d"), one("s"), now=clock()
                     )
                 except sprintdeck.ResultsRefused as e:
                     return self._html(400, _results_refused(e))
-                open_items = {i["id"] for i in deps.inbox.items(status="open")}
-                deps.sprint_results.save(results, now=clock(), open_items=open_items)
+                open_items = {i["id"] for i in self.deps.inbox.items(status="open")}
+                self.deps.sprint_results.save(results, now=clock(), open_items=open_items)
                 self.send_response(303)
                 self.send_header("location", "/discuss")
                 self.send_header("content-length", "0")
@@ -3794,9 +3984,9 @@ def make_server(
                 return None
             if reorder is not None:
                 entries = agenda.build(
-                    deps.inbox.items(status="open"), deps.consults, order=deps.agenda.get(), now=clock()
+                    self.deps.inbox.items(status="open"), self.deps.consults, order=self.deps.agenda.get(), now=clock()
                 )
-                deps.agenda.set(agenda.moved([e["item_id"] for e in entries], reorder.group(1), reorder.group(2)))
+                self.deps.agenda.set(agenda.moved([e["item_id"] for e in entries], reorder.group(1), reorder.group(2)))
                 self.send_response(303)
                 self.send_header("location", f"/discuss?t={token}" if suite is None else "/discuss")
                 self.send_header("content-length", "0")
@@ -3810,12 +4000,12 @@ def make_server(
                 return self._html(404, "<h1>404</h1>")
             item_id = match.group(1)
             try:
-                item = deps.inbox.get(item_id)
+                item = self.deps.inbox.get(item_id)
             except LookupError:
                 return self._html(404, "<h1>404</h1>")
-            holder = deps.escalations.holder(item_id)
+            holder = self.deps.escalations.holder(item_id)
             if holder is not None and (self.session is None or self.session.sub != holder):
-                to = (deps.escalations.view(item_id) or {}).get("to", {}).get("name", holder)
+                to = (self.deps.escalations.view(item_id) or {}).get("to", {}).get("name", holder)
                 return self._html(
                     403, f"<h1>403</h1><p>This item was escalated to {_escape(to)}; only they decide.</p>"
                 )
@@ -3824,9 +4014,9 @@ def make_server(
                 msg = "The item changed after this page was loaded. Reload and try again."
                 return self._html(409, f"<h1>409</h1><p>{msg}</p>")
             outcome = one("outcome") or None
-            artifact = _artifact_bytes(deps, item) if item.get("kind") == "gate" else None
+            artifact = _artifact_bytes(self.deps, item) if item.get("kind") == "gate" else None
             changed = (
-                _artifact_changed(deps, item, current=artifact)
+                _artifact_changed(self.deps, item, current=artifact)
                 if item.get("kind") == "gate" and outcome == "approved"
                 else None
             )
@@ -3864,7 +4054,7 @@ def make_server(
             }
             if answers is not None:
                 draft["answers"] = answers
-            consulted = deps.consults.consulted(item_id) if suite is not None else None
+            consulted = self.deps.consults.consulted(item_id) if suite is not None else None
             if consulted:
                 draft["consulted"] = consulted  # kogo zapytano i co odpowiedział (kontrakt 0.26.0)
             accuracy = one("accuracy") or None if item.get("kind") == guardian.KIND else None
@@ -3875,7 +4065,7 @@ def make_server(
             if one("via") != "agenda":  # AN8: decyzja ze spotkania bez pomiaru (czytano wcześniej i razem)
                 read = self._read_time(item_id, one("shown"), artifact)
             try:
-                result = deps.inbox.decide(item_id, draft, outcome=outcome, accuracy=accuracy, read=read)
+                result = self.deps.inbox.decide(item_id, draft, outcome=outcome, accuracy=accuracy, read=read)
             except operating_model.NotYours as e:
                 return self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
             except (InvalidDecision, ItemClosed) as e:
@@ -3883,8 +4073,8 @@ def make_server(
             except ItemNotFound as e:
                 return self._html(404, f"<h1>404</h1><p>{_escape(str(e))}</p>")
             if consulted:
-                deps.consults.close(item_id)
-            deps.first_shown.take(item_id)
+                self.deps.consults.close(item_id)
+            self.deps.first_shown.take(item_id)
             back = f"/inbox?t={given_token(given=one('t'))}"
             warning = result.get("warning")
             if result.get("decision") is None:  # pozycja zamknięta bez wpisu w rejestrze (pr_ready, odrzucony szkic)
@@ -3911,7 +4101,10 @@ def make_server(
             now = clock()
             starts = [
                 at
-                for at in (deps.first_shown.peek(item_id), reading.verify(deps.shown_key, item_id, shown, now=now))
+                for at in (
+                    self.deps.first_shown.peek(item_id),
+                    reading.verify(self.deps.shown_key, item_id, shown, now=now),
+                )
                 if at is not None
             ]
             if not starts:
@@ -3922,7 +4115,9 @@ def make_server(
             """N1: triaż zgłoszenia (typ `triage`) według operating modelu: szkic z `authority` albo odpowiedź
             403 / 409 i None."""
             try:
-                checked: Decision = operating_model.check(deps.registry, {"id": problem_id, "kind": "problem"}, draft)
+                checked: Decision = operating_model.check(
+                    self.deps.registry, {"id": problem_id, "kind": "problem"}, draft
+                )
             except operating_model.NotYours as e:
                 self._html(403, f"<h1>403</h1><p>{_escape(str(e))}</p>")
                 return None
@@ -3937,7 +4132,7 @@ def make_server(
             project = value_views.project_of(raw) if raw else None
             if raw and project is None:
                 return self._html(400, "<h1>400</h1><p>A project name is lower-case letters, digits and hyphens.</p>")
-            created = deps.inbox.propose_value_baseline(project)
+            created = self.deps.inbox.propose_value_baseline(project)
             if created:
                 location = f"/gate/{quote(created[0]['id'])}"
             else:  # już jest otwarta pozycja albo dzisiejszy baseline: strona to pokaże
@@ -3953,21 +4148,21 @@ def make_server(
         def _known_services(self) -> list[str]:
             """Nazwy usług z katalogu (AN4) do formularzy incydentu; bez katalogu albo przy złym pusto."""
             try:
-                catalog = service_catalog.load(deps.registry)
+                catalog = service_catalog.load(self.deps.registry)
             except service_catalog.InvalidCatalog:
                 return []
             return [str(s["name"]) for s in (catalog or {}).get("services", [])]
 
         def _incident_items(self) -> dict[str, dict[str, Any]]:
             """Pozycje „Rollback czy naprawa do przodu?” po numerze incydentu (otwarte i zamknięte)."""
-            return {str(i["incident"]): i for i in deps.inbox.items(status=None) if i.get("kind") == "incident"}
+            return {str(i["incident"]): i for i in self.deps.inbox.items(status=None) if i.get("kind") == "incident"}
 
         def _manages_incidents(self) -> bool:
             return suite is None or (self.session is not None and self.session.access == "decide")
 
         def _incidents_page(self, page_token: str, *, draft: dict[str, Any] | None = None, error: str = "") -> None:
             body = incident_views.page_html(
-                deps.inbox.incidents.all(),
+                self.deps.inbox.incidents.all(),
                 self._incident_items(),
                 known_services=self._known_services(),
                 token=page_token,
@@ -3980,11 +4175,11 @@ def make_server(
             self, incident_id: str, page_token: str, *, error: str = "", report_draft: str | None = None
         ) -> None:
             try:
-                record = deps.inbox.incidents.get(incident_id)
+                record = self.deps.inbox.incidents.get(incident_id)
             except incidents.IncidentNotFound:
                 return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
-            report = deps.inbox.incidents.read_report(incident_id)
-            known = deps.inbox.problems.all()
+            report = self.deps.inbox.incidents.read_report(incident_id)
+            known = self.deps.inbox.problems.all()
             problems = {
                 a: prb
                 for a in incidents.report_actions(report or "")
@@ -4011,7 +4206,7 @@ def make_server(
             if problems:
                 return self._incidents_page(page_token, draft=draft, error=" ".join(problems))
             try:
-                opened = deps.inbox.open_incident(draft)
+                opened = self.deps.inbox.open_incident(draft)
             except incidents.InvalidIncident as e:
                 return self._incidents_page(page_token, draft=draft, error=str(e))
             return self._see_other(f"/incidents/{opened['incident']}")
@@ -4021,7 +4216,7 @@ def make_server(
         ) -> None:
             """AN2: rozwiązanie albo powiązania incydentu (editor, admin; konsola odmówiła wcześniej innym rolom)."""
             page_token = token if suite is None else ""
-            store = deps.inbox.incidents
+            store = self.deps.inbox.incidents
             if action == "report":
                 return self._incident_report(incident_id, one("report"))
             if action == "action":
@@ -4049,20 +4244,20 @@ def make_server(
                     if status == "resolved"
                     else (f"incident {record['id']}: links updated")
                 )
-                deps.registry.commit([path], message)
+                self.deps.registry.commit([path], message)
             return self._see_other(f"/incidents/{incident_id}")
 
         def _incident_report(self, incident_id: str, text: str) -> None:
             """AN2: raport po incydencie `incidents/INC-n.md` (editor, admin), commit razem z rekordem."""
             page_token = token if suite is None else ""
             try:
-                status, record, paths = deps.inbox.incidents.write_report(incident_id, text)
+                status, record, paths = self.deps.inbox.incidents.write_report(incident_id, text)
             except incidents.IncidentNotFound:
                 return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
             except incidents.InvalidIncident as e:
                 return self._incident_page(incident_id, page_token, error=str(e), report_draft=text)
             if status == "updated":
-                deps.registry.commit(paths, f"incident {record['id']}: report by {self._decider()}"[:120])
+                self.deps.registry.commit(paths, f"incident {record['id']}: report by {self._decider()}"[:120])
             return self._see_other(f"/incidents/{incident_id}")
 
         def _incident_action_problem(self, incident_id: str, raw: str) -> None:
@@ -4070,17 +4265,19 @@ def make_server(
             zakłada drugiego zgłoszenia."""
             page_token = token if suite is None else ""
             try:
-                record = deps.inbox.incidents.get(incident_id)
+                record = self.deps.inbox.incidents.get(incident_id)
             except incidents.IncidentNotFound:
                 return self._html(404, self._page("Incidents", "<h1>404</h1><p>No such incident.</p>"))
-            actions = incidents.report_actions(deps.inbox.incidents.read_report(incident_id) or "")
+            actions = incidents.report_actions(self.deps.inbox.incidents.read_report(incident_id) or "")
             index = int(raw) if raw.isdigit() else 0
             if not 1 <= index <= len(actions):
                 return self._incident_page(incident_id, page_token, error="This action is not in the report any more.")
             action = actions[index - 1]
-            if incidents.action_problem(deps.inbox.problems.all(), record, action) is None:
+            if incidents.action_problem(self.deps.inbox.problems.all(), record, action) is None:
                 try:
-                    deps.inbox.problems.record(incidents.action_problem_draft(record, action, reporter=self._decider()))
+                    self.deps.inbox.problems.record(
+                        incidents.action_problem_draft(record, action, reporter=self._decider())
+                    )
                 except InvalidProblem as e:
                     return self._incident_page(incident_id, page_token, error=str(e))
             return self._see_other(f"/incidents/{incident_id}")
@@ -4095,7 +4292,7 @@ def make_server(
             status: int = 200,
         ) -> None:
             body = run_review_views.page_html(
-                run_review.RunReviewStore(deps.registry).all(),
+                run_review.RunReviewStore(self.deps.registry).all(),
                 selected=month or None,
                 now=clock(),
                 token=page_token,
@@ -4103,7 +4300,7 @@ def make_server(
                 error=error,
                 drafts=drafts,
                 reported=run_review.factory_reports(
-                    deps.inbox.problems.all(), run_review.RunReviewStore(deps.registry).all()
+                    self.deps.inbox.problems.all(), run_review.RunReviewStore(self.deps.registry).all()
                 ),
             )
             return self._html(status, self._page("Run review", body))
@@ -4112,13 +4309,13 @@ def make_server(
             """AN9: próbka miesiąca (editor, admin; konsola odmówiła wcześniej innym rolom), jeden commit rejestru;
             drugi raz ten sam miesiąc tylko prowadzi do rundy."""
             page_token = token if suite is None else ""
-            store = run_review.RunReviewStore(deps.registry)
+            store = run_review.RunReviewStore(self.deps.registry)
             try:
                 store.prepare(
                     month,
-                    deps.inbox.changes.all(status=None),
-                    deps.inbox.runs.list(),
-                    deps.inbox.incidents.all(),
+                    self.deps.inbox.changes.all(status=None),
+                    self.deps.inbox.runs.list(),
+                    self.deps.inbox.incidents.all(),
                 )
             except run_review.InvalidRound as e:
                 return self._run_review_page(page_token, "", error=str(e), status=400)
@@ -4129,7 +4326,7 @@ def make_server(
         def _run_review_action(self, month: str, action: str, one: Callable[[str], str]) -> None:
             """AN9: notatka do zmiany z próbki albo zamknięcie rundy (editor, admin)."""
             page_token = token if suite is None else ""
-            store = run_review.RunReviewStore(deps.registry)
+            store = run_review.RunReviewStore(self.deps.registry)
             change = one("change").strip()
             note = {k: one(k) for k in ("what", "first_step", "category", "fix")}
             try:
@@ -4150,16 +4347,16 @@ def make_server(
             admin); drugie kliknięcie nie zakłada drugiego zgłoszenia."""
             page_token = token if suite is None else ""
             back = month if run_review.valid_month(month) else ""
-            rounds = run_review.RunReviewStore(deps.registry).all()
-            if run_review.factory_problem(deps.inbox.problems.all(), category) is None:
+            rounds = run_review.RunReviewStore(self.deps.registry).all()
+            if run_review.factory_problem(self.deps.inbox.problems.all(), category) is None:
                 try:
                     draft = run_review.factory_problem_draft(
                         rounds,
                         category,
                         reporter=self._decider(),
-                        run_urls=run_review.run_urls(deps.inbox.runs.list()),
+                        run_urls=run_review.run_urls(self.deps.inbox.runs.list()),
                     )
-                    deps.inbox.problems.record(draft)
+                    self.deps.inbox.problems.record(draft)
                 except (run_review.InvalidRound, InvalidProblem) as e:
                     return self._run_review_page(page_token, back, error=str(e), status=400)
             return self._see_other(f"/run-review?month={back}" if back else "/run-review", "categories")
@@ -4178,7 +4375,7 @@ def make_server(
             """Zapis albo odwołanie nieobecności (N1, OM1 §5.3): za siebie, admin także za innych."""
             assert self.session is not None  # noqa: S101 — trasa istnieje tylko w trybie suity, po sesji
             me = {"sub": self.session.sub, "name": self.session.name}
-            store = operating_model.Absences(deps.registry.root, now=deps.registry.now)
+            store = operating_model.Absences(self.deps.registry.root, now=self.deps.registry.now)
             try:
                 if absence_id is not None:
                     store.cancel(absence_id, by=me, admin=self.session.admin)
@@ -4188,7 +4385,7 @@ def make_server(
                     if chosen and chosen != me["sub"]:
                         if not self.session.admin:
                             return self._html(403, "<h1>403</h1><p>Only an admin records someone else's absence.</p>")
-                        known = deps.people.get(chosen)
+                        known = self.deps.people.get(chosen)
                         if known is None:
                             return self._html(400, "<h1>400</h1><p>No such person signed in here.</p>")
                         person = {"sub": chosen, "name": str(known.get("name") or chosen)}
@@ -4213,12 +4410,12 @@ def make_server(
             """Dlaczego ta osoba nie zmieni tu inwentarza AI (DO4), albo None."""
             if self.session is None or not self.session.admin:
                 return "Only an admin of the organization changes the AI inventory."
-            if not ai_inventory.editable(deps.registry):
+            if not ai_inventory.editable(self.deps.registry):
                 return f"The AI inventory comes from {ai_inventory.ENV_PATH}; change it where that file is managed."
             return None
 
         def _ai_people(self) -> list[tuple[str, str]]:
-            return [(p.sub, p.name) for p in deps.people.all()]
+            return [(p.sub, p.name) for p in self.deps.people.all()]
 
         def _ai_form(self, sid: str | None) -> None:
             """GET formularza wpisu inwentarza AI (dodanie albo zmiana); tylko admin, plik w rejestrze i czytelny."""
@@ -4227,7 +4424,7 @@ def make_server(
                 status = 403 if self.session is None or not self.session.admin else 409
                 return self._html(status, self._page("AI inventory", f"<h1>{status}</h1><p>{_escape(refusal)}</p>"))
             try:
-                inventory = ai_inventory.load(deps.registry)
+                inventory = ai_inventory.load(self.deps.registry)
             except ai_inventory.InvalidInventory as e:
                 return self._html(409, self._page("AI inventory", f"<h1>409</h1><p>{_escape(str(e))}</p>"))
             system = None
@@ -4248,7 +4445,7 @@ def make_server(
                 status = 403 if not self.session.admin else 409
                 return self._html(status, self._page("AI inventory", f"<h1>{status}</h1><p>{_escape(refusal)}</p>"))
             try:
-                inventory = ai_inventory.load(deps.registry)
+                inventory = ai_inventory.load(self.deps.registry)
             except ai_inventory.InvalidInventory as e:
                 return self._html(409, self._page("AI inventory", f"<h1>409</h1><p>{_escape(str(e))}</p>"))
             old = None
@@ -4269,10 +4466,13 @@ def make_server(
             try:
                 checked = ai_inventory.check_change(old, system, clock().date())
                 new = ai_inventory.with_system(
-                    inventory, checked, organization=suite.config.organization, new=old is None
+                    inventory,
+                    checked,
+                    organization=self.session.organization or suite.config.organization,
+                    new=old is None,
                 )
                 _, warning = ai_inventory.save(
-                    deps.registry, new, by=me, base=one("base"), what=ai_views.describe_change(old, checked)
+                    self.deps.registry, new, by=me, base=one("base"), what=ai_views.describe_change(old, checked)
                 )
             except ai_inventory.Conflict as e:
                 return again(409, str(e))
@@ -4281,7 +4481,7 @@ def make_server(
             except ai_inventory.InvalidInventory as e:
                 return again(400, str(e))
             if warning:
-                body = ai_views.inventory_html(deps.registry, "", clock().date(), admin=True, notice=warning)
+                body = ai_views.inventory_html(self.deps.registry, "", clock().date(), admin=True, notice=warning)
                 return self._html(200, self._page("AI inventory", body))
             self.send_response(303)  # po POST: GET inwentarza przy zapisanym wpisie
             self.send_header("location", f"/ai#system-{checked['id']}")
@@ -4297,18 +4497,18 @@ def make_server(
             me = {"sub": self.session.sub, "name": self.session.name}
             dtype = one("type").strip() or None
             try:
-                model = operating_model.load(deps.registry)
+                model = operating_model.load(self.deps.registry)
                 if remove:
                     if dtype is None or model is None:
                         return self._html(400, "<h1>400</h1><p>Which type?</p>")
                     new = operating_model.without_type(model, dtype)
                     what = f"removed the rule for {dtype}"
                 else:
-                    rule = _om_rule_from_form(deps, model, dtype, one)
+                    rule = _om_rule_from_form(self.deps, model, dtype, one)
                     new = operating_model.with_rule(model, dtype, rule)
                     what = f"set the rule for {dtype}" if dtype else "set the default rule"
                     what += ": " + _om_describe(rule)
-                operating_model.save(deps.registry, new, by=me, base=one("base"), what=what)
+                operating_model.save(self.deps.registry, new, by=me, base=one("base"), what=what)
             except operating_model.NotEditable as e:
                 return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
             except operating_model.Conflict as e:
@@ -4326,7 +4526,7 @@ def make_server(
         def _draft_action(self, draft_id: str, action: str, one: Callable[[str], str]) -> None:
             """Zatwierdzenie albo odrzucenie szkicu decyzji przez człowieka (rola decydująca sprawdzona wyżej)."""
             by = {"name": self._decider(), **({"sub": self.session.sub} if self.session is not None else {})}
-            store = drafts.DecisionDrafts(deps.registry)
+            store = drafts.DecisionDrafts(self.deps.registry)
             try:
                 if action == "approve":
                     store.approve(draft_id, one("sha256"), by=by)
@@ -4363,9 +4563,9 @@ def make_server(
             try:
                 if action == "approve":
                     names = [n for n in one("topics").split(",") if n.strip()]
-                    topics.approve(deps.registry, decision_id, names, by=by)
+                    topics.approve(self.deps.registry, decision_id, names, by=by)
                 else:
-                    topics.reject(deps.registry, decision_id, by=by)
+                    topics.reject(self.deps.registry, decision_id, by=by)
             except topics.TopicRefused as e:
                 code = 409 if "obowiązuje" in str(e) else 404 if "Nie ma" in str(e) else 400
                 return self._html(code, f"<h1>{code}</h1><p>{_escape(str(e))}</p>")
@@ -4380,11 +4580,11 @@ def make_server(
             by = {"name": self._decider(), **({"sub": self.session.sub} if self.session is not None else {})}
             try:
                 if action == "confirm":
-                    review.confirm(deps.registry, decision_id, by=by, note=one("note"))
+                    review.confirm(self.deps.registry, decision_id, by=by, note=one("note"))
                 elif action == "replace":
-                    review.replace(deps.registry, decision_id, statement=one("statement"), why=one("why"), by=by)
+                    review.replace(self.deps.registry, decision_id, statement=one("statement"), why=one("why"), by=by)
                 else:
-                    review.withdraw(deps.registry, decision_id, why=one("why"), by=by)
+                    review.withdraw(self.deps.registry, decision_id, why=one("why"), by=by)
             except review.ReviewRefused as e:
                 code = 400 if "Podaj" in str(e) else 404 if "Nie ma" in str(e) else 409
                 return self._html(code, f"<h1>{code}</h1><p>{_escape(str(e))}</p>")
@@ -4418,7 +4618,7 @@ def make_server(
                 return None
             draft = checked
             try:
-                result = deps.inbox.problems.review_stale(problem_id, outcome, draft)
+                result = self.deps.inbox.problems.review_stale(problem_id, outcome, draft)
             except InvalidDecision as e:
                 return self._html(409, f"<h1>409</h1><p>{_escape(str(e))}</p>")
             except LookupError as e:
@@ -4468,7 +4668,7 @@ def make_server(
                 return None
             draft = checked
             try:
-                result = deps.inbox.problems.triage(
+                result = self.deps.inbox.problems.triage(
                     problem_id,
                     outcome,
                     draft,
@@ -4497,33 +4697,33 @@ def make_server(
             assert self.session is not None  # noqa: S101 — trasa tylko w trybie suity, po sprawdzeniu sesji
             me = consult.Person(sub=self.session.sub, name=self.session.name)
             try:
-                item = deps.inbox.get(item_id)
+                item = self.deps.inbox.get(item_id)
             except LookupError:
                 return self._html(404, "<h1>404</h1>")
             if item.get("status") != "open":
                 return self._html(409, "<h1>409</h1><p>This item is already decided.</p>")
             try:
                 if action == "ask":
-                    known = {p.sub: p for p in _ask_candidates(deps, item, me.sub)[0]}
+                    known = {p.sub: p for p in _ask_candidates(self.deps, item, me.sub)[0]}
                     asked = [known[k[4:]] for k in fields if k.startswith("ask_") and k[4:] in known]
                     hours = int(one("hours")) if one("hours").isdigit() else 0
-                    c = deps.consults.ask(
+                    c = self.deps.consults.ask(
                         item_id, decider=me, asked=asked, options=list(_options_for(item["kind"])), hours=hours
                     )
                     # T6: zapytani dostają wiadomość w Slacku (DI Channels); błąd wysyłki nie cofa pytania.
-                    channels = deps.inbox.channels
+                    channels = self.deps.inbox.channels
                     if channels.url:
-                        at = deps.registry.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-                        deps.consults.record_notice(item_id, team_notify.notify_asked(channels, item, c, at=at))
+                        at = self.deps.registry.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        self.deps.consults.record_notice(item_id, team_notify.notify_asked(channels, item, c, at=at))
                 elif action == "answer":
-                    deps.consults.answer(item_id, me, option=one("option"), reason=one("reason"))
+                    self.deps.consults.answer(item_id, me, option=one("option"), reason=one("reason"))
                 elif action in ("escalate", "give-back"):
                     return self._escalate(item, action, me, one)
                 else:
-                    view = deps.consults.view(item_id, me.sub)
+                    view = self.deps.consults.view(item_id, me.sub)
                     if view is None or view["decider_sub"] != me.sub:
                         return self._html(403, "<h1>403</h1><p>Only the person who asked can close the question.</p>")
-                    deps.consults.close(item_id)
+                    self.deps.consults.close(item_id)
             except consult.ConsultError as e:
                 status = 403 if "not asked" in str(e) else 409
                 return self._html(status, f"<h1>{status}</h1><p>{_escape(str(e))}</p>")
@@ -4538,20 +4738,22 @@ def make_server(
             try:
                 if action == "escalate":
                     to_sub = one("to")
-                    target = deps.people.get(to_sub)
+                    target = self.deps.people.get(to_sub)
                     to = consult.Person(sub=to_sub, name=str((target or {}).get("name") or to_sub))
-                    e = deps.escalations.escalate(
-                        item, by=me, to=to, reason=one("reason"), question=one("question"), people=deps.people
+                    e = self.deps.escalations.escalate(
+                        item, by=me, to=to, reason=one("reason"), question=one("question"), people=self.deps.people
                     )
-                    view = deps.consults.view(item_id, me.sub)
+                    view = self.deps.consults.view(item_id, me.sub)
                     if view is not None and view["status"] == "open":
-                        deps.consults.close(item_id)  # pytanie do zespołu zamyka się z tym, co zebrano
-                    channels = deps.inbox.channels
+                        self.deps.consults.close(item_id)  # pytanie do zespołu zamyka się z tym, co zebrano
+                    channels = self.deps.inbox.channels
                     if channels.url:
-                        at = deps.registry.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-                        deps.escalations.record_notice(item_id, team_notify.notify_escalated(channels, item, e, at=at))
+                        at = self.deps.registry.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        self.deps.escalations.record_notice(
+                            item_id, team_notify.notify_escalated(channels, item, e, at=at)
+                        )
                 else:
-                    deps.escalations.give_back(item_id, me, note=one("note"))
+                    self.deps.escalations.give_back(item_id, me, note=one("note"))
             except escalate.EscalationError as err:
                 status = 403 if "only the person" in str(err) else 409
                 return self._html(status, f"<h1>{status}</h1><p>{_escape(str(err))}</p>")
@@ -4563,6 +4765,8 @@ def make_server(
 
         def _html(self, status: int, body: str) -> None:
             page = body if body.startswith("<!doctype") else self._page(_status_title(status), body)
+            if shared and self.session is not None and self.session.organization:
+                page = _with_organization(page, self.session.organization)
             data = page.encode("utf-8")
             self.send_response(status)
             self.send_header("content-type", "text/html; charset=utf-8")
@@ -4633,11 +4837,19 @@ def _collect_answers(item: dict[str, Any], fields: Mapping[str, list[str]]) -> l
     return collected
 
 
+def sessions_file(path: Path) -> Path:
+    """Plik sesji obok wskazanego w `PDI_CONSOLE_SESSIONS_FILE`: `<nazwa>-v2<rozszerzenie>` (wielodostępność, krok 3).
+
+    Starszy obraz po wycofaniu czyta dalej swój plik i nie widzi sesji z organizacją."""
+    return path.with_name(f"{path.stem}-v2{path.suffix}")
+
+
 def main() -> None:
     try:
-        registry = tenancy.Tenants.from_env().default
+        tenants = tenancy.Tenants.from_env()
     except RuntimeError as e:
         raise SystemExit(str(e)) from e
+    registry = tenants.default
     try:
         suite_config = suite_login.config_from_env(os.environ)
     except ValueError as e:
@@ -4667,9 +4879,18 @@ def main() -> None:
         raise SystemExit(str(e)) from e
     dispatch = tenancy.connections(registry).dispatch
     deps = Deps(registry, checkout=checkout, inbox=inbox_from_env(registry), files=files, dispatch=dispatch)
+    organizations = Organizations(
+        deps, tenants, default_alias=suite_config.organization if suite_config is not None else ""
+    )
     sessions = os.environ.get("PDI_CONSOLE_SESSIONS_FILE") or ""
-    store = Path(sessions) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
-    suite = suite_login.SuiteLogin(suite_config, store=store) if suite_config is not None else None
+    store = (
+        sessions_file(Path(sessions)) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
+    )
+    suite = (
+        suite_login.SuiteLogin(suite_config, store=store, usable=organizations.usable)
+        if suite_config is not None
+        else None
+    )
     switcher = (
         suite_apps.SuiteApps(suite_config, suite_apps.applications_url(home))
         if suite_config is not None and home
@@ -4677,7 +4898,7 @@ def main() -> None:
     )
     server = make_server(
         deps, token=token or secrets.token_urlsafe(32), host=service.listen, port=service.port, suite=suite,
-        public_url=service.public_url, suite_home=home, apps=switcher,
+        public_url=service.public_url, suite_home=home, apps=switcher, organizations=organizations,
     )  # fmt: skip
     where = service.public_url or f"http://{service.listen}:{service.port}"
     sys.stderr.write(f"pdi-console: nasłuchuje na {service.listen}:{service.port}, adres {where}/\n")

@@ -48,6 +48,8 @@ class ChannelsConfig:
     secret: str | None = field(default=None, repr=False)
     console_url: str | None = None
     organization: str | None = None
+    # `?org=<alias>` do linków konsoli (wielodostępność, krok 3); ustawia `tenancy`, pusty przy jednej organizacji.
+    console_query: str = ""
 
     @classmethod
     def from_env(cls) -> ChannelsConfig:
@@ -203,7 +205,7 @@ def message(
         if item.get(key):
             out[key] = item[key]
     if config.console_url:
-        out["url"] = f"{config.console_url.rstrip('/')}/inbox/{item['id']}"
+        out["url"] = f"{config.console_url.rstrip('/')}/inbox/{item['id']}{config.console_query}"
     ids = [p["id"] for p in to or [] if _PERSON.fullmatch(str(p.get("id", "")))]
     if ids:  # DI Channels przyjmuje tylko `sub` suity (UUID); inny identyfikator nie blokuje całej wiadomości
         out["to"] = list(dict.fromkeys(ids))[:5]

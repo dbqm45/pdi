@@ -5,7 +5,9 @@ tutaj: tylko RS256, klucz z JWKS wystawcy (nigdy wskazany przez sam token), `iss
 te same zasady co w DI Release Control, DI Definition i DI Release. Token nie niesie e-maila (DI3).
 
 Dostęp: członek organizacji `PDI_SUITE_ORGANIZATION` z rolą klienta — `editor` albo `admin` decyduje przyciskami,
-`viewer` tylko czyta. Sesje w pamięci procesu: restart konsoli wymaga ponownego logowania. Konsola jako usługa (DA4,
+`viewer` tylko czyta. Z rejestrami innych organizacji (`usable`, docs/plan-wielodostepnosc.md, krok 3) także osoba
+z rolą w innej organizacji; sesja zna wtedy wszystkie organizacje osoby z jej rolą w każdej i organizację bieżącą.
+Sesje w pamięci procesu: restart konsoli wymaga ponownego logowania. Konsola jako usługa (DA4,
 docs/plan-da4-konsola-uslugi.md) podaje plik sesji (`store`): sesje przeżywają restart kontenera, a w pliku są tylko
 skróty SHA-256 identyfikatorów z ciasteczek, nigdy same identyfikatory.
 """
@@ -25,9 +27,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
@@ -42,6 +44,9 @@ TIMEOUT_SECONDS = 5
 LOGIN_TTL_SECONDS = 10 * 60
 SESSION_TTL_SECONDS = 12 * 60 * 60
 MAX_RESPONSE = 256 * 1024
+# Format pliku sesji z organizacją (wielodostępność, krok 3). Leży w nowym pliku (`sessions-v2.json`): starszy obraz
+# czytałby sesję osoby z innej firmy jako dostęp do rejestru domyślnego, więc po wycofaniu nie może jej zobaczyć.
+SESSIONS_VERSION = 2
 
 Access = Literal["decide", "read"]
 
@@ -71,7 +76,18 @@ class Person:
     sub: str
     name: str
     organizations: tuple[str, ...]
-    roles: tuple[str, ...]
+    roles: tuple[str, ...]  # role w organizacji domyślnej (`SuiteConfig.organization`)
+    # Role w każdej organizacji z claimu, po aliasie (wielodostępność, krok 3); nie bierze udziału w porównaniu.
+    roles_in: tuple[tuple[str, tuple[str, ...]], ...] = field(default=(), compare=False)
+
+
+@dataclass(frozen=True)
+class Membership:
+    """Dostęp osoby w jednej organizacji tej instalacji: `access` i rola admin w DI Decision."""
+
+    organization: str
+    access: Access
+    admin: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,6 +162,45 @@ def access(person: Person, config: SuiteConfig) -> Access:
     if "viewer" in person.roles:
         return "read"
     raise Refused("Your suite account has no role in DI Decision. Ask an administrator to grant you one.")
+
+
+def _level(roles: tuple[str, ...]) -> Access | None:
+    if "admin" in roles or "editor" in roles:
+        return "decide"
+    if "viewer" in roles:
+        return "read"
+    return None
+
+
+def memberships(
+    person: Person, config: SuiteConfig, usable: Callable[[str], bool] | None = None
+) -> tuple[Membership, ...]:
+    """Organizacje, do których osoba wchodzi w tej konsoli, według aliasu (docs/plan-wielodostepnosc.md, decyzja 3).
+
+    Organizacja domyślna jak w `access`. Inna tylko z rolą w DI Decision i tylko wtedy, gdy `usable(alias)` ją przyjmie
+    (instalacja ma na nią miejsce; pierwsze logowanie zakłada rejestr, decyzja 2). Bez `usable` jest tylko domyślna.
+    Brak każdej daje Refused z tym samym powodem co dziś."""
+    found: dict[str, Membership] = {}
+    if config.organization in person.organizations:
+        level = _level(person.roles)
+        if level is not None:
+            found[config.organization] = Membership(config.organization, level, "admin" in person.roles)
+    for alias, roles in person.roles_in:
+        level = _level(roles)
+        if alias == config.organization or alias in found or level is None or usable is None:
+            continue
+        if usable(alias):
+            found[alias] = Membership(alias, level, "admin" in roles)
+    if not found:
+        access(person, config)  # ten sam powód odmowy co przy jednej organizacji
+        raise Refused("Your suite account has no role in DI Decision. Ask an administrator to grant you one.")
+    return tuple(found[k] for k in sorted(found))
+
+
+def _stored_access(value: Any) -> Access:
+    if value not in ("decide", "read"):
+        raise ValueError("access")
+    return cast(Access, value)
 
 
 def _b64decode(segment: str) -> bytes:
@@ -301,9 +356,11 @@ class SuiteClient:
             (v for v in (claims.get("name"), claims.get("preferred_username")) if isinstance(v, str) and v.strip()), sub
         )
         roles = client_roles(claims, self.config.organization, self.config.client_id)
+        aliases = organizations(claims.get("organization"))
         return Person(
-            sub=sub, name=name.strip()[:200], organizations=organizations(claims.get("organization")), roles=roles
-        )
+            sub=sub, name=name.strip()[:200], organizations=aliases, roles=roles,
+            roles_in=tuple((a, client_roles(claims, a, self.config.client_id)) for a in aliases),
+        )  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -313,6 +370,13 @@ class Session:
     access: Access
     expires_at: float
     admin: bool = False  # rola admin w DI Decision (T7: eskalacja typów chronionych tylko do admina)
+    # Wielodostępność (krok 3): organizacja bieżąca i wszystkie, do których osoba wchodzi; `access` i `admin` są
+    # dostępem w bieżącej. Pusta organizacja: sesja sprzed zapisu organizacji (nie powstaje już przy logowaniu).
+    organization: str = ""
+    memberships: tuple[Membership, ...] = ()
+
+    def membership(self, alias: str) -> Membership | None:
+        return next((m for m in self.memberships if m.organization == alias), None)
 
 
 class SuiteLogin:
@@ -328,11 +392,13 @@ class SuiteLogin:
         http: Http | None = None,
         now: Callable[[], float] = time.time,
         store: Path | None = None,
+        usable: Callable[[str], bool] | None = None,
     ) -> None:
         self.config = config
         self.http = http
         self.now = now
         self.store = store
+        self.usable = usable
         self._client: SuiteClient | None = None
         self._pending: dict[str, tuple[Checks, float]] = {}
         self._sessions: dict[str, Session] = self._load()
@@ -348,18 +414,29 @@ class SuiteLogin:
             return {}
         except (OSError, ValueError):
             return {}
+        if not isinstance(raw, dict) or raw.get("version") != SESSIONS_VERSION:
+            return {}  # inny format: każdy loguje się ponownie
         out: dict[str, Session] = {}
         now = self.now()
-        for key, value in (raw.get("sessions") or {}).items() if isinstance(raw, dict) else ():
+        for key, value in (raw.get("sessions") or {}).items():
             try:
+                member = tuple(
+                    Membership(str(m["organization"]), _stored_access(m["access"]), m.get("admin") is True)
+                    for m in value["memberships"]
+                )
                 session = Session(
                     sub=str(value["sub"]),
                     name=str(value["name"]),
-                    access=value["access"] if value["access"] in ("decide", "read") else "read",
+                    access=_stored_access(value["access"]),
                     expires_at=float(value["expires_at"]),
                     admin=value.get("admin") is True,
+                    organization=str(value["organization"]),
+                    memberships=member,
                 )
             except (KeyError, TypeError, ValueError):
+                continue
+            current = session.membership(session.organization)
+            if current is None or (current.access, current.admin) != (session.access, session.admin):
                 continue
             if isinstance(key, str) and len(key) == 64 and session.expires_at > now:
                 out[key] = session
@@ -376,7 +453,7 @@ class SuiteLogin:
             fd, tmp = tempfile.mkstemp(dir=self.store.parent, prefix=".sessions-")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump({"sessions": live}, f)
+                    json.dump({"version": SESSIONS_VERSION, "sessions": live}, f)
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, self.store)
             except BaseException:
@@ -412,14 +489,18 @@ class SuiteLogin:
         ):
             raise KeyError(state)
         person = self.client(redirect_uri).finish(code, entry[0])
-        level = access(person, self.config)
+        member = memberships(person, self.config, self.usable)
+        # Na start organizacja domyślna, jeśli osoba ma w niej rolę, inaczej pierwsza według aliasu (decyzja 3).
+        current = next((m for m in member if m.organization == self.config.organization), member[0])
         session_id = secrets.token_urlsafe(32)
         session = Session(
             sub=person.sub,
             name=person.name,
-            access=level,
+            access=current.access,
             expires_at=self.now() + SESSION_TTL_SECONDS,
-            admin="admin" in person.roles,
+            admin=current.admin,
+            organization=current.organization,
+            memberships=member,
         )
         with self._lock:
             self._sessions = {k: v for k, v in self._sessions.items() if v.expires_at > self.now()}
@@ -438,6 +519,21 @@ class SuiteLogin:
                 self._save()
                 return None
         return found
+
+    def switch(self, session_id: str | None, alias: str) -> Session:
+        """Organizacja bieżąca sesji zmieniona na `alias`; tylko organizacja z sesji, inaczej Refused (403)."""
+        key = hashlib.sha256((session_id or "").encode()).hexdigest()
+        with self._lock:
+            found = self._sessions.get(key) if session_id else None
+            if found is None or found.expires_at < self.now():
+                raise Refused("Sign in again.")
+            member = found.membership(alias)
+            if member is None:
+                raise Refused("You have no access to that organization in DI Decision.")
+            changed = replace(found, organization=alias, access=member.access, admin=member.admin)
+            self._sessions[key] = changed
+            self._save()
+        return changed
 
     def end(self, session_id: str | None) -> None:
         if session_id:

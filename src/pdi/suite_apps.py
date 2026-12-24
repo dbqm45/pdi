@@ -95,7 +95,7 @@ class SuiteApps:
         self.log = log or (lambda line: sys.stderr.write(line + "\n"))
         self._client = suite_login.SuiteClient(config, redirect_uri="", http=self.http, now=now)
         self._token: tuple[str, float] | None = None
-        self._people: dict[str, tuple[tuple[App, ...] | None, float]] = {}
+        self._people: dict[tuple[str, str], tuple[tuple[App, ...] | None, float]] = {}
         self._lock = threading.Lock()
 
     def _service_token(self) -> str:
@@ -119,21 +119,24 @@ class SuiteApps:
             self._token = (token, self.now() + max(10, life - 30))
         return token
 
-    def _fetch(self, sub: str) -> tuple[App, ...]:
-        query = urllib.parse.urlencode({"organization": self.config.organization, "sub": sub})
-        return parse(self.http.get_bearer(f"{self.url}?{query}", self._service_token()), self.config.organization)
+    def _fetch(self, sub: str, organization: str) -> tuple[App, ...]:
+        query = urllib.parse.urlencode({"organization": organization, "sub": sub})
+        return parse(self.http.get_bearer(f"{self.url}?{query}", self._service_token()), organization)
 
-    def for_person(self, sub: str) -> tuple[App, ...] | None:
-        """Aplikacje osoby w organizacji konsoli albo None (pasek górny pokazuje wtedy link); nigdy nie rzuca."""
+    def for_person(self, sub: str, organization: str | None = None) -> tuple[App, ...] | None:
+        """Aplikacje osoby w organizacji (domyślnie organizacji konsoli) albo None (pasek górny pokazuje wtedy link);
+        nigdy nie rzuca. Pamiętane osobno dla każdej organizacji (wielodostępność, krok 3)."""
+        organization = organization or self.config.organization
         if not _SUB.fullmatch(sub):
             return None
+        key = (organization, sub)
         now = self.now()
         with self._lock:
-            cached = self._people.get(sub)
+            cached = self._people.get(key)
             if cached is not None and cached[1] > now:
                 return cached[0]
         try:
-            apps: tuple[App, ...] | None = self._fetch(sub)
+            apps: tuple[App, ...] | None = self._fetch(sub, organization)
             until = now + CACHE_SECONDS
         except (suite_login.SuiteSignInError, ValueError, KeyError, TypeError, AttributeError) as e:
             # Komunikaty niosą ścieżkę, kod HTTP albo pierwszy problem ze schematem; nigdy tokenu ani sekretu.
@@ -144,5 +147,5 @@ class SuiteApps:
                 self._people = {k: v for k, v in self._people.items() if v[1] > now}
                 if len(self._people) >= MAX_PEOPLE:
                     self._people.clear()
-            self._people[sub] = (apps, until)
+            self._people[key] = (apps, until)
         return apps

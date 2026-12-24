@@ -168,7 +168,7 @@ def due(registry: Registry, *, project: str | None = None) -> list[dict[str, Any
                 "last_reviewed": last.isoformat() if last else None,
                 "due_on": due_on.isoformat(),
                 "reasons": reasons,
-                "url": _console(f"/decisions/{d['id']}"),
+                "url": _console(f"/decisions/{d['id']}", registry),
             }
         )
     found.sort(key=lambda f: (f["due_on"], f["id"]))
@@ -218,7 +218,7 @@ def _successor(registry: Registry, old: Decision, statement: str, why: str, by: 
         "kind": old.get("kind") or "other",
         "source": {"kind": "console", "excerpt": f"przegląd {old['id']}"},
     }
-    link = _console(f"/decisions/{old['id']}")
+    link = _console(f"/decisions/{old['id']}", registry)
     if link:
         draft["source"]["url"] = link
     if by.get("sub"):
