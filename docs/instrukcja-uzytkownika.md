@@ -6,7 +6,8 @@ Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 
 Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach
 i miary incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9), rozdział
-o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23. Nazwy
+o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23, organizacje
+w rozdziale o flagach 2026-12-24 (DI Release Control 0.7.18). Nazwy
 przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku,
 więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone
 „(nie sprawdzono)”.
@@ -690,8 +691,19 @@ się z DI Release Control — nie sprawdzono.
 | Editor | tworzy flagi, zmienia stan i szczegóły, usuwa flagi |
 | Admin | także rejestruje serwisy i wydaje im poświadczenia, ustawia próg usuwania i powiadomienia |
 
-Z suitą rola to `di-release-control:<rola>`. Rola jest czytana przy logowaniu, więc jej zmiana działa po ponownym
-zalogowaniu (najpóźniej po 12 h).
+Z suitą rola to `di-release-control:<rola>`, nadawana osobno w każdej organizacji. Rola jest czytana przy
+logowaniu, więc jej zmiana działa po ponownym zalogowaniu (najpóźniej po 12 h).
+
+### Organizacje
+
+Każda organizacja suity ma w DI Release Control własne flagi, serwisy, dziennik zmian i ustawienia; żadna inna ich
+nie widzi. Osoba z rolą w kilku organizacjach loguje się raz i pracuje w jednej naraz, z rolą, którą ma w tej
+organizacji (np. Admin w jednej, Viewer w drugiej). Nazwa bieżącej organizacji jest na początku okruchów nad stroną
+i przy roli w pasku bocznym („Admin · acme”). Inną organizację wybierasz z listy **Organization** w górnym pasku;
+lista pokazuje się tylko przy co najmniej dwóch organizacjach, a po wyborze dashboard wczytuje dane i rolę tej
+organizacji. Organizacja, w której nie masz roli w DI Release Control, nie jest na liście; bez roli w żadnej
+logowanie kończy się odmową. Na serwerze suity organizacją domyślną jest `di`: do niej należą dane sprzed
+organizacji, dostęp awaryjny i wspólny token `SDK_TOKEN`.
 
 ### Krok po kroku
 
@@ -707,13 +719,14 @@ zalogowaniu (najpóźniej po 12 h).
 
    Zablokowany przełącznik ma kłódkę i powód. Odmowa też trafia do dziennika.
 5. **Assigned services**: które serwisy czytają flagę i jak (runtime, build-time albo oba).
-6. Powiadomienia o zmianach na PROD: Settings → **Production change notifications** → **Webhook URL** (np. Slack) →
-   **Send test message**; przy fladze **Notify about prod changes of this flag**.
+6. Powiadomienia o zmianach na PROD (admin): strona **Notifications** → **Webhook URL** (np. Slack) →
+   **Send test message**; przy fladze **Notify about prod changes of this flag**. Każda organizacja ma własny
+   webhook.
 7. Usunięcie: **Removing this flag** → **Retire flag** → **Confirm — remove <klucz>**. Gdy usunięcie nie jest
    bezpieczne, przycisk jest nieaktywny, a lista mówi dlaczego („Not safe to remove yet — a feature could silently
    switch off”), np. serwis wciąż czyta flagę w czasie działania. Usunięcie nie zmienia kodu serwisów.
-8. Kandydaci do usunięcia: flaga typu release włączona wszędzie dłużej niż próg (Settings → **Removal
-   candidates**, domyślnie 30 dni).
+8. Kandydaci do usunięcia: flaga typu release włączona wszędzie dłużej niż próg (strona **Rules**, domyślnie
+   30 dni; ustawia admin).
 9. **Audit log**: kto, kiedy, co, na czym; przechowywany 2 lata.
 
 ### Serwisy (admin)
@@ -721,7 +734,8 @@ zalogowaniu (najpóźniej po 12 h).
 Zakładka **Services** → podaj **Service key** → poświadczenie pokazuje się raz. Serwis pobiera swoje flagi:
 `GET /api/v1/sdk/flags?env=prod` z nagłówkiem `Authorization: Bearer <poświadczenie>` i dostaje
 `{ env, flags: { klucz: true/false } }`. Rotacja zostawia stare poświadczenie ważne przez 24 h; przy wycieku
-**Revoke & reissue**.
+**Revoke & reissue**. Serwis należy do organizacji, w której go zarejestrowano, a jego poświadczenie czyta tylko
+flagi tej organizacji; ten sam klucz serwisu może istnieć w kilku organizacjach.
 
 Bez serwera dashboard działa w trybie demo (baner, rola do wyboru w „Viewing as”). Gdy dostawca tożsamości nie
 działa, admin wchodzi przez **Emergency access** (break-glass): sesja na godzinę, każde użycie jest w dzienniku.
