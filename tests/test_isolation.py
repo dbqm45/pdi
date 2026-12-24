@@ -5,7 +5,8 @@ rejestrze jednej z nich niesie jej znacznik. Znacznik drugiej organizacji nie mo
 procesu ani w wiadomości wychodzącej, a jej pliki nie mogą się zmienić.
 
 Krok 2 sprawdza warstwę wspólną: `pdi.tenancy`, rejestr i skrzynkę. Krok 3: każdą stronę konsoli z eksportem i
-strumieniem zdarzeń oraz zapis z konsoli. Krok 4: każde narzędzie MCP i każdą trasę `/api/v1`. Odbiornik: krok 6.
+strumieniem zdarzeń oraz zapis z konsoli. Krok 4: każde narzędzie MCP i każdą trasę `/api/v1`. Krok 5: połączenia.
+Krok 6: odbiornik.
 """
 
 from __future__ import annotations
@@ -13,8 +14,10 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import threading
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -441,3 +444,39 @@ def test_is14_each_organization_sends_only_through_its_own_connections(
     acme.receive(gate_event("evt-gate-3", change="CHG-14"))
     acme.check_deadlines()
     assert sent and not [s for s in sent if MARK["globex"] in s]
+
+
+@pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])
+def test_is15_the_receiver_writes_only_where_the_signature_points(
+    tenants: tenancy.Tenants, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str], mine: str, other: str
+) -> None:
+    """Krok 6: zdarzenie, dziennik agentów, wyłącznik i ping idą do organizacji, której sekret tf podpisał żądanie."""
+    import base64
+
+    from pdi import connections, receiver
+    from tests.test_receiver_organizations import TS, call, send
+
+    monkeypatch.setenv(connections.KEY_ENV, base64.b64encode(b"k" * 32).decode())
+    secrets = {"acme": "tf-znacznikacme-0123", "globex": "tf-znacznikglobex-0123"}
+    tenants.store("globex").set("senders", {}, {"tf": secrets["globex"]})
+    inbox = inbox_from_env(tenants.default)
+    orgs = receiver.Organizations(inbox, {"tf": secrets["acme"]}, tenants=tenants, organization="acme")
+    srv = receiver.make_server(inbox, {"tf": secrets["acme"]}, port=0, organization="acme", organizations=orgs,
+                               clock=lambda: datetime.fromtimestamp(int(TS), UTC))  # fmt: skip
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    before = sums(tenants.of(other).root)
+    try:
+        status, answer, raw = send(srv, gate_event("evt-gate-7", summary=f"Bramka {MARK[mine]}"), secret=secrets[mine])
+        assert status == 202 and MARK[other] not in raw
+        path = "/agents/status?change=CHG-12"
+        status, _, raw = call(srv, "GET", path, secret=secrets[mine], event="agents.status", signed=path.encode())
+        assert status == 200 and MARK[other] not in raw
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    assert inbox_from_env(tenants.of(mine)).get("evt-gate-7")["summary"] == f"Bramka {MARK[mine]}"
+    with pytest.raises(LookupError):
+        inbox_from_env(tenants.of(other)).get("evt-gate-7")
+    assert sums(tenants.of(other).root) == before
+    out = capfd.readouterr()
+    assert MARK[other] not in out.out + out.err
