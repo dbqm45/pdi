@@ -152,13 +152,16 @@ gotowość.
 Każdy krok to osobny PR po sygnale właściciela, zaczynany od testów, które najpierw nie przechodzą. Po każdym kroku
 instalację można wdrożyć: czego jeszcze nie ma, to jest odmową, a nie danymi organizacji domyślnej.
 
-1. **Plan** (ten dokument).
-2. **Organizacja w jednym miejscu, bez zmiany zachowania.**
+1. **Plan** (ten dokument). Zrobione: [#369](https://github.com/dbqm45/pdi/pull/369).
+2. **Organizacja w jednym miejscu, bez zmiany zachowania.** Zrobione (2026-12-24).
    - Nowy `src/pdi/tenancy.py`: organizacja, jej rejestr i połączenia; `default()`, `of(alias)`, `existing()`.
      `Registry` zna swoją organizację i to, czy jest domyślna.
    - Wywołania `from_env()` z `console.py`, `receiver.py`, `mcp_server.py`, `incidents.py`, `waiting.py`,
      `sprintdeck.py`, `agent_audit.py`, `operating_model.py`, `service_catalog.py` i `ai_inventory.py` przechodzą tam.
      Organizacja inna niż domyślna dostaje puste połączenia.
+   - `PDI_DECIDED_BY` też dotyczy tylko organizacji domyślnej: bez tego decyzja innej firmy bez podpisu dostałaby nazwę
+     osoby z organizacji domyślnej.
+   - Połączenia czytane są dopiero przy użyciu, jak dotąd, więc zły adres jednego nie psuje pozostałych.
    - `Dockerfile`: katalog `/data/registries` z właścicielem `pdi`.
    - Testy: `tests/test_tenancy.py` (aliasy, dowiązania, wyjście poza katalog, konflikt z domyślną, brak dziedziczenia
      połączeń); test, że poza `tenancy.py` i startem procesów nikt nie czyta połączeń ze środowiska;

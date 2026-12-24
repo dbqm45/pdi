@@ -54,7 +54,7 @@ class NotEditable(RuntimeError):
 
 def inventory_path(registry: Registry) -> Path:
     """`PDI_AI_INVENTORY`, gdy ustawiona, inaczej `ai-inventory.yaml` w katalogu rejestru."""
-    custom = os.environ.get(ENV_PATH, "").strip()
+    custom = registry.own_setting(ENV_PATH)
     return Path(custom) if custom else registry.root / INVENTORY_FILE
 
 
@@ -138,9 +138,9 @@ def summary(inventory: Inventory) -> dict[str, Any]:
     return {"systems": len(inventory["systems"]), "by_status": by_status, "by_class": by_class}
 
 
-def editable() -> bool:
+def editable(registry: Registry) -> bool:
     """Konsola zmienia tylko plik w rejestrze; plik spod `PDI_AI_INVENTORY` zmienia ten, kto nim zarządza."""
-    return not os.environ.get(ENV_PATH, "").strip()
+    return not registry.own_setting(ENV_PATH)
 
 
 def check_change(old: dict[str, Any] | None, new: dict[str, Any], today: date) -> dict[str, Any]:
@@ -215,7 +215,7 @@ def save(
         Conflict: ktoś zmienił plik w międzyczasie.
         InvalidInventory: obecny albo nowy inwentarz jest zły (plik zostaje bez zmian).
     """
-    if not editable():
+    if not editable(registry):
         raise NotEditable(f"the AI inventory comes from {ENV_PATH}; change it where it is managed")
     path = inventory_path(registry)
     with _save_lock:

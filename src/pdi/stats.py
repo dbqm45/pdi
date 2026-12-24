@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, escalate, forecast, guardian, incidents, run_review, value, value_store
+from pdi import autonomy, escalate, forecast, guardian, incidents, run_review, tenancy, value, value_store
 from pdi.changes import ChangeStore
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox
@@ -184,8 +184,8 @@ def _run_review_lines(r: dict[str, Any]) -> list[str]:
 
 
 def main() -> None:
-    registry = Registry.from_env()
-    s = summarize(registry, shipscope=ShipScopeConfig.from_env())
+    registry = tenancy.default()
+    s = summarize(registry, shipscope=tenancy.connections(registry).shipscope)
     print(f"Razem: {s['total']} (zastąpione: {s['superseded']})")
     print("Zapisy w tygodniu (W1: cel ≥ 5):")
     for week, n in s["per_week"].items():

@@ -81,10 +81,9 @@ class IncidentNotFound(LookupError):
 
 
 def organization(registry: Registry) -> str:
-    """Organizacja instalacji: `PDI_SUITE_ORGANIZATION`, inaczej katalogu usług, inaczej `local`."""
-    configured = os.environ.get("PDI_SUITE_ORGANIZATION", "").strip()
-    if configured:
-        return configured
+    """Organizacja rejestru (w domyślnej `PDI_SUITE_ORGANIZATION`), inaczej katalogu usług, inaczej `local`."""
+    if registry.organization:
+        return registry.organization
     try:
         catalog = service_catalog.load(registry)
     except service_catalog.InvalidCatalog:

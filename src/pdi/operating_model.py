@@ -119,7 +119,7 @@ class Rule:
 
 def model_path(registry: Registry) -> Path:
     """`PDI_OPERATING_MODEL`, gdy ustawiona, inaczej `operating-model.yaml` w katalogu rejestru."""
-    custom = os.environ.get(ENV_PATH, "").strip()
+    custom = registry.own_setting(ENV_PATH)
     return Path(custom) if custom else registry.root / MODEL_FILE
 
 
@@ -495,7 +495,7 @@ def known_types() -> list[str]:
 
 def editable(registry: Registry) -> bool:
     """Konsola zmienia tylko plik w rejestrze; plik spod `PDI_OPERATING_MODEL` zmienia ten, kto nim zarządza."""
-    return not os.environ.get(ENV_PATH, "").strip()
+    return not registry.own_setting(ENV_PATH)
 
 
 def with_rule(model: Model | None, decision_type: str | None, rule: dict[str, Any]) -> Model:

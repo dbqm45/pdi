@@ -1,0 +1,194 @@
+"""Izolacja organizacji (docs/plan-wielodostepnosc.md, „Test izolacji w CI”).
+
+`acme` (domyślna) i `globex` mają te same numery decyzji, pozycji, problemów, zmian i incydentów, a każdy tekst w
+rejestrze jednej z nich niesie jej znacznik. Znacznik drugiej organizacji nie może pojawić się w odpowiedzi, na wyjściu
+procesu ani w wiadomości wychodzącej, a jej pliki nie mogą się zmienić.
+
+Krok 2 sprawdza warstwę wspólną: `pdi.tenancy`, rejestr i skrzynkę. Konsola, MCP i odbiornik: kroki 3, 4 i 6.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from pdi import agent_audit, export, stats, tenancy
+from pdi.console import inbox_from_env
+from pdi.incidents import IncidentStore
+from pdi.problems import ProblemStore
+from pdi.registry import Registry
+from tests.conftest import draft
+from tests.test_inbox import gate_event
+from tests.test_incidents import opened
+from tests.test_problems import problem
+
+MARK = {"acme": "znacznikacme", "globex": "znacznikglobex"}
+CONNECTIONS = {
+    "PDI_DISPATCH_REPO": "acme/znacznikacme",
+    "PDI_GITHUB_TOKEN": "znacznikacme-token",
+    "PDI_CI_FOR_SDLC_URL": "https://definition.znacznikacme.example",
+    "PDI_CI_FOR_SDLC_SIGNING_SECRET": "znacznikacme-definition",
+    "PDI_NOTIFY_URL": "https://notify.znacznikacme.example",
+    "PDI_NOTIFY_SIGNING_SECRET": "znacznikacme-notify",
+    "PDI_SHIPSCOPE_URL": "https://shipscope.znacznikacme.example",
+    "PDI_SHIPSCOPE_TOKEN": "znacznikacme-shipscope",
+    "PDI_CHANNELS_URL": "https://channels.znacznikacme.example",
+    "PDI_CHANNELS_SIGNING_SECRET": "znacznikacme-channels",
+    "PDI_DECIDED_BY": "Ada znacznikacme",
+}
+
+
+def fill(registry: Registry, mark: str) -> None:
+    """Po jednym wpisie każdego rodzaju, z tymi samymi numerami w obu organizacjach."""
+    inbox = inbox_from_env(registry)
+    registry.record(draft(statement=f"Próg dostawy {mark}", why=f"Powód {mark}"))
+    ProblemStore(registry).record(problem(title=f"Zgłoszenie {mark}"))
+    inbox.receive(gate_event(summary=f"Bramka {mark}"))
+    inbox.receive(opened(title=f"Incydent {mark}"))
+
+
+def read_everything(registry: Registry) -> str:
+    """Wszystko, co warstwa wspólna umie oddać: listy, odczyt po numerze, wyszukiwanie, eksport i miary."""
+    inbox = inbox_from_env(registry)
+    problems = ProblemStore(registry)
+    found: list[Any] = [
+        registry.decisions(),
+        registry.get("DEC-1"),
+        registry.find("dostawy"),
+        registry.changes_since(None),
+        inbox.items(None),
+        inbox.get("evt-gate-1"),
+        inbox.changes.all(None),
+        inbox.changes.get("CHG-12"),
+        problems.all(),
+        problems.get("PRB-1"),
+        IncidentStore(registry).all(),
+        IncidentStore(registry).get("INC-1"),
+        export.state(registry),
+        export.markdown(registry),
+        stats.summarize(registry),
+    ]
+    return json.dumps(found, ensure_ascii=False, default=str)
+
+
+def sums(root: Path) -> dict[str, str]:
+    files = sorted(p for p in root.rglob("*") if p.is_file())
+    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+
+
+@pytest.fixture
+def sent(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Żądania wychodzące (adres, nagłówki, treść); żadne nie wychodzi naprawdę."""
+    calls: list[str] = []
+
+    def refuse(request: Any, *args: Any, **kwargs: Any) -> Any:
+        calls.append(f"{request.full_url} {dict(request.header_items())} {(request.data or b'').decode()}")
+        raise urllib.error.URLError("test")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    return calls
+
+
+@pytest.fixture
+def tenants(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent: list[str]) -> tenancy.Tenants:
+    for name, value in CONNECTIONS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PDI_SUITE_ORGANIZATION", "acme")
+    monkeypatch.setenv("PDI_REGISTRY_PATH", str(tmp_path / "registry"))
+    monkeypatch.setenv("PDI_REGISTRIES_PATH", str(tmp_path / "registries"))
+    (tmp_path / "registries" / "globex").mkdir(parents=True)
+    found = tenancy.Tenants.from_env()
+    for alias, mark in MARK.items():
+        fill(found.of(alias), mark)
+    return found
+
+
+def test_is01_the_same_numbers_live_in_both_registries(tenants: tenancy.Tenants) -> None:
+    for alias, mark in MARK.items():
+        registry = tenants.of(alias)
+        assert mark in registry.get("DEC-1")["statement"]
+        assert mark in ProblemStore(registry).get("PRB-1")["title"]
+        assert mark in IncidentStore(registry).get("INC-1")["title"]
+        assert mark in inbox_from_env(registry).get("evt-gate-1")["summary"]
+
+
+@pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])
+def test_is02_reading_one_registry_never_shows_the_other(tenants: tenancy.Tenants, mine: str, other: str) -> None:
+    text = read_everything(tenants.of(mine))
+
+    assert MARK[mine] in text
+    assert MARK[other] not in text
+    assert tenants.of(mine).find(MARK[other]) == []
+
+
+@pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])
+def test_is03_a_change_in_one_registry_leaves_the_other_untouched(
+    tenants: tenancy.Tenants, capfd: pytest.CaptureFixture[str], mine: str, other: str
+) -> None:
+    before = sums(tenants.of(other).root)
+    registry = tenants.of(mine)
+    inbox = inbox_from_env(registry)
+
+    registry.supersede("DEC-1", draft(statement=f"Nowy próg {MARK[mine]}"))
+    inbox.decide("evt-gate-1", draft(statement=f"Zgoda {MARK[mine]}"), outcome="approved")
+    IncidentStore(registry).resolve("INC-1", resolved_at="2026-12-19T10:03:00Z")
+    inbox.check_deadlines()
+
+    assert sums(tenants.of(other).root) == before
+    out = capfd.readouterr()
+    assert MARK[other] not in out.out + out.err
+
+
+def test_is04_nothing_of_globex_goes_out_through_the_connections_of_acme(
+    tenants: tenancy.Tenants, sent: list[str]
+) -> None:
+    assert sent, "acme ma połączenia, więc jej zdarzenia próbowały wyjść"
+    assert not [s for s in sent if MARK["globex"] in s]
+    sent.clear()
+
+    inbox = inbox_from_env(tenants.of("globex"))
+    inbox.receive(gate_event("evt-gate-2", change="CHG-13"))
+    inbox.decide("evt-gate-1", draft(), outcome="approved")
+    inbox.check_deadlines()
+
+    assert sent == []
+
+
+def test_is05_the_same_event_id_is_a_separate_event_in_each_organization(tenants: tenancy.Tenants) -> None:
+    for alias in MARK:
+        assert inbox_from_env(tenants.of(alias)).receive(gate_event())["status"] == "duplicate"
+        assert inbox_from_env(tenants.of(alias)).receive(gate_event("evt-new"))["status"] != "duplicate"
+
+
+def test_is06_the_agent_log_takes_only_records_of_its_own_organization(tenants: tenancy.Tenants) -> None:
+    example = Path(__file__).parents[1] / "contract" / "examples" / "agent-audit-event.json"
+    record = {**json.loads(example.read_text(encoding="utf-8")), "organization": "globex"}
+    acme, globex = tenants.default, tenants.of("globex")
+
+    assert agent_audit.record_batch(acme, [record], organization=acme.organization)["accepted"] == 0
+    assert agent_audit.record_batch(globex, [record], organization=globex.organization)["accepted"] == 1
+    assert list(agent_audit.records(acme)) == []
+
+
+def test_is07_one_organization_works_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sent: list[str]
+) -> None:
+    """Bez `PDI_REGISTRIES_PATH` rejestr z `tenancy` zachowuje się bajt w bajt jak `Registry` spod tej samej ścieżki."""
+    monkeypatch.delenv("PDI_REGISTRIES_PATH", raising=False)
+    monkeypatch.setenv("PDI_SUITE_ORGANIZATION", "acme")
+    fixed = Registry(tmp_path).now()
+    monkeypatch.setenv("PDI_REGISTRY_PATH", str(tmp_path / "new"))
+    new = tenancy.Tenants.from_env().default
+    new._clock = lambda: fixed
+    old = Registry(tmp_path / "old", clock=lambda: fixed)
+
+    for registry in (new, old):
+        fill(registry, "x")
+
+    assert sums(new.root) == sums(old.root) != {}

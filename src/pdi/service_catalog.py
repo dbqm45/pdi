@@ -15,7 +15,6 @@ usługach w jednym repozytorium pokazuje wszystkie.
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TypeAlias
@@ -39,7 +38,7 @@ class InvalidCatalog(ValueError):
 
 def catalog_path(registry: Registry) -> Path:
     """`PDI_SERVICE_CATALOG`, gdy ustawiona, inaczej `service-catalog.yaml` w katalogu rejestru."""
-    custom = os.environ.get(ENV_PATH, "").strip()
+    custom = registry.own_setting(ENV_PATH)
     return Path(custom) if custom else registry.root / CATALOG_FILE
 
 

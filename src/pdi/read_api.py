@@ -35,7 +35,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from pdi import atlassian, context, decision_views, guardian, hints, mcp_auth, session_inbox
+from pdi import atlassian, context, decision_views, guardian, hints, mcp_auth, session_inbox, tenancy
 from pdi.changes import ChangeNotFound
 from pdi.registry import InvalidDecision, Registry
 
@@ -88,7 +88,7 @@ def _limit(request: Request) -> int:
 def routes(
     config: mcp_auth.McpAuthConfig,
     verifier: mcp_auth.SuiteTokenVerifier,
-    registry: Callable[[], Registry] = Registry.from_env,
+    registry: Callable[[], Registry] = tenancy.default,
 ) -> list[Route]:
     """Trasy API do dołączenia do aplikacji HTTP zdalnego MCP."""
     metadata = f"{config.resource_url.rsplit('/mcp', 1)[0]}/.well-known/oauth-protected-resource/mcp"

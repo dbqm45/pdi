@@ -95,8 +95,24 @@ def _utc_now() -> datetime:
 
 
 class Registry:
-    def __init__(self, root: Path, clock: Callable[[], datetime] = _utc_now) -> None:
+    """Rejestr jednej organizacji.
+
+    `is_default`: organizacja domyślna instalacji, której dotyczą zmienne środowiska (`own_setting`). Rejestr innej
+    organizacji zakłada tylko `pdi.tenancy`, z jej aliasem."""
+
+    def __init__(
+        self,
+        root: Path,
+        clock: Callable[[], datetime] = _utc_now,
+        *,
+        organization: str | None = None,
+        is_default: bool = True,
+    ) -> None:
+        if not is_default and not organization:
+            raise ValueError("Rejestr spoza organizacji domyślnej wymaga aliasu organizacji.")
         self.root = root
+        self.is_default = is_default
+        self._organization = organization
         self._dir = root / "decisions"
         self._clock = clock
 
@@ -109,6 +125,15 @@ class Registry:
                 "(np. klon prywatnego repo pdi-decisions)."
             )
         return cls(Path(path).expanduser())
+
+    @property
+    def organization(self) -> str | None:
+        """Alias organizacji rejestru; w domyślnej z `PDI_SUITE_ORGANIZATION`, `None`, gdy go nie ustawiono."""
+        return self._organization or self.own_setting("PDI_SUITE_ORGANIZATION") or None
+
+    def own_setting(self, name: str) -> str:
+        """Zmienna środowiska, która opisuje organizację domyślną; w rejestrze innej organizacji zawsze pusta."""
+        return os.environ.get(name, "").strip() if self.is_default else ""
 
     # --- zapis ---
 
@@ -181,7 +206,7 @@ class Registry:
             draft["project"] = project_slug(draft["project"])
         draft.setdefault("decided_at", now.date().isoformat())
         if "decided_by" not in draft:
-            decider = os.environ.get("PDI_DECIDED_BY")
+            decider = self.own_setting("PDI_DECIDED_BY")
             if not decider:
                 raise InvalidDecision("Brak decided_by — podaj, kto zdecydował, albo ustaw zmienną PDI_DECIDED_BY.")
             draft["decided_by"] = decider

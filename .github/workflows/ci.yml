@@ -25,6 +25,10 @@ jobs:
       - name: src/pdi/console_assets/design/ is the pinned copy of the suite's look
         if: matrix.python == '3.13'
         run: python3 tools/sync_design.py check
+      # Two organizations with the same numbers never see each other (docs/plan-wielodostepnosc.md). Also part of the full
+      # run below; named here so that a leak between companies is the first thing the log says.
+      - name: Organizations are isolated from each other
+        run: uv run pytest tests/test_isolation.py
       - run: uv run pytest
       - run: uv run ruff check src tests
       - run: uv run ruff format --check src tests

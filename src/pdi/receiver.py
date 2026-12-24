@@ -36,15 +36,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pdi import agent_audit, agents_pause, form, suite_connections, suite_model, suite_operating_model
+from pdi import agent_audit, agents_pause, form, suite_connections, suite_model, suite_operating_model, tenancy
 from pdi.dispatch import DispatchConfig
 from pdi.hints import _console
 from pdi.impact import ShipScopeConfig, read_connection
 from pdi.inbox import BadSignature, Inbox, InvalidEvent, verify_signature
-from pdi.notify import NotifyConfig, ReporterNotifyConfig
 from pdi.problems import InvalidProblem
-from pdi.registry import Registry
-from pdi.waiting import ChannelsConfig
 
 PATH = "/events/shipscope"
 PREFIX = "/events/"
@@ -409,17 +406,18 @@ def main() -> None:
         names = ", ".join([*(var for var, _ in SENDERS.values()), "PDI_FORM_TOKEN"])
         raise SystemExit(f"Brak sekretu podpisu ani tokenu formularza — ustaw co najmniej jedną zmienną: {names}.")
     try:
-        registry = Registry.from_env()
+        registry = tenancy.Tenants.from_env().default
     except RuntimeError as e:
         raise SystemExit(str(e)) from e
     host = os.environ.get("PDI_RECEIVER_HOST", DEFAULT_HOST)
     port = int(os.environ.get("PDI_RECEIVER_PORT", str(DEFAULT_PORT)))
+    links = tenancy.connections(registry)
     inbox = Inbox(
         registry,
-        dispatch=DispatchConfig.from_env(),
-        notify=NotifyConfig.from_env(),
-        reporters=ReporterNotifyConfig.from_env(),
-        channels=ChannelsConfig.from_env(),
+        dispatch=links.dispatch,
+        notify=links.notify,
+        reporters=links.reporters,
+        channels=links.channels,
     )
     try:
         console = suite_connections.ConsoleLink.from_env()
@@ -434,12 +432,12 @@ def main() -> None:
         port=port,
         form_token=form_token,
         console=console,
-        dispatch=DispatchConfig.from_env(),
+        dispatch=links.dispatch,
         admin=admin,
-        organization=agent_audit.organization_from_env(),
+        organization=registry.organization,
         model=suite_model.SuiteModel(model_link) if model_link else None,
     )
-    shipscope = ShipScopeConfig.from_env()
+    shipscope = links.shipscope
     if shipscope.url:
         watch_shipscope(shipscope)
     paths = ", ".join([

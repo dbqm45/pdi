@@ -224,7 +224,7 @@ def test_ai12_file_outside_the_registry_is_read_only(
 ) -> None:
     monkeypatch.setenv(ai_inventory.ENV_PATH, str(tmp_path / "elsewhere.yaml"))
 
-    assert ai_inventory.editable() is False
+    assert ai_inventory.editable(clocked) is False
     with pytest.raises(ai_inventory.NotEditable, match="PDI_AI_INVENTORY"):
         ai_inventory.save(clocked, EXAMPLE, by=ADMIN, base="", what="x")
 

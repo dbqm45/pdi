@@ -16,7 +16,6 @@ from datetime import date
 from typing import Any
 
 from pdi.impact import Get, ShipScopeConfig, _config_problem, _get, _headers, _read_json
-from pdi.registry import Registry
 
 HISTORY_DAYS = 180
 MIN_HISTORY = 5  # tyle dostarczonych zmian, by prognozie ufać bez głosu ludzi
@@ -194,9 +193,11 @@ def _count(n: int, one: str, few: str, many: str) -> str:
 
 def main() -> None:
     """`pdi-forecast`: wynik prognoz dostarczonych zmian i nowa próba nieudanych (z crona raz dziennie)."""
-    from pdi.inbox import Inbox  # skrzynka importuje ten moduł
+    from pdi import tenancy  # importuje ten moduł, tak jak skrzynka
+    from pdi.inbox import Inbox
 
-    inbox = Inbox(Registry.from_env(), shipscope=ShipScopeConfig.from_env())
+    registry = tenancy.default()
+    inbox = Inbox(registry, shipscope=tenancy.connections(registry).shipscope)
     json.dump({"settled": inbox.settle_forecasts()}, sys.stdout, ensure_ascii=False)
     sys.stdout.write("\n")
 

@@ -428,10 +428,11 @@ def main() -> None:
     """`pdi-digest`: dzienne skróty do Slacka (z crona w dni robocze tuż przed 8:00)."""
     import sys
 
-    from pdi.registry import Registry
+    from pdi import tenancy
 
+    registry = tenancy.default()
     json.dump(
-        {"digests": send_digests(Registry.from_env(), waiting.ChannelsConfig.from_env())},
+        {"digests": send_digests(registry, tenancy.connections(registry).channels)},
         sys.stdout,
         ensure_ascii=False,
     )

@@ -108,6 +108,7 @@ from pdi import (
     suite_connections,
     suite_login,
     team_notify,
+    tenancy,
     topics,
     value_store,
     value_views,
@@ -116,12 +117,9 @@ from pdi import (
 from pdi import trace as trace_mod
 from pdi.changes import ChangeStore
 from pdi.dispatch import DispatchConfig
-from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox, ItemClosed, ItemNotFound
-from pdi.notify import NotifyConfig, ReporterNotifyConfig
 from pdi.problems import InvalidProblem
 from pdi.registry import CannotSupersede, Decision, DecisionNotFound, InvalidDecision, Registry
-from pdi.waiting import ChannelsConfig
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8788
@@ -313,14 +311,15 @@ def inbox_from_env(registry: Registry) -> Inbox:
 
     Bez tego decyzja przyciskiem zapisywała się, ale nie ruszała następnej fazy tf ani nie sprawdzała merge'a PR.
     """
-    config = DispatchConfig.from_env()
+    links = tenancy.connections(registry)
+    config = links.dispatch
     return Inbox(
         registry,
         dispatch=config,
-        notify=NotifyConfig.from_env(),
-        shipscope=ShipScopeConfig.from_env(),
-        reporters=ReporterNotifyConfig.from_env(),
-        channels=ChannelsConfig.from_env(),
+        notify=links.notify,
+        shipscope=links.shipscope,
+        reporters=links.reporters,
+        channels=links.channels,
         pr_state=pr_state.checker(config),
     )
 
@@ -1482,7 +1481,7 @@ def _discuss_body(deps: Deps, viewer: Any, now: datetime, token: str = "") -> st
     )
     hint = "<p><small>Ordered by what each item blocks; the decider may move them.</small></p>"
     room = ""
-    link = sprintdeck.room_link(entries, sprintdeck.SprintdeckConfig.from_env(), now=now) if decides else None
+    link = sprintdeck.room_link(entries, tenancy.connections(deps.registry).sprintdeck, now=now) if decides else None
     if link:
         # Pokój na żywo z głosowaniem: sprintdeck (plan-pokoj-sprintdeck.md); decyzja dalej tutaj.
         room = (
@@ -3337,7 +3336,7 @@ def make_server(
                     # Wyniki pokoju sprintdecka: podgląd; zapis dopiero formularzem z tej strony (POST).
                     try:
                         results = sprintdeck.verify_results(
-                            sprintdeck.SprintdeckConfig.from_env(),
+                            tenancy.connections(deps.registry).sprintdeck,
                             params.get("d", ""),
                             params.get("s", ""),
                             now=clock(),
@@ -3782,7 +3781,7 @@ def make_server(
             if room_results:
                 try:
                     results = sprintdeck.verify_results(
-                        sprintdeck.SprintdeckConfig.from_env(), one("d"), one("s"), now=clock()
+                        tenancy.connections(deps.registry).sprintdeck, one("d"), one("s"), now=clock()
                     )
                 except sprintdeck.ResultsRefused as e:
                     return self._html(400, _results_refused(e))
@@ -4214,7 +4213,7 @@ def make_server(
             """Dlaczego ta osoba nie zmieni tu inwentarza AI (DO4), albo None."""
             if self.session is None or not self.session.admin:
                 return "Only an admin of the organization changes the AI inventory."
-            if not ai_inventory.editable():
+            if not ai_inventory.editable(deps.registry):
                 return f"The AI inventory comes from {ai_inventory.ENV_PATH}; change it where that file is managed."
             return None
 
@@ -4635,9 +4634,10 @@ def _collect_answers(item: dict[str, Any], fields: Mapping[str, list[str]]) -> l
 
 
 def main() -> None:
-    registry_path = os.environ.get("PDI_REGISTRY_PATH")
-    if not registry_path:
-        raise SystemExit("Brak PDI_REGISTRY_PATH — katalog rejestru pdi.")
+    try:
+        registry = tenancy.Tenants.from_env().default
+    except RuntimeError as e:
+        raise SystemExit(str(e)) from e
     try:
         suite_config = suite_login.config_from_env(os.environ)
     except ValueError as e:
@@ -4648,10 +4648,6 @@ def main() -> None:
     try:
         service = service_config(os.environ, suite=suite_config is not None)
     except ValueError as e:
-        raise SystemExit(str(e)) from e
-    try:
-        registry = Registry(Path(registry_path))
-    except (OSError, ValueError) as e:
         raise SystemExit(str(e)) from e
     checkout_raw = os.environ.get("PDI_DISPATCH_CHECKOUT")
     checkout = Path(checkout_raw) if checkout_raw else None
@@ -4669,9 +4665,8 @@ def main() -> None:
         home = suite_home_url(os.environ) if suite_config is not None else None
     except ValueError as e:
         raise SystemExit(str(e)) from e
-    deps = Deps(
-        registry, checkout=checkout, inbox=inbox_from_env(registry), files=files, dispatch=DispatchConfig.from_env()
-    )
+    dispatch = tenancy.connections(registry).dispatch
+    deps = Deps(registry, checkout=checkout, inbox=inbox_from_env(registry), files=files, dispatch=dispatch)
     sessions = os.environ.get("PDI_CONSOLE_SESSIONS_FILE") or ""
     store = Path(sessions) if sessions else (registry.root / SESSIONS_FILE if service.public_url else None)
     suite = suite_login.SuiteLogin(suite_config, store=store) if suite_config is not None else None
