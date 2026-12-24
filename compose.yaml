@@ -22,6 +22,7 @@ services:
       PDI_RECEIVER_PORT: "8787"
     volumes:
       - registry:/data/registry
+      - registries:/data/registries
     ports:
       - "127.0.0.1:${PDI_RECEIVER_PORT_HOST:-8787}:8787"
 
@@ -36,6 +37,7 @@ services:
       PDI_MCP_PORT: "8790"
     volumes:
       - registry:/data/registry
+      - registries:/data/registries
       - models:/data/models
     ports:
       - "127.0.0.1:${PDI_MCP_PORT_HOST:-8790}:8790"
@@ -53,6 +55,7 @@ services:
       PDI_CONSOLE_PORT: "8788"
     volumes:
       - registry:/data/registry
+      - registries:/data/registries
       - models:/data/models
     ports:
       - "127.0.0.1:${PDI_CONSOLE_PORT_HOST:-8788}:8788"
@@ -61,5 +64,8 @@ services:
 
 volumes:
   registry:
+  # Rejestry innych organizacji (docs/plan-wielodostepnosc.md): używane dopiero z PDI_REGISTRIES_PATH=/data/registries
+  # w .env; kopia zapasowa razem z `registry`, klucz PDI_CONNECTIONS_KEY osobno.
+  registries:
   # Model podpowiedzi po znaczeniu (PDI_SEMANTIC_CACHE): pobrany raz, nie przy każdym restarcie; bez kopii zapasowej.
   models:

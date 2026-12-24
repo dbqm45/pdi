@@ -841,6 +841,12 @@ docker compose up -d --build
   działa tylko z publicznym adresem. Bez obu zmiennych `pdi-mcp --http` zostaje lokalny jak dotąd (127.0.0.1).
 - **Agent suity** (token `client_credentials` z `private_key_jwt`, ADR 17 §2.6) musi prosić o `scope=openid`, bo MCP
   wymaga tego zakresu; bez niego dostaje 403 `insufficient_scope`.
+- **Włączenie kilku organizacji** ([plan](docs/plan-wielodostepnosc.md)): każda organizacja suity ma własny rejestr;
+  osoba z jednej nie widzi niczego z drugiej, a te same numery (`DEC-1`) istnieją w obu. Kolejność: wolumen
+  `registries` (jest w `compose.yaml`) i jego kopia zapasowa; `PDI_CONNECTIONS_KEY` w `.env` z kopią trzymaną osobno;
+  próba na kopii rejestru (`tools/tenancy_rehearsal.py`, instrukcja w planie); dopiero potem
+  `PDI_REGISTRIES_PATH=/data/registries`. Wycofanie: poprzedni obraz; rejestr organizacji domyślnej nie zmienia
+  formatu, rejestry innych firm zostają nietknięte w swoim wolumenie.
 - **Kilka organizacji** (z `PDI_REGISTRIES_PATH`, [plan](docs/plan-wielodostepnosc.md), krok 4): narzędzia MCP
   i `/api/v1` pracują w organizacji z tokenu. Token z rolą w jednej organizacji działa w niej. Token z rolami w kilku
   dostaje odmowę z instrukcją: zaloguj klienta z zakresem `openid organization:<alias>` (Claude Code:

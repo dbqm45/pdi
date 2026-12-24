@@ -212,7 +212,8 @@ instalację można wdrożyć: czego jeszcze nie ma, to jest odmową, a nie danym
      z modelem per organizacja) i pingu. Trasy Admin Console odpowiadają o każdej organizacji z rejestrem, inna dostaje
      to co dotąd. Formularz `/problems/new` zostaje przy organizacji domyślnej (decyzja 8). Kontrakt przypięty na
      0.44.0 w tym samym PR-ze (obejmuje 0.43.0, `channels-settings`, bez zmian w pdi).
-7. **Próba, wycofanie i dokumentacja.**
+7. **Próba, wycofanie i dokumentacja.** Zrobione (2026-12-24) na danych przykładowych; próbę na kopii z produkcji
+   robi właściciel według instrukcji niżej.
    - Próba z następnej sekcji, zapisana w tym planie z wynikami.
    - README, `instrukcja-uzytkownika.md`, `deploy/compose.env.example`, `compose.yaml`, wpis w `decyzje.md`.
    - Dopiero po tym kroku i wdrożeniu włącza się drugą firmę.
@@ -241,14 +242,53 @@ wychodzących, a pliki `globex` mają te same sumy SHA-256. To samo sprawdza w d
 
 Dane zostają w miejscu, więc migracja to samo przypisanie. Mimo to przed prod:
 
-1. Właściciel daje kopię rejestru (`pdi-registry.tar` z `scripts/backup.sh`) albo sam uruchamia próbę według instrukcji.
-   Kopia nie trafia do repozytorium.
+1. Właściciel sam uruchamia próbę na kopii z produkcji według instrukcji niżej (decyzja 2026-12-24: kopia nie trafia
+   ani do repozytorium, ani do sesji agenta). Agent robi ją na danych przykładowych.
 2. Sumy SHA-256 wszystkich plików, potem start trzech procesów na nowym obrazie z kopią.
 3. Porównanie ze starym obrazem: liczba decyzji, otwarte pozycje, problemy, incydenty, eksport. Sumy się nie zmieniają,
    poza nowymi plikami w `.console/`.
 4. Druga organizacja: logowanie, zapis, zdarzenie. Sumy w rejestrze domyślnym dalej te same.
 5. Powrót do starego obrazu na tej samej kopii i ponowne porównanie.
 6. Raport dla właściciela przed wdrożeniem.
+
+### Wynik próby na danych przykładowych (2026-12-24)
+
+Skrypt [`tools/tenancy_rehearsal.py`](../tools/tenancy_rehearsal.py) robi kroki 2–5 na kopii w katalogu tymczasowym;
+wejście zostaje nietknięte, a `tests/test_tenancy_rehearsal.py` pilnuje tego w CI. Dane: rejestr z testów przeglądarki
+(27 plików, repozytorium git): 2 decyzje, 3 otwarte pozycje, 2 problemy, 2 incydenty. Nowy kod: `d99f459` z tym
+krokiem. Stary kod: `73c97da`, ostatni commit przed tym planem.
+
+| Sprawdzenie | Wynik |
+|---|---|
+| liczby nowym kodem przed próbą | 2 decyzje, 3 otwarte pozycje, 2 problemy, 2 incydenty, eksport `13ce8416…` |
+| start `pdi-receiver`, `pdi-mcp --http`, `pdi-console` z `PDI_REGISTRIES_PATH` i kluczem | wszystkie trzy odpowiadają |
+| druga organizacja: rejestr, decyzja, sekret tf w pliku połączeń, zdarzenie z `organization` | 202, zdarzenie w jej rejestrze |
+| jej sekret podpisuje zdarzenie jako organizacja domyślna | 403, bez aliasów w odpowiedzi |
+| pliki rejestru domyślnego po próbie | żaden się nie zmienił (zmienić mogłyby się tylko pliki w `.console/`) |
+| liczby nowym kodem po próbie | te same, eksport ten sam |
+| liczby starym kodem (`73c97da`) na tej samej kopii po próbie | te same, eksport ten sam |
+
+### Próba na kopii z produkcji (instrukcja dla właściciela)
+
+Na komputerze właściciela albo na serwerze, nigdy w repozytorium ani w sesji agenta. Potrzebne: klon pdi z `uv`,
+`pdi-registry.tar` i `pdi-registries.tar` z `scripts/backup.sh` w di-deploy i `env/pdi.env` z tej samej maszyny.
+
+```sh
+cd pdi && git fetch origin && git checkout <commit nowego obrazu>        # np. sha z PDI_TAG wdrożenia
+git worktree add ../pdi-old <commit obrazu, który dziś działa na prod>    # do porównania i wycofania
+mkdir -p ~/proba/registry ~/proba/registries
+tar -xf pdi-registry.tar -C ~/proba/registry          # katalog z decisions/, inbox/, changes/ …
+tar -xf pdi-registries.tar -C ~/proba/registries      # dziś pusty
+set -a; . env/pdi.env; set +a                         # PDI_CONNECTIONS_KEY i PDI_SUITE_ORGANIZATION z prod
+uv run python tools/tenancy_rehearsal.py --registry ~/proba/registry --registries ~/proba/registries \
+  --organization "$PDI_SUITE_ORGANIZATION" --old-src ../pdi-old/src
+```
+
+Jeśli archiwum ma katalog nadrzędny (np. `registry/`), wskaż w `--registry` katalog, w którym leży `decisions/`.
+Skrypt kopiuje oba katalogi do katalogu tymczasowego, pracuje na kopii i na końcu ją usuwa (`--keep` ją zostawia).
+Wypisuje JSON bez treści decyzji, sekretów i klucza. Kod 0 i `"problems": []` oznaczają, że wszystkie punkty z tabeli
+wyżej się zgadzają. Właściciel wkleja ten JSON do zgody na wdrożenie (koordynatorowi), bez katalogów i plików z kopii.
+Na koniec `rm -rf ~/proba` i `git worktree remove ../pdi-old`.
 
 **Wycofanie na prod:** poprzedni `PDI_TAG`. Rejestr domyślny działa od razu, bo jego format się nie zmienia. Rejestry
 innych firm zostają nietknięte w swoim wolumenie, a ich osoby dostają odmowę do ponownego wdrożenia. Zdarzenia z polem
