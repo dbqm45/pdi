@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import hmac
+import io
 import json
 import threading
 import urllib.error
@@ -48,6 +50,8 @@ class FakeIdentity:
         self.token_forms: list[dict[str, str]] = []
         self.reads: list[tuple[str, str]] = []
         self.refuse_model_token = False
+        # Jak Keycloak po `configure` z kroku 8a: zakres gatewaya mają tylko znane organizacje.
+        self.gateway_scopes = {"model-gateway-ck-global", "model-gateway-acme"}
 
     def get_json(self, url: str) -> Any:
         assert url == f"{ISSUER}/.well-known/openid-configuration"
@@ -63,6 +67,11 @@ class FakeIdentity:
         self.token_forms.append(data)
         if data["client_id"] == "di-decision-model" and self.refuse_model_token:
             raise suite_login.SuiteSignInError("/realms/suite/protocol/openid-connect/token: HTTP 401")
+        scope = data.get("scope")
+        if scope is not None and scope not in self.gateway_scopes:
+            body = json.dumps({"error": "invalid_scope", "error_description": f"Invalid scopes: {scope}"}).encode()
+            refusal = urllib.error.HTTPError(url, 400, "Bad Request", None, io.BytesIO(body))  # type: ignore[arg-type]
+            raise suite_login.SuiteSignInError("/realms/suite/protocol/openid-connect/token: HTTP 400") from refusal
         return {"access_token": f"{data['client_id']}-token-{len(self.token_forms)}", "expires_in": 300}
 
     def get_bearer_status(self, url: str, token: str) -> tuple[int, Any]:
@@ -123,6 +132,35 @@ def test_suite_token_connection_carries_a_fresh_token_of_the_model_client() -> N
     assert len(fake.reads) == 1, "the connection itself is kept for five minutes"
     assert [f["client_id"] for f in fake.token_forms] == ["di-decision", "di-decision-model", "di-decision-model"]
     assert fake.token_forms[1]["client_secret"] == "model-secret"  # noqa: S105
+    assert fake.token_forms[1]["scope"] == "model-gateway-ck-global", "the gateway scope of the run's organization"
+    assert "scope" not in fake.token_forms[0], "the receiver's own service token has no gateway scope"
+
+
+def test_step_8d_each_organization_gets_a_token_asked_for_it_alone() -> None:
+    fake = FakeIdentity()
+    tokens = {}
+    for alias in ("ck-global", "acme"):
+        fake.answer = {**EXAMPLE, "organization": alias, "auth": "suite_token"}
+        link = _link()
+        link = dataclasses.replace(link, config=dataclasses.replace(link.config, organization=alias))
+        status, body = suite_model.SuiteModel(link, http=fake, now=Clock(), log=lambda _: None).answer()
+        assert status == 200
+        tokens[alias] = body["gateway_token"]["access_token"]
+    assert tokens["ck-global"] != tokens["acme"]
+    asked = [f.get("scope") for f in fake.token_forms if f["client_id"] == "di-decision-model"]
+    assert asked == ["model-gateway-ck-global", "model-gateway-acme"]
+
+
+def test_step_8d_an_organization_without_a_gateway_scope_gets_no_token() -> None:
+    fake = FakeIdentity({**EXAMPLE, "organization": "initech", "auth": "suite_token"})
+    link = _link()
+    link = dataclasses.replace(link, config=dataclasses.replace(link.config, organization="initech"))
+    lines: list[str] = []
+    status, body = suite_model.SuiteModel(link, http=fake, now=Clock(), log=lines.append).answer()
+    assert (status, body["reason"]) == (503, "no_gateway_scope")
+    assert "gateway_token" not in body
+    assert "model-gateway-initech" in lines[-1]
+    assert "Invalid scopes" not in json.dumps(body) + " ".join(lines), "never the identity service's description"
 
 
 def test_no_connection_or_no_chosen_model_sends_the_run_to_its_own_variables() -> None:
