@@ -167,10 +167,13 @@ odbiornik: `GET /model` z nagłówkami `X-PDI-Event: model.connection`, `X-PDI-T
 z rolą `di-identity:model-connection-reader`) i odpowiada: 200 z adresem gatewaya, sposobem uwierzytelnienia,
 protokołem i modelami (bez listy modeli, sprawdzeń i osoby, która je zmieniała), a przy `suite_token` także
 z tokenem klienta modelu `di-decision-model` (sekret `PDI_SUITE_MODEL_CLIENT_SECRET`, ważny 5 minut, bez żadnej roli
-w suicie); 404, gdy organizacja połączenia nie ustawiła albo nie wybrała modelu, i gdy odbiornik nie ma logowania przez
-suitę (przebieg bierze wtedy `PDI_SECOND_MODEL` i swoje klucze); 503 z powodem, gdy połączenia nie da się odczytać
-(drugi przegląd jest wtedy `unavailable`). Przy `app_key` klucz gatewaya ma tylko przebieg (`PDI_AI_GATEWAY_KEY`),
-odbiornik żadnego. Połączenie jest pamiętane 5 minut, porażka minutę; tokeny nie trafiają do logu.
+w suicie), wydanym dla organizacji przebiegu z zakresem `model-gateway-<alias>`, czyli z odbiorcą
+`di-model-gateway:<alias>` (krok 8d planu `docs/plan-model-wielu-firm.md` w dbqm45/di-identity; organizacja bez tego
+zakresu dostaje 503 `no_gateway_scope`); 404, gdy organizacja połączenia nie ustawiła albo nie wybrała modelu, i gdy
+odbiornik nie ma logowania przez suitę (przebieg bierze wtedy `PDI_SECOND_MODEL` i swoje klucze); 503 z powodem, gdy
+połączenia nie da się odczytać (drugi przegląd jest wtedy `unavailable`). Przy `app_key` klucz gatewaya ma tylko
+przebieg (`PDI_AI_GATEWAY_KEY`), odbiornik żadnego. Połączenie jest pamiętane 5 minut, porażka minutę; tokeny nie
+trafiają do logu.
 
 **Operating model w konfiguracji (N1, OM3, kontrakt 0.34.0).** `operating-model.yaml` w katalogu rejestru (albo plik
 z `PDI_OPERATING_MODEL`) mówi, kto decyduje przy każdym typie decyzji (`gate.b3`, `triage`, `flag.stage_advance`…),

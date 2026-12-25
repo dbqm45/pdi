@@ -5,8 +5,11 @@ lokalnie), który nie ma sekretu suity. Odbiornik pdi czyta więc połączenie o
 (`GET <usługa tożsamości>/api/suite/model-connection?organization=<alias>`, token konta usługowego `di-decision`
 z rolą `di-identity:model-connection-reader`) i podaje je przebiegowi na podpisane żądanie `GET /model` (sekret tf,
 jak `/agents/status`). Przy uwierzytelnieniu `suite_token` dokłada krótko ważny token klienta modelu
-`di-decision-model` (bez żadnej roli w suicie, odbiorca wyłącznie `di-model-gateway`); przy `app_key` klucz ma sam
-przebieg (`PDI_AI_GATEWAY_KEY`), odbiornik żadnego klucza nie zna.
+`di-decision-model` (bez żadnej roli w suicie), wydany dla organizacji przebiegu: z zakresem `model-gateway-<alias>`,
+więc z odbiorcą `di-model-gateway:<alias>` (do kroku 8f planu `docs/plan-model-wielu-firm.md` w dbqm45/di-identity
+także wspólnym `di-model-gateway`); gateway jednej firmy nie użyje go u drugiej. Organizacja bez tego zakresu nie
+dostaje tokenu (503 `no_gateway_scope`). Przy `app_key` klucz ma sam przebieg (`PDI_AI_GATEWAY_KEY`), odbiornik
+żadnego klucza nie zna.
 
 Odpowiedzi: 200 `{"connection": {...}, "gateway_token": {...}?}`; 404 `{"connection": null, "reason": ...}`, gdy
 organizacja nie ustawiła połączenia albo nie wybrała modelu (przebieg bierze wtedy własne zmienne środowiska); 503
@@ -17,6 +20,7 @@ ani do komunikatu błędu.
 
 from __future__ import annotations
 
+import json
 import sys
 import threading
 import time
@@ -33,6 +37,7 @@ API_PATH = "/api/suite/model-connection"
 ROUTE = "/model"
 EVENT = "model.connection"
 DEFAULT_MODEL_CLIENT_ID = "di-decision-model"
+GATEWAY_SCOPE_PREFIX = "model-gateway-"
 TIMEOUT_SECONDS = 5.0
 CACHE_SECONDS = 5 * 60
 FAILURE_SECONDS = 60
@@ -46,6 +51,19 @@ class Unavailable(Exception):
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(detail)
         self.reason = reason
+
+
+def oauth_error(error: suite_login.SuiteSignInError) -> str | None:
+    """Kod `error` z odmowy endpointu tokenów (400), nigdy jego opis; None, gdy go nie ma."""
+    cause = error.__cause__
+    if not isinstance(cause, urllib.error.HTTPError) or cause.code != 400:
+        return None
+    try:
+        body = json.loads(cause.read(4096))
+    except (ValueError, OSError):
+        return None
+    code = body.get("error") if isinstance(body, dict) else None
+    return code if isinstance(code, str) else None
 
 
 class Http(suite_login.Http, Protocol):
@@ -128,11 +146,11 @@ class SuiteModel:
         self._cached: tuple[dict[str, Any] | None, str | None, float] | None = None
         self._lock = threading.Lock()
 
-    def _token(self, client_id: str, secret: str) -> tuple[str, int]:
-        body = self.http.post_form(
-            self._client.token_endpoint(),
-            {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret},
-        )
+    def _token(self, client_id: str, secret: str, scope: str | None = None) -> tuple[str, int]:
+        form = {"grant_type": "client_credentials", "client_id": client_id, "client_secret": secret}
+        if scope:
+            form["scope"] = scope
+        body = self.http.post_form(self._client.token_endpoint(), form)
         token = body.get("access_token") if isinstance(body, dict) else None
         if not isinstance(token, str) or not token:
             raise suite_login.SuiteSignInError(f"wystawca nie dał tokenu klientowi {client_id}")
@@ -194,9 +212,14 @@ class SuiteModel:
         if not self.link.model_client_secret:
             self.log("pdi-receiver: model connection needs PDI_SUITE_MODEL_CLIENT_SECRET (auth suite_token)")
             return 503, {"error": "Odbiornik nie ma sekretu klienta modelu.", "reason": "no_model_client"}
+        scope = GATEWAY_SCOPE_PREFIX + self.link.config.organization
         try:
-            token, life = self._token(self.link.model_client_id, self.link.model_client_secret)
+            token, life = self._token(self.link.model_client_id, self.link.model_client_secret, scope)
         except suite_login.SuiteSignInError as e:
+            if oauth_error(e) == "invalid_scope":
+                self.log(f"pdi-receiver: the identity service has no scope {scope} (run configure in DI Identity)")
+                error = "Usługa tożsamości nie ma zakresu gatewaya tej organizacji."
+                return 503, {"error": error, "reason": "no_gateway_scope"}
             self.log(f"pdi-receiver: model gateway token refused ({e})")
             return 503, {"error": "Usługa tożsamości nie wydała tokenu dla gatewaya.", "reason": "token_refused"}
         return 200, {"connection": value, "gateway_token": {"access_token": token, "expires_in": life}}
