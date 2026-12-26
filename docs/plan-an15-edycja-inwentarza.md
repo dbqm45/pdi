@@ -2,8 +2,10 @@
 
 Stan: 2026-12-19, plan przyjęty (`dbqm45/pdi#345`); tego samego dnia zrobione kroki 1 (reguły zapisu w
 `pdi.ai_inventory`, `dbqm45/pdi#346`), 2 (formularz i zakładka Changes w konsoli, `dbqm45/pdi#347`, na serwerze od
-`dbqm45/di-deploy#79`) i 3 (dokumentacja); zostaje krok 4, pierwszy prawdziwy inwentarz: wpisuje go admin
-według karty sprawdzonej w kodzie 2026-12-25 (niżej). Źródło: decyzja DO4 w
+`dbqm45/di-deploy#79`) i 3 (dokumentacja). Krok 4 zrobiony 2026-12-26: admin wpisał na serwerze według
+karty sprawdzonej w kodzie 2026-12-25 (niżej) cztery systemy, `di-definition-assist`, `di-channels-assist`,
+`qa-assist` i `pdi-second-review`; `tf-phase-agents` czeka na agentów person w DI Identity (konfiguracja
+Sprintdecka, DO1). Źródło: decyzja DO4 w
 [`decyzje.md`](decyzje.md) („inwentarz AI zmienia w konsoli tylko admin organizacji w DI Decision; pozostałe role
 czytają”) i wiersz AN15 w [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c.
 
@@ -57,8 +59,9 @@ inny tego nie robi: inwentarz to rejestr zgodności (Akt o AI), nie praca zespo�
    w przeglądarce z axe-core.
 3. **Dokumentacja** (README, `instrukcja-uzytkownika.md`, wiersz AN15), wdrożenie przez di-deploy (`PDI_TAG`) i wpis
    w `suite.yaml`.
-4. **Pierwszy prawdziwy inwentarz** wpisuje admin na serwerze. Punkt wyjścia: systemy AI samej suity, które już
-   działają albo są przygotowane (klasę ryzyka i dane ocenia admin; propozycja poniżej to tylko hipoteza):
+4. **Pierwszy prawdziwy inwentarz** wpisuje admin na serwerze (zrobione 2026-12-26, bez `tf-phase-agents`). Punkt
+   wyjścia: systemy AI samej suity, które już działają albo są przygotowane (klasę ryzyka i dane ocenia admin;
+   propozycja poniżej to tylko hipoteza):
 
 | Identyfikator (propozycja) | Rodzaj | Gdzie | Etap | Uwagi do oceny |
 | --- | --- | --- | --- | --- |
