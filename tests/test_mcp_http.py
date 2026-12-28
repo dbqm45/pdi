@@ -89,13 +89,17 @@ class FakeIssuer:
 
     def __init__(self) -> None:
         self.jwks_calls = 0
+        self.keys: list[tuple[rsa.RSAPrivateKey, str]] = [(KEY, KID)]
+        self.down = False
 
     def get_json(self, url: str) -> Any:
         if url == f"{ISSUER}/.well-known/openid-configuration":
             return {"issuer": ISSUER, "jwks_uri": f"{ISSUER}/protocol/openid-connect/certs"}
         if url == f"{ISSUER}/protocol/openid-connect/certs":
             self.jwks_calls += 1
-            return {"keys": [_jwk(KEY, KID)]}
+            if self.down:
+                raise mcp_auth.SuiteSignInError("wystawca nieosiągalny: OSError")
+            return {"keys": [_jwk(k, kid) for k, kid in self.keys]}
         raise AssertionError(url)
 
     def post_form(self, url: str, data: dict[str, str]) -> Any:
@@ -165,6 +169,39 @@ async def test_mh03_unknown_key_refetches_jwks_at_most_once_per_interval() -> No
     assert await v.verify_token(token(header={"kid": "nieznany"})) is None
     assert await v.verify_token(token(header={"kid": "nieznany"})) is None
     assert issuer.jwks_calls == 2, "an unknown key refetches once after the interval"
+
+
+def later(hours: int = 3) -> dict[str, Any]:
+    return {"exp": int(time.time()) + hours * 3600}
+
+
+async def test_mh03b_a_key_the_issuer_no_longer_publishes_stops_within_an_hour() -> None:
+    issuer = FakeIssuer()
+    clock = [time.time()]
+    v = mcp_auth.SuiteTokenVerifier(config(), http=issuer, now=lambda: clock[0])
+    assert await v.verify_token(token(later())) is not None
+    issuer.keys = [(OTHER_KEY, "k2")]  # `keys retire`: k1 leaves the JWKS
+    clock[0] += mcp_auth.JWKS_TTL_SECONDS - 60
+    assert await v.verify_token(token(later())) is not None, "keys are kept for up to an hour"
+    clock[0] += 120
+    assert await v.verify_token(token(later())) is None, "after an hour the JWKS is read again and k1 is gone"
+    assert await v.verify_token(token(later(), header={"kid": "k2"}, key=OTHER_KEY)) is not None
+
+
+async def test_mh03c_an_unreachable_issuer_keeps_the_last_keys() -> None:
+    issuer = FakeIssuer()
+    clock = [time.time()]
+    v = mcp_auth.SuiteTokenVerifier(config(), http=issuer, now=lambda: clock[0])
+    assert await v.verify_token(token(later())) is not None
+    issuer.down = True
+    clock[0] += mcp_auth.JWKS_TTL_SECONDS + 1
+    assert await v.verify_token(token(later())) is not None, "the last keys stay while the issuer is down"
+    assert await v.verify_token(token(later())) is not None
+    assert issuer.jwks_calls == 2, "a failed read is not repeated on every request"
+    clock[0] += mcp_auth.JWKS_REFRESH_SECONDS + 1
+    issuer.down = False
+    assert await v.verify_token(token(later())) is not None
+    assert issuer.jwks_calls == 3, "the issuer is asked again after the refresh interval"
 
 
 # --- kto co może ---
