@@ -64,6 +64,9 @@ SCOPES = ["openid", "organization:*"]
 REQUIRED_SCOPES = ["openid"]
 DISCOVERY_TTL_SECONDS = 3600
 JWKS_REFRESH_SECONDS = 300
+# Klucze z JWKS trzymane najwyżej tyle: klucz, który wystawca przestał publikować (zmiana klucza, dbqm45/di-identity
+# docs/plan-zmiana-klucza.md), przestaje działać najpóźniej po godzinie, nawet gdy nikt nie przyśle nieznanego `kid`.
+JWKS_TTL_SECONDS = 3600
 
 # write — zapis (editor, admin przez suitę); draft — odczyt i szkic (token osobisty, P3b); read — tylko odczyt.
 Access = Literal["write", "draft", "read"]
@@ -322,8 +325,20 @@ class SuiteTokenVerifier(TokenVerifier):
         self._keys = (keys, self.now())
         return keys
 
+    def _cached_keys(self) -> Any:
+        if self._keys and self.now() - self._keys[1] < JWKS_TTL_SECONDS:
+            return self._keys[0]
+        try:
+            return self._fetch_keys()
+        except SuiteSignInError:
+            if not self._keys:
+                raise
+            # Wystawca nie odpowiada: zostają poprzednie klucze, następna próba za JWKS_REFRESH_SECONDS.
+            self._keys = (self._keys[0], self.now() - JWKS_TTL_SECONDS + JWKS_REFRESH_SECONDS)
+            return self._keys[0]
+
     def _claims(self, token: str) -> dict[str, Any]:
-        keys = self._keys[0] if self._keys else self._fetch_keys()
+        keys = self._cached_keys()
         try:
             return signed_claims(token, keys)
         except UnknownKey:
