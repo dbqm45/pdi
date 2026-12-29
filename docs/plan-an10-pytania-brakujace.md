@@ -1,6 +1,7 @@
 # AN10: pytania, których agent nie zadał: plan
 
-Stan: 2026-12-29, plan przyjęty (decyzje 1–7 z rekomendacjami). Źródło: wiersz AN10 w
+Stan: zrobiony 2026-12-29 (decyzje 1–7 przyjęte z rekomendacjami; krok 1 `dbqm45/pdi#383`, krok 2 `#384`,
+na serwerze od `dbqm45/di-deploy#134`–`#135`, krok 3 to dokumentacja). Źródło: wiersz AN10 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („wskaźnik pytań brakujących per typ decyzji DA2 i zespół: zmiany
 z revertem albo odrzuceniem na bramce, w których agent nie zadał żadnego pytania, a przyczyna (AN9 albo
 `Rework-Cause: spec-gap`) wskazuje decyzję podjętą bez człowieka; przy progu szkic w skrzynce »obniż poziom autonomii

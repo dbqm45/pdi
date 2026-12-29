@@ -4,10 +4,10 @@ Instrukcja dla osób, które pracują w Delivery Intelligence Suite (DI Suite): 
 składa i jak przejść każdy proces od początku do końca. Opisuje to, co widzi użytkownik, a nie to, jak działa kod.
 Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 
-Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach
-i miary incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9), rozdział
-o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23, organizacje
-w rozdziale o flagach 2026-12-24 (DI Release Control 0.7.18). Nazwy
+Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach i miary
+incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9, brakujące pytania 2026-12-29:
+AN10), rozdział o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23,
+organizacje w rozdziale o flagach 2026-12-24 (DI Release Control 0.7.18). Nazwy
 przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku,
 więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone
 „(nie sprawdzono)”.
@@ -981,6 +981,9 @@ niczego nie zapisuje.
    - **Category**: krótka etykieta. Użyj już istniejącej, gdy pasuje (pole podpowiada wcześniejsze), żeby dało się
      ją policzyć.
    - **Fix (optional)**: co zmienić w fabryce, skillu, szablonie albo bramce, żeby to się nie powtórzyło.
+   - **The agent decided alone and should have asked**: pole jest tylko przy zmianie zatrzymanej na bramce, o którą
+     agent prosił bez pytań, albo z co najmniej dwiema ocenami skutku `not_met` (podpowiedź pod nim podaje bramkę).
+     Zaznacz je, gdy agent rozstrzygnął coś sam, a powinien był zapytać człowieka. Nie zaznaczaj przy `none`.
 3. Kliknij **Save note**. Notatkę można poprawiać do zamknięcia rundy.
 
 Osobnego słownika kategorii nie ma: zmiana nazwy kategorii to poprawka notatek.
@@ -1009,8 +1012,14 @@ prawa zgłaszania widzą w tej kolumnie „Not reported yet”.
 
 ### Liczby
 
+Tabela **Missed questions** pod kategoriami liczy zmiany z zaznaczonym brakującym pytaniem per bramka (**Gate**)
+i repozytorium (**Repository**). Rundy przygotowane przed 29 grudnia 2026 nie znają nazwy bramki: ich zatrzymania są
+w wierszu „unknown gate”, a dwie oceny `not_met` w wierszu „impact review”. Gdy kategoria takiej notatki idzie do
+fabryki, zgłoszenie proponuje dodanie pytania do prośby o tę bramkę. Poziomów autonomii ta tabela nie zmienia.
+
 `pdi-stats` drukuje wiersz „Przegląd przebiegów (AN9)”: rundy, zmiany w próbkach, notatki i kategorie, w tym
-kategorie w kilku zespołach. Agent widzi rundy, notatki i kategorie w narzędziu `run_review` (rozdział 18).
+kategorie w kilku zespołach, oraz brakujące pytania na bramkach. Agent widzi rundy, notatki, kategorie i brakujące
+pytania w narzędziu `run_review` (rozdział 18).
 
 ## Jak zobaczyć, co się dzieje
 
@@ -1022,7 +1031,7 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Problem reports** | zgłoszenia do triażu i zgłoszenia porzucone |
 | **Decision log** | ostatnie 100 decyzji |
 | **Change trace** | trzy pasy: „Design and build”, „Review and release”, „Deploy, observe, improve”; karty zmian z „waiting for you” |
-| **Autonomy** | poziom autonomii każdego typu decyzji |
+| **Autonomy** | poziom autonomii każdego typu decyzji, szkice bez poprawek, cofnięte decyzje automatu i rekomendacja |
 | **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done, z liczbą kart w kolumnie; na karcie kto uruchomił i kiedy, co agent robi, koszt; przy sprawie do decyzji kto decyduje i przycisk **Decide** (strona bramki); filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
@@ -1140,6 +1149,12 @@ Każdy typ decyzji ma poziom: 3 (decyduje człowiek), 2 (automat z prawem weta),
 cichu). Wszystko startuje od 3. Poziom obniża tylko człowiek, decyzją w Skrzynce, gdy agent zaproponuje zmianę na
 podstawie licznika akceptacji (95% z 30 decyzji). Typy chronione nie schodzą poniżej 3: triaż, zakres R1, wydanie
 na PROD, ocena skutku, przegląd wrażliwy, migracja.
+
+Działa to też w drugą stronę. Gdy wetujesz decyzję automatu albo zastępujesz ją własną decyzją, to cofnięcie się
+liczy. Przy co najmniej 2 cofniętych i ponad 10% z ostatnich 30 decyzji automatu danego typu agent proponuje
+w Skrzynce poziom o jeden wyżej (mniej autonomii), z numerami cofniętych decyzji. Dopóki w oknie jest cofnięcie, typ
+nie dostanie propozycji obniżenia. Stronę **Autonomy** widzi każda rola: poziom, szkice bez poprawek, cofnięte
+decyzje automatu i rekomendację z powodem; kto wetował, strona nie pokazuje.
 
 ## Rejestr decyzji
 
