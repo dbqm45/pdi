@@ -99,5 +99,6 @@ def test_run_review_line_counts_rounds_notes_and_categories(tmp_path: Path) -> N
     store.prepare("2026-11", [], [{"change": "CHG-1", "repo": "acme/api", "started_at": "2026-11-02T09:00:00Z"}])
     store.save_note("2026-11", "CHG-1", {"first_step": "plan", "what": "x", "category": "flaky test"})
     assert _run_review_lines(summarize(reg)["run_review"]) == [
-        "Przegląd przebiegów (AN9): rundy 1, zmiany w próbkach 1, notatki 1, kategorie 1 (w kilku zespołach 0)"
+        "Przegląd przebiegów (AN9): rundy 1, zmiany w próbkach 1, notatki 1, kategorie 1 (w kilku zespołach 0), "
+        "brakujące pytania na bramkach 0"
     ]

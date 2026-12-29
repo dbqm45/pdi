@@ -4364,6 +4364,7 @@ def make_server(
                     self.deps.inbox.changes.all(status=None),
                     self.deps.inbox.runs.list(),
                     self.deps.inbox.incidents.all(),
+                    [i for i in self.deps.inbox.items(status=None) if i.get("kind") == "gate"],
                 )
             except run_review.InvalidRound as e:
                 return self._run_review_page(page_token, "", error=str(e), status=400)
@@ -4376,7 +4377,7 @@ def make_server(
             page_token = token if suite is None else ""
             store = run_review.RunReviewStore(self.deps.registry)
             change = one("change").strip()
-            note = {k: one(k) for k in ("what", "first_step", "category", "fix")}
+            note = {k: one(k) for k in ("what", "first_step", "category", "fix", "missed_question")}
             try:
                 if action == "close":
                     store.close(month)

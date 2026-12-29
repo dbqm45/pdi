@@ -179,7 +179,8 @@ def _run_review_lines(r: dict[str, Any]) -> list[str]:
         return ["Przegląd przebiegów (AN9): jeszcze żadnej rundy (strona /run-review, Prepare sample)"]
     return [
         f"Przegląd przebiegów (AN9): rundy {r['rounds']}, zmiany w próbkach {r['changes']}, notatki {r['notes']}, "
-        f"kategorie {r['categories']} (w kilku zespołach {r['across_teams']})"
+        f"kategorie {r['categories']} (w kilku zespołach {r['across_teams']}), "
+        f"brakujące pytania na bramkach {r.get('missed_questions', 0)}"
     ]
 
 

@@ -10,6 +10,10 @@ Próbka: zmiany, które w danym miesiącu miały przebieg agenta albo wpis w his
 z ziarnem z miesiąca, więc tę samą próbkę da się odtworzyć. Zmiana wybrana z jednego powodu ma zapisane wszystkie
 powody, które spełnia. Przebieg bez zmiany nie wchodzi do próbki.
 
+AN10 (docs/plan-an10-pytania-brakujace.md, krok 2): notatka może zaznaczyć `missed_question` — agent zdecydował sam,
+a powinien był zapytać — przy zmianie zatrzymanej na bramce, o którą prosił bez pytań, albo z co najmniej dwiema
+rundami `not_met`. `missed_questions()` liczy je per bramka i repozytorium; poziomów autonomii to nie zmienia.
+
 Notatki i fakty są o przebiegu i zespole, nigdy o osobie: runda nie zapisuje, kto uruchomił przebieg, kto zatwierdził
 bramkę ani kto napisał notatkę.
 """
@@ -56,6 +60,9 @@ WHAT_MAX = 1000
 FIX_MAX = 1000
 STEP_MAX = 80
 CATEGORY_MAX = 60
+IMPACT_REVIEW = "impact review"  # „bramka” zmiany z rundami `not_met` (to ocena skutku, nie prośba o bramkę)
+UNKNOWN_GATE = "unknown gate"  # runda sprzed AN10: zatrzymanie bez nazwy bramki w faktach
+YES = ("1", "true", "yes", "on")
 
 _MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 _CHANGE_NUMBER = re.compile(r"(\d+)$")
@@ -122,12 +129,21 @@ def facts(
     states: Sequence[dict[str, Any]],
     runs: Sequence[dict[str, Any]],
     incidents: Sequence[dict[str, Any]] = (),
+    gate_items: Sequence[dict[str, Any]] = (),
 ) -> dict[str, dict[str, Any]]:
     """Fakty o każdej zmianie aktywnej w miesiącu (przebieg, wpis historii albo incydent): zatrzymania na bramkach,
     rundy `not_met`, incydenty, nieudane przebiegi, koszt i repozytoria przebiegów z tego miesiąca. Rundy `not_met`
     liczą się z całej historii, gdy ostatnia przypada na ten miesiąc (to jedna długa pętla poprawek, nie zdarzenie
-    jednego dnia)."""
+    jednego dnia).
+
+    `gate_items` (AN10): prośby o bramki ze skrzynki; `stopped_gates` podaje każde zatrzymanie z miesiąca z bramką
+    i tym, czy prośba o nią miała pytania (`asked`; None, gdy prośby nie ma w skrzynce)."""
     check_month(month)
+    asked: dict[tuple[str, str], bool] = {}
+    for item in gate_items:
+        if item.get("kind") == "gate" and item.get("change") and item.get("gate"):
+            key = (str(item["change"]), str(item["gate"]))
+            asked[key] = asked.get(key, False) or bool([q for q in item.get("questions") or [] if str(q).strip()])
     out: dict[str, dict[str, Any]] = {}
 
     def entry(change: str) -> dict[str, Any]:
@@ -151,11 +167,16 @@ def facts(
         if not change or not any(_in_month(h.get("at"), month) for h in history):
             continue
         f = entry(str(change))
-        f["gate_stops"] = sum(
-            1
+        stops = [
+            h
             for h in history
             if h.get("what") == "gate.decided" and h.get("outcome") in _STOPPED and _in_month(h.get("at"), month)
-        )
+        ]
+        f["gate_stops"] = len(stops)
+        f["stopped_gates"] = [
+            {"gate": str(h.get("gate") or UNKNOWN_GATE), "asked": asked.get((str(change), str(h.get("gate"))))}
+            for h in stops
+        ]
         not_met = [h for h in history if h.get("what") == "impact.reviewed" and h.get("outcome") == "not_met"]
         if not_met and _in_month(not_met[-1].get("at"), month):
             f["not_met"] = len(not_met)
@@ -212,10 +233,25 @@ def sample(month: str, found: dict[str, dict[str, Any]]) -> list[dict[str, Any]]
     return out
 
 
-def check_note(note: dict[str, Any]) -> dict[str, str]:
+def missed_question_gates(item: dict[str, Any]) -> list[str]:
+    """Bramki, przy których zmiana z próbki może mieć notatkę „agent powinien był zapytać” (AN10): zatrzymanie na
+    bramce, o którą prośba nie miała pytań (albo jej nie znamy), i ocena skutku przy co najmniej dwóch `not_met`."""
+    found = item.get("facts") or {}
+    stopped = found.get("stopped_gates")
+    if isinstance(stopped, list):
+        gates = [str(g.get("gate")) for g in stopped if isinstance(g, dict) and g.get("asked") is not True]
+    else:  # runda sprzed AN10: wiemy tylko, ile było zatrzymań
+        gates = [UNKNOWN_GATE] if int(found.get("gate_stops") or 0) else []
+    if int(found.get("not_met") or 0) >= NOT_MET_ROUNDS:
+        gates.append(IMPACT_REVIEW)
+    return list(dict.fromkeys(gates))
+
+
+def check_note(note: dict[str, Any]) -> dict[str, Any]:
     """Notatka do zapisu: `what` (co poszło źle), `first_step` (faza albo krok, `none` = nic nie poszło źle),
-    `category` (etykieta, małe litery, pojedyncze spacje) i opcjonalnie `fix`. Przy `none` opis i kategoria mogą być
-    puste; inaczej są wymagane.
+    `category` (etykieta, małe litery, pojedyncze spacje), opcjonalnie `fix` i `missed_question` (AN10: agent
+    zdecydował sam, a powinien był zapytać; nie przy `none`). Przy `none` opis i kategoria mogą być puste; inaczej są
+    wymagane.
 
     Raises:
         InvalidRound: brak wymaganego pola albo za długi tekst.
@@ -236,9 +272,15 @@ def check_note(note: dict[str, Any]) -> dict[str, str]:
                               ("category", category, CATEGORY_MAX), ("fix", fix, FIX_MAX)):  # fmt: skip
         if len(text) > limit:
             raise InvalidRound(f"{name}: at most {limit} characters")
-    out = {"what": what, "first_step": step, "category": category}
+    missed = note.get("missed_question")
+    missed = missed is True or str(missed or "").strip().lower() in YES
+    if missed and step == NOTHING_WRONG:
+        raise InvalidRound("missed_question: only when something went wrong")
+    out: dict[str, Any] = {"what": what, "first_step": step, "category": category}
     if fix:
         out["fix"] = fix
+    if missed:
+        out["missed_question"] = True
     return out
 
 
@@ -275,6 +317,23 @@ def categories(rounds: Sequence[Round]) -> list[dict[str, Any]]:
     return sorted(out, key=lambda c: (-c["notes"], -len(c["repos"]), c["category"]))
 
 
+def missed_questions(rounds: Sequence[Round]) -> list[dict[str, Any]]:
+    """Brakujące pytania (AN10) ze wszystkich rund: per bramka i repozytorium liczba zmian z notatką
+    `missed_question` i te zmiany; od najczęstszej. Zmiana bez repozytorium liczy się pod `repo: null`."""
+    found: dict[tuple[str, str | None], list[dict[str, str]]] = {}
+    for r in rounds:
+        for item in r.get("changes") or []:
+            note = item.get("note")
+            if not isinstance(note, dict) or not note.get("missed_question"):
+                continue
+            repos = list((item.get("facts") or {}).get("repos") or []) or [None]
+            for gate in missed_question_gates(item):
+                for repo in repos:
+                    found.setdefault((gate, repo), []).append({"month": r["month"], "change": item["change"]})
+    out = [{"gate": g, "repo": repo, "count": len(c), "changes": c} for (g, repo), c in found.items()]
+    return sorted(out, key=lambda m: (-m["count"], m["gate"], m["repo"] or ""))
+
+
 def suggestions(rounds: Sequence[Round]) -> list[str]:
     """Kategorie już użyte, alfabetycznie: podpowiedzi formularza notatki."""
     return sorted({c["category"] for c in categories(rounds)})
@@ -289,6 +348,12 @@ def summary(rounds: Sequence[Round]) -> dict[str, Any]:
         "notes": sum(1 for r in rounds for i in r.get("changes") or [] if isinstance(i.get("note"), dict)),
         "categories": len(cats),
         "across_teams": sum(1 for c in cats if c["across_teams"]),
+        "missed_questions": sum(
+            1
+            for r in rounds
+            for i in r.get("changes") or []
+            if isinstance(i.get("note"), dict) and i["note"].get("missed_question")
+        ),
     }
 
 
@@ -341,6 +406,7 @@ def factory_problem_draft(
     teams = ", w kilku zespołach" if found["across_teams"] else ""
     fixes = list(dict.fromkeys(found["fixes"]))
     evidence: list[dict[str, Any]] = [{"text": factory_marker(category), "epistemic_status": "observation"}]
+    missed: set[str] = set()
     for r in rounds:
         for item in r.get("changes") or []:
             note = item.get("note")
@@ -348,10 +414,11 @@ def factory_problem_draft(
                 continue
             if len(evidence) > FACTORY_EVIDENCE_MAX:
                 break
-            entry: dict[str, Any] = {
-                "text": f"{item['change']} ({r['month']}), krok {note['first_step']}: {note['what']}",
-                "epistemic_status": "observation",
-            }
+            text = f"{item['change']} ({r['month']}), krok {note['first_step']}: {note['what']}"
+            if note.get("missed_question"):
+                text += f"; brakujące pytanie na bramce {', '.join(missed_question_gates(item)) or UNKNOWN_GATE}"
+                missed.update(missed_question_gates(item))
+            entry: dict[str, Any] = {"text": text, "epistemic_status": "observation"}
             if urls.get(item["change"]):
                 entry["source_url"] = urls[item["change"]][0]
             evidence.append(entry)
@@ -369,6 +436,9 @@ def factory_problem_draft(
         "channel": "postmortem",
         "evidence": evidence,
     }
+    if missed:  # AN10: brakujące pytanie jako osobna propozycja dla szablonu albo skilla w fabryce
+        ask = f"Dodać pytanie do prośby o bramkę: {', '.join(sorted(missed))}"
+        draft["proposed_solution"] = f"{draft['proposed_solution']}\n{ask}"[: FIX_MAX * 3]
     first = next((u[0] for c in found["changes"] if (u := urls.get(c["change"]))), None)
     if first:
         draft["source_url"] = first
@@ -406,7 +476,11 @@ def report(rounds: Sequence[Round], problems: Sequence[dict[str, Any]], month: s
                         "reasons": list(i.get("reasons") or []),
                         "facts": i.get("facts") or {},
                         "note": (
-                            {k: i["note"][k] for k in ("what", "first_step", "category", "fix") if k in i["note"]}
+                            {
+                                k: i["note"][k]
+                                for k in ("what", "first_step", "category", "fix", "missed_question")
+                                if k in i["note"]
+                            }
                             if isinstance(i.get("note"), dict)
                             else None
                         ),
@@ -417,6 +491,7 @@ def report(rounds: Sequence[Round], problems: Sequence[dict[str, Any]], month: s
             for r in chosen
         ],
         "categories": [{**c, "factory_problem": reported.get(c["category"])} for c in categories(rounds)],
+        "missed_questions": missed_questions(rounds),
     }
 
 
@@ -455,6 +530,7 @@ class RunReviewStore:
         states: Sequence[dict[str, Any]],
         runs: Sequence[dict[str, Any]],
         incidents: Sequence[dict[str, Any]] = (),
+        gate_items: Sequence[dict[str, Any]] = (),
     ) -> tuple[Round, str | None]:
         """Losuje i zapisuje rundę miesiąca (jeden commit rejestru); zwraca rundę i ostrzeżenie, gdy commit git się nie
         udał. Pusta próbka też jest rundą: miesiąc bez przebiegów zostaje odnotowany.
@@ -474,7 +550,7 @@ class RunReviewStore:
                 "prepared_at": _iso(now),
                 "seed": seed(month),
                 "closed_at": None,
-                "changes": sample(month, facts(month, states, runs, incidents)),
+                "changes": sample(month, facts(month, states, runs, incidents, gate_items)),
             }
             failure = self._write(record, f"przegląd przebiegów: próbka {month}")
         return record, failure
@@ -493,6 +569,11 @@ class RunReviewStore:
             item = next((i for i in record["changes"] if i.get("change") == change), None)
             if item is None:
                 raise InvalidRound(f"change: {change} is not in the sample for {month}")
+            if clean.get("missed_question") and not missed_question_gates(item):
+                raise InvalidRound(
+                    "missed_question: only for a change stopped at a gate it asked no questions about, or with two "
+                    "or more impact reviews not met"
+                )
             item["note"] = {**clean, "at": _iso(self._registry.now())}
             failure = self._write(record, f"przegląd przebiegów: notatka {month} {change}")
         return record, failure
