@@ -1,6 +1,6 @@
 # AN10: pytania, których agent nie zadał: plan
 
-Stan: 2026-12-29, plan proponowany (decyzje 1–7 do przyjęcia). Źródło: wiersz AN10 w
+Stan: 2026-12-29, plan przyjęty (decyzje 1–7 z rekomendacjami). Źródło: wiersz AN10 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („wskaźnik pytań brakujących per typ decyzji DA2 i zespół: zmiany
 z revertem albo odrzuceniem na bramce, w których agent nie zadał żadnego pytania, a przyczyna (AN9 albo
 `Rework-Cause: spec-gap`) wskazuje decyzję podjętą bez człowieka; przy progu szkic w skrzynce »obniż poziom autonomii
@@ -41,7 +41,7 @@ W tym planie „mniej autonomii” znaczy wyższy numer poziomu (1 → 2 → 3),
 - **Na serwerze** wszystkie typy są najpewniej na poziomie 3, więc sygnał z decyzji 1A zacznie coś pokazywać dopiero
   po pierwszym obniżeniu poziomu. Taki jest cel: zabezpieczenie ma być gotowe, zanim ktoś obniży pierwszy typ.
 
-## Decyzje (proponowane w tym kroku; do zmiany przez właściciela)
+## Decyzje (przyjęte 2026-12-29)
 
 1. **Dwa źródła sygnału.**
    - **A. Decyzja automatu, którą cofnął człowiek** (per typ decyzji DA2). Liczy się decyzja z `automation`, którą
@@ -53,8 +53,8 @@ W tym planie „mniej autonomii” znaczy wyższy numer poziomu (1 → 2 → 3),
      sam, a powinien był zapytać”.
 2. **Próg dla A:** w ostatnich 30 decyzjach automatu danego typu co najmniej 2 cofnięte i więcej niż 10% (ten sam
    próg co dla poprawionych szkiców, `raise_when.max_edited_share`). Dwie, a nie jedna, żeby pojedyncza pomyłka nie
-   cofała poziomu. Rekomendacja: **o jeden poziom w górę** (1 → 2, 2 → 3), z liczbą cofniętych i ich numerami `DEC`
-   w powodzie. Alternatywa do wyboru: od razu na 3, jak przy poprawionych szkicach.
+   cofała poziomu. Propozycja: **o jeden poziom w górę** (1 → 2, 2 → 3), z liczbą cofniętych i ich numerami `DEC`
+   w powodzie (nie od razu na 3, jak przy poprawionych szkicach).
 3. **Skrzynka bez nowego rodzaju pozycji.** Propozycja z A to ta sama pozycja `kind: autonomy` co dziś; decyduje
    człowiek, a dowód (`autonomy.evidence`) podaje cofnięte decyzje. Typ z cofnięciem w oknie nie dostaje propozycji
    `lower`, nawet jeśli szkice przechodzą bez poprawek. Otwarta propozycja dla typu blokuje kolejną, jak dziś.
