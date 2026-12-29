@@ -205,3 +205,26 @@ def test_a_viewer_sees_the_report_state_but_cannot_send_it(app: Console, registr
     assert app.request("POST", "/run-review/factory", cookie=viewer, form={"category": "flaky test"})[0] == 403
     editor = sign_in(app, "s-ola", "Ola Test", ["editor"])
     assert app.request("POST", "/run-review/factory", cookie=editor, form={"category": "flaky test"})[0] == 303
+
+
+def test_a_missed_question_is_marked_on_a_stopped_change_and_counted_per_gate(registry: Registry) -> None:
+    """AN10 krok 2: zaznaczenie tylko przy zmianie zatrzymanej na bramce bez pytań; tabela per bramka."""
+    _seed(registry)
+    server, url = _serve(registry)
+    base = f"{url}/run-review/2026-11"
+    try:
+        _post(f"{url}/run-review/prepare?t={TOKEN}", {"t": TOKEN, "month": "2026-11"})
+        _, form_body, _ = _get(f"{url}/run-review?month=2026-11&t={TOKEN}")
+        note = {"t": TOKEN, "first_step": "design", "what": "Chose the tenant alone", "category": "scope guess"}
+        saved, _ = _post(f"{base}/note?t={TOKEN}", {**note, "change": "CHG-3", "missed_question": "1"})
+        refused, refused_body = _post(f"{base}/note?t={TOKEN}", {**note, "change": "CHG-1", "missed_question": "1"})
+        _, page_body, _ = _get(f"{url}/run-review?month=2026-11&t={TOKEN}")
+    finally:
+        server.shutdown()
+    form = form_body.decode()
+    assert form.count('name="missed_question"') == 1  # tylko CHG-3 zatrzymana na bramce
+    assert "Stopped at B2 with no questions in the request" in form
+    assert saved == 200 and refused == 400 and "missed_question: only for a change stopped" in refused_body.decode()
+    page = page_body.decode()
+    assert "Missed questions" in page and '<th scope="row">B2</th><td>—</td><td>1</td><td>CHG-3</td>' in page
+    assert "The agent decided alone and should have asked</label>" in page and " checked>" in page

@@ -607,9 +607,10 @@ async def test_run_review_through_tools(server: Any, registry: Registry) -> None
     tools = {t.name: t for t in await server.list_tools()}
     assert tools["run_review"].annotations.read_only_hint is True
     assert await call(server, "run_review", {}) == {
-        "summary": {"rounds": 0, "changes": 0, "notes": 0, "categories": 0, "across_teams": 0},
+        "summary": {"rounds": 0, "changes": 0, "notes": 0, "categories": 0, "across_teams": 0, "missed_questions": 0},
         "rounds": [],
         "categories": [],
+        "missed_questions": [],
     }
     registry.root.mkdir(parents=True, exist_ok=True)
     store = RunReviewStore(registry)

@@ -150,6 +150,8 @@ def _note_view(note: Mapping[str, Any]) -> str:
     ]
     if note.get("fix"):
         rows.append(("Fix", _e(note["fix"])))
+    if note.get("missed_question"):
+        rows.append(("Missed question", "The agent decided alone and should have asked"))
     return '<dl class="dd-rows">' + "".join(f"<dt>{k}</dt><dd>{v}</dd>" for k, v in rows) + "</dl>"
 
 
@@ -157,6 +159,20 @@ def _datalists(categories: Sequence[str]) -> str:
     steps = "".join(f'<option value="{_e(s)}"></option>' for s in STEP_SUGGESTIONS)
     cats = "".join(f'<option value="{_e(c)}"></option>' for c in categories)
     return f'<datalist id="rr-steps">{steps}</datalist><datalist id="rr-categories">{cats}</datalist>'
+
+
+def _missed_field(item: Mapping[str, Any], note: Mapping[str, Any]) -> str:
+    """AN10: zaznaczenie „agent powinien był zapytać” tylko przy zmianie, która może je mieć."""
+    gates = run_review.missed_question_gates(dict(item))
+    if not gates:
+        return ""
+    on = note.get("missed_question") is True or str(note.get("missed_question") or "").lower() in run_review.YES
+    return (
+        f'<label><input type="checkbox" name="missed_question" value="1"{" checked" if on else ""}> '
+        "The agent decided alone and should have asked</label>"
+        f'<span class="dis-hint">Stopped at {_e(", ".join(gates))} with no questions in the request. Counted per '
+        "gate and repository, so the factory can add the question to its template or skill.</span>"
+    )
 
 
 def _note_form(month: str, item: Mapping[str, Any], draft: Mapping[str, Any] | None, token: str) -> str:
@@ -188,6 +204,7 @@ def _note_form(month: str, item: Mapping[str, Any], draft: Mapping[str, Any] | N
             f'<textarea name="fix" maxlength="{run_review.FIX_MAX}">{_e(note.get("fix"))}</textarea>',
             "What to change in the factory, a skill, a template or a gate.",
         )
+        + _missed_field(item, note)
         + '<button class="dis-btn dis-btn--primary" type="submit">Save note</button></form>'
     )
 
@@ -243,6 +260,27 @@ def _factory_cell(
         f'<input type="hidden" name="month" value="{_e(month or "")}">'
         f'<button class="dis-btn dis-btn--sm" type="submit" aria-label="Report to the factory: '
         f'{_e(category["category"])}">Report to the factory</button></form>'
+    )
+
+
+def _missed_table(rounds: Sequence[Mapping[str, Any]]) -> str:
+    """AN10: brakujące pytania per bramka i repozytorium ze wszystkich rund."""
+    found = run_review.missed_questions([dict(r) for r in rounds])
+    if not found:
+        return (
+            "<p><small>No missed questions yet: they come from notes on changes stopped at a gate without "
+            "questions.</small></p>"
+        )
+    rows = "".join(
+        f'<tr><th scope="row">{_e(m["gate"])}</th><td>{_e(m["repo"] or DASH)}</td><td>{m["count"]}</td>'
+        f"<td>{_e(', '.join(c['change'] for c in m['changes']))}</td></tr>"
+        for m in found
+    )
+    return (
+        "<p><small>Changes where the agent decided alone and should have asked. Autonomy levels do not change "
+        "here: a person decides every gate; the factory adds the question.</small></p>"
+        '<table><thead><tr><th scope="col">Gate</th><th scope="col">Repository</th><th scope="col">Changes</th>'
+        f'<th scope="col">Which</th></tr></thead><tbody>{rows}</tbody></table>'
     )
 
 
@@ -315,4 +353,7 @@ def page_html(
             parts.append(_close_form(record, token))
     parts.append(f'<h2 id="categories">Categories <span class="dis-count">{len(categories)}</span></h2>')
     parts.append(_categories_table(categories, reported or {}, manages=manages, token=token, month=chosen))
+    missed = run_review.missed_questions([dict(r) for r in rounds])
+    parts.append(f'<h2 id="missed-questions">Missed questions <span class="dis-count">{len(missed)}</span></h2>')
+    parts.append(_missed_table(rounds))
     return "".join(parts)

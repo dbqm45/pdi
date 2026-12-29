@@ -1055,9 +1055,11 @@ def build_server(
         """Przegląd przebiegów (AN9): miesięczne rundy próbki zmian do przeczytania na grafie śladu (/trace/CHG-n).
         summary: rounds, changes, notes, categories, across_teams (kategorie w co najmniej dwóch repozytoriach).
         rounds: month (RRRR-MM), prepared_at, closed_at i changes (change, reasons: gate_stopped, not_met_rounds,
-        incident, failed_run, top_cost, random; facts; note: what, first_step, category, fix albo null). Notatki nie
-        mają autora. categories (ze wszystkich rund, od najczęstszej): category, notes, rounds, repos, across_teams,
-        fixes, changes i factory_problem (PRB zgłoszony do fabryki albo null). month (RRRR-MM) zawęża rundy do jednej.
+        incident, failed_run, top_cost, random; facts ze stopped_gates: gate, asked; note: what, first_step, category,
+        fix, missed_question albo null). Notatki nie mają autora. categories (ze wszystkich rund, od najczęstszej):
+        category, notes, rounds, repos, across_teams, fixes, changes i factory_problem (PRB zgłoszony do fabryki albo
+        null). missed_questions (AN10): gate, repo, count, changes — zmiany, w których agent zdecydował sam, a powinien
+        był zapytać; poziomów autonomii nie zmieniają. month (RRRR-MM) zawęża rundy do jednej.
         Tylko odczyt: rundę przygotowuje i notatki pisze człowiek w konsoli (/run-review)."""
         registry = open_registry()
         try:

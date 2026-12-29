@@ -67,7 +67,8 @@ def test_facts_count_only_this_months_signals_and_leave_out_runs_without_a_chang
 
     assert sorted(found) == ["CHG-1", "CHG-3", "CHG-4", "CHG-5", "CHG-7"]
     assert found["CHG-1"] == {"gate_stops": 1, "not_met": 0, "incidents": 0, "failed_runs": 1, "cost_usd": 2.0,
-                              "repos": ["acme/api", "acme/web"]}  # fmt: skip
+                              "repos": ["acme/api", "acme/web"],
+                              "stopped_gates": [{"gate": "B2", "asked": None}]}  # fmt: skip
     assert found["CHG-3"]["failed_runs"] == 1
     assert found["CHG-4"]["not_met"] == 2
     assert found["CHG-5"]["not_met"] == 1  # ostatnia ocena not_met w tym miesiącu, ale tylko jedna
@@ -254,7 +255,8 @@ def test_categories_count_notes_rounds_and_teams() -> None:
 
 def test_suggestions_and_summary() -> None:
     assert run_review.suggestions(ROUNDS) == ["flaky test", "missing migration"]
-    assert run_review.summary(ROUNDS) == {"rounds": 2, "changes": 6, "notes": 5, "categories": 2, "across_teams": 1}
+    assert run_review.summary(ROUNDS) == {"rounds": 2, "changes": 6, "notes": 5, "categories": 2, "across_teams": 1,
+                                          "missed_questions": 0}  # fmt: skip
 
 
 # --- krok 3: do fabryki i odczyt ---
@@ -323,3 +325,99 @@ def test_report_for_agents_lists_rounds_notes_and_categories_with_their_report()
     assert [r["month"] for r in one["rounds"]] == ["2026-11"] and len(one["categories"]) == 2
     with pytest.raises(InvalidRound):
         run_review.report(rounds, problems, "2026-13")
+
+
+# --- AN10 krok 2: brakujące pytania na bramkach ---
+
+
+def gate_item(change: str, gate: str, questions: list[str]) -> dict[str, Any]:
+    return {"id": f"evt-{change}-{gate}", "kind": "gate", "change": change, "gate": gate, "questions": questions}
+
+
+def test_facts_say_whether_the_stopped_gate_was_asked_with_questions() -> None:
+    states = [
+        state("CHG-1", [decided("changes_requested", gate="B2"), decided("rejected", gate="B3")]),
+        state("CHG-2", [decided("approved", gate="B2")]),
+    ]
+    items = [gate_item("CHG-1", "B2", []), gate_item("CHG-1", "B3", ["Which tenant first?"]),
+             {"kind": "value", "change": "CHG-1", "gate": "B2", "questions": ["x"]}]  # fmt: skip
+
+    found = run_review.facts(MONTH, states, [], gate_items=items)
+
+    assert found["CHG-1"]["stopped_gates"] == [{"gate": "B2", "asked": False}, {"gate": "B3", "asked": True}]
+    assert found["CHG-2"]["stopped_gates"] == []
+
+
+@pytest.mark.parametrize(
+    ("facts", "gates"),
+    [
+        pytest.param({"stopped_gates": [{"gate": "B2", "asked": False}]}, ["B2"], id="bez-pytan"),
+        pytest.param({"stopped_gates": [{"gate": "B2", "asked": True}]}, [], id="z-pytaniami"),
+        pytest.param({"stopped_gates": [{"gate": "B2", "asked": None}]}, ["B2"], id="prosby-nie-ma"),
+        pytest.param({"gate_stops": 1}, [run_review.UNKNOWN_GATE], id="runda-sprzed-an10"),
+        pytest.param({"not_met": 2, "stopped_gates": []}, [run_review.IMPACT_REVIEW], id="dwa-not-met"),
+        pytest.param({"not_met": 1, "stopped_gates": []}, [], id="jeden-not-met"),
+    ],
+)
+def test_missed_question_gates(facts: dict[str, Any], gates: list[str]) -> None:
+    assert run_review.missed_question_gates({"change": "CHG-1", "facts": blank(**facts)}) == gates
+
+
+def test_missed_question_note_only_where_the_agent_could_have_asked(tmp_path: Path) -> None:
+    s = store(tmp_path)
+    states = [state("CHG-1", [decided("changes_requested")]), state("CHG-2", [decided("changes_requested")])]
+    s.prepare(MONTH, states, [run("CHG-1", repo="acme/api")],
+              gate_items=[gate_item("CHG-1", "B2", []), gate_item("CHG-2", "B2", ["Ask?"])])  # fmt: skip
+    broke = {"what": "Picked the tenant alone", "first_step": "design", "category": "scope guess"}
+
+    record, _ = s.save_note(MONTH, "CHG-1", {**broke, "missed_question": "1"})
+    assert next(c for c in record["changes"] if c["change"] == "CHG-1")["note"]["missed_question"] is True
+    with pytest.raises(InvalidRound, match="^missed_question:"):
+        s.save_note(MONTH, "CHG-2", {**broke, "missed_question": "1"})  # prośba miała pytania
+    with pytest.raises(InvalidRound, match="only when something went wrong"):
+        s.save_note(MONTH, "CHG-1", {"first_step": "none", "missed_question": "1"})
+    record, _ = s.save_note(MONTH, "CHG-2", broke)  # bez zaznaczenia notatka jest zwykła
+    assert "missed_question" not in next(c for c in record["changes"] if c["change"] == "CHG-2")["note"]
+
+
+MISSED = [
+    {"month": "2026-12", "changes": [
+        {"change": "CHG-1", "facts": blank(repos=["acme/api"], stopped_gates=[{"gate": "B2", "asked": False}]),
+         "note": {"what": "w", "first_step": "design", "category": "scope guess", "fix": "ask about tenants",
+                  "missed_question": True}},
+        {"change": "CHG-2", "facts": blank(repos=["acme/api", "acme/web"], not_met=2,
+                                           stopped_gates=[{"gate": "B2", "asked": False}]),
+         "note": {"what": "w", "first_step": "design", "category": "scope guess", "missed_question": True}},
+        {"change": "CHG-3", "facts": blank(repos=["acme/web"], stopped_gates=[{"gate": "B3", "asked": False}]),
+         "note": {"what": "w", "first_step": "plan", "category": "scope guess"}},
+    ]},
+]  # fmt: skip
+
+
+def test_missed_questions_count_per_gate_and_repository_never_people() -> None:
+    found = run_review.missed_questions(MISSED)
+
+    assert [(m["gate"], m["repo"], m["count"]) for m in found] == [
+        ("B2", "acme/api", 2),
+        ("B2", "acme/web", 1),
+        ("impact review", "acme/api", 1),
+        ("impact review", "acme/web", 1),
+    ]
+    assert found[0]["changes"] == [{"month": "2026-12", "change": "CHG-1"}, {"month": "2026-12", "change": "CHG-2"}]
+    assert run_review.summary(MISSED)["missed_questions"] == 2
+    report = run_review.report(MISSED, [])
+    assert report["missed_questions"] == found
+    assert report["rounds"][0]["changes"][0]["note"]["missed_question"] is True
+
+
+def test_factory_draft_names_the_missing_question() -> None:
+    draft = run_review.factory_problem_draft(MISSED, "scope guess", reporter="pdi")
+
+    assert draft["proposed_solution"] == "ask about tenants\nDodać pytanie do prośby o bramkę: B2, impact review"
+    assert "brakujące pytanie na bramce B2" in draft["evidence"][1]["text"]
+    assert "brakujące" not in draft["evidence"][3]["text"]
+
+
+def test_rounds_without_missed_questions_read_as_before() -> None:
+    assert run_review.missed_questions(ROUNDS) == []
+    assert run_review.factory_problem_draft(ROUNDS, "flaky test", reporter="x")["proposed_solution"] == "retry"
