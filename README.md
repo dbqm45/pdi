@@ -428,7 +428,8 @@ Team, każda rola czyta) i `pdi.run_review`:
   (2), razem najwyżej 8, plus 2 losowe z ziarnem od miesiąca (ta sama próbka przy powtórzeniu). Runda to plik
   `run-review/RRRR-MM.yaml` w rejestrze (commit).
 - **Notatka** do zmiany: co poszło źle, pierwszy zepsuty krok (`none`, gdy nic), kategoria i opcjonalna naprawa; bez
-  autora i bez czasu przy osobie. Poprawki do zamknięcia rundy („Close the review of …”).
+  autora i bez czasu przy osobie. Poprawki do zamknięcia rundy („Close the review of …”). Przy zmianie zatrzymanej
+  na bramce bez pytań notatka może też zaznaczyć brakujące pytanie (AN10, niżej).
 - **Kategorie** ze wszystkich rund: notatki, rundy, repozytoria, „Several teams” od dwóch repozytoriów, „Has a fix”.
   Kategoria z naprawą idzie przyciskiem „Report to the factory” do fabryki jako jedno zgłoszenie PRB w kanale
   `postmortem` (dowody: zmiany, notatki, linki do przebiegów; zgłaszającym jest osoba, która kliknęła), z którego
@@ -438,6 +439,27 @@ MCP: `run_review` (odczyt: rundy z notatkami, kategorie z numerem PRB fabryki, o
 `pdi-stats` drukuje wiersz „Przegląd przebiegów (AN9)”. Miary dotyczą przebiegów i zespołów, nigdy osoby. Kontrakt
 bez zmian (0.42.0). Plan: [`docs/plan-an9-analiza-bledow.md`](docs/plan-an9-analiza-bledow.md); instrukcja
 użytkownika, rozdział 15.
+
+### Pytania, których agent nie zadał (AN10)
+
+Licznik akceptacji szkiców (A3) proponuje mniej pracy człowieka, gdy szkice przechodzą bez poprawek. AN10 dodaje
+sygnał w drugą stronę, z dwóch źródeł (`pdi.autonomy`, `pdi.run_review`):
+
+- **Decyzje automatu cofnięte przez człowieka**, per typ decyzji: decyzja z `automation`, którą człowiek zawetował
+  (`automation.vetoed_by`) albo zastąpił decyzją bez `automation`. Nowa wersja od automatu się nie liczy. Przy co
+  najmniej 2 cofniętych i ponad 10% z ostatnich 30 decyzji automatu typu agent proponuje w skrzynce poziom o jeden
+  wyżej (1 → 2, 2 → 3), z numerami `DEC` w powodzie; cofnięcie w oknie blokuje propozycję obniżenia. Strona
+  **Autonomy** (`/autonomy`) pokazuje raport: poziom, szkice bez poprawek, cofnięte decyzje automatu i rekomendację;
+  MCP `autonomy_report` (`automated`, `withdrawn`, `withdrawn_ids`) i `pdi-stats` mają te same liczby.
+- **Brakujące pytania na bramkach**, per bramka i repozytorium: notatka przeglądu przebiegów (AN9) może zaznaczyć
+  „agent zdecydował sam, a powinien był zapytać” przy zmianie zatrzymanej na bramce, o którą prośba nie miała pytań,
+  albo z co najmniej dwiema ocenami `not_met`. Fakty rundy mają `stopped_gates` (bramka i to, czy prośba miała
+  pytania; rundy sprzed AN10 liczą zatrzymanie jako „unknown gate”). Tabela „Missed questions” na `/run-review`,
+  `missed_questions` w MCP `run_review` i wiersz `pdi-stats`; zgłoszenie kategorii do fabryki proponuje dodanie
+  pytania do prośby o tę bramkę. Poziomów autonomii to nie zmienia: bramki zawsze decyduje człowiek.
+
+Liczby są o typach, bramkach i repozytoriach, nigdy o osobach. Kontrakt bez zmian (0.44.0). Plan:
+[`docs/plan-an10-pytania-brakujace.md`](docs/plan-an10-pytania-brakujace.md).
 
 ### Graf śladu (F5)
 
