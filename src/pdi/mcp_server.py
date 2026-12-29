@@ -1124,6 +1124,8 @@ def build_server(
         """Licznik akceptacji szkiców (A3): dla każdego typu decyzji poziom autonomii (3 = człowiek, 2 = automat
         z wetem, 1 = automat z logiem), ile szkiców AI człowiek zatwierdził bez zmian w ostatnich N decyzjach
         i rekomendacja: lower (obniżyć o jeden poziom), raise (wrócić do człowieka) albo keep — z powodem.
+        AN10: automated / withdrawn / withdrawn_ids — decyzje automatu w oknie i te, które człowiek zawetował albo
+        zastąpił własną decyzją; co najmniej 2 i ponad 10% podnosi poziom o jeden i blokuje obniżenie.
 
         Typy chronione (triage, scope.r1, release.go, outcome.assessment, review.sensitive, migration) zostają na 3.
         Tylko odczyt; propozycje do skrzynki tworzy propose_autonomy_changes.

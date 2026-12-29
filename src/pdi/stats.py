@@ -224,7 +224,8 @@ def main(argv: list[str] | None = None) -> None:
         rec = row["recommendation"]
         print(
             f"  {row['decision_type']}: poziom {row['level']}, {row['unedited']}/{row['measured']} "
-            f"(okno {row['window']}) — {rec['action']}: {rec['reason']}"
+            f"(okno {row['window']}), automat cofnięty {row['withdrawn']}/{row['automated']} — "
+            f"{rec['action']}: {rec['reason']}"
         )
 
 

@@ -2524,17 +2524,61 @@ def _decisions_body(deps: Deps, token: str, filters: decision_views.Filters | No
 
 
 def _autonomy_body(deps: Deps, token: str) -> str:
-    policy = autonomy.load_policy(deps.registry)
-    types = policy.get("decision_types") or {}
+    """Poziomy autonomii z pomiarem (A3) i cofniętymi decyzjami automatu (AN10): typy, bramki, nigdy osoby."""
+    try:
+        report = autonomy.report(deps.registry)
+    except autonomy.InvalidPolicy as e:
+        return f'<h1>Autonomy</h1><p class="dd-warn">{_escape(str(e))}</p>'
+    actions = {"lower": ("waiting", "lower"), "raise": ("problem", "raise"), "keep": ("neutral", "keep")}
+
+    def measured(r: dict[str, Any]) -> str:
+        return f"{r['unedited']}/{r['measured']}" if r["measured"] else "<small>—</small>"
+
+    def withdrawn(r: dict[str, Any]) -> str:
+        if not r["automated"]:
+            return "<small>—</small>"
+        ids = (
+            f" <small>{_escape(', '.join(r['withdrawn_ids'][-autonomy.LISTED_IDS :]))}</small>"
+            if r["withdrawn"]
+            else ""
+        )
+        return f"{r['withdrawn']}/{r['automated']}{ids}"
+
     rows = []
-    for name, cfg in sorted(types.items()):
-        level = cfg.get("level") if isinstance(cfg, dict) else "?"
-        rows.append(f"<tr><td>{_escape(name)}</td><td>{_escape(level)}</td></tr>")
+    for r in report:
+        rec = r["recommendation"]
+        state, label = actions.get(rec["action"], ("neutral", rec["action"]))
+        to = f" → {rec['to_level']}" if rec["to_level"] is not None else ""
+        rows.append(
+            f"<tr><td><code>{_escape(r['decision_type'])}</code>{' <small>protected</small>' if r['protected'] else ''}"
+            f"</td><td>{_escape(r['level'])}</td><td>{measured(r)}</td><td>{withdrawn(r)}</td>"
+            f"<td>{_pill(state, label + to)} <small>{_escape(_autonomy_reason(r))}</small></td></tr>"
+        )
     return (
         "<h1>Autonomy</h1>"
-        "<table><thead><tr><th>Decision type</th><th>Level</th></tr></thead>"
-        f"<tbody>{''.join(rows) or '<tr><td colspan=2><small>no configuration</small></td></tr>'}</tbody></table>"
+        "<p><small>Level 3: a person decides; 2: the automation acts after a veto window; 1: it acts at once and logs "
+        "it. Drafts without edits can propose a lower level; automated decisions that a person vetoed or replaced "
+        "raise it again (AN10). A person decides every change in the inbox.</small></p>"
+        "<table><thead><tr><th>Decision type</th><th>Level</th><th>AI drafts without edits</th>"
+        "<th>Automated decisions withdrawn</th><th>Recommendation</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>"
     )
+
+
+def _autonomy_reason(r: dict[str, Any]) -> str:
+    """Powód rekomendacji po angielsku z liczb raportu (powód w rejestrze jest po polsku)."""
+    code, edited = r["recommendation"].get("code"), r["measured"] - r["unedited"]
+    texts = {
+        "edited": f"{edited}/{r['measured']} drafts edited by a person",
+        "withdrawn": f"{r['withdrawn']}/{r['automated']} automated decisions withdrawn by a person",
+        "protected": "protected type (DA2): stays with a person",
+        "floor": "lower levels only by hand in the policy",
+        "too_few": f"not enough data: {r['measured']}/{r['window']}",
+        "blocked": f"{r['unedited']}/{r['measured']} drafts without edits, but automated decisions were withdrawn",
+        "unedited": f"{r['unedited']}/{r['measured']} drafts without edits in the last {r['window']}",
+        "below": f"{r['unedited']}/{r['measured']} drafts without edits, below the threshold",
+    }
+    return texts.get(str(code), "")
 
 
 def _person_cell(value: Any) -> str:
