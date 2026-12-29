@@ -59,6 +59,7 @@ def test_full_window_of_unedited_drafts_recommends_lowering_one_level(registry: 
         "action": "lower",
         "to_level": 2,
         "reason": "30/30 szkiców bez poprawek (100%) ≥ 95% w ostatnich 30",
+        "code": "unedited",
     }
 
 
@@ -242,3 +243,132 @@ def test_decided_autonomy_item_is_closed(registry: Registry, make_draft: Draft) 
 
     with pytest.raises(ItemClosed):
         inbox.decide(item_id, make_draft(statement="Jeszcze raz."), outcome="approved")
+
+
+# --- AN10: decyzje automatu cofnięte przez człowieka ---
+
+AUTO = {"level": 1, "rule": "auto-merge drobnych aktualizacji"}
+
+
+def automate(
+    registry: Registry, make_draft: Draft, decision_type: str, outcomes: list[str], *, level: int = 1
+) -> list[str]:
+    """Decyzje automatu: `ok` zostaje, `veto` ma `vetoed_by`, `human` zastępuje człowiek, `version` nowa wersja."""
+    automation: dict[str, Any] = {**AUTO, "level": level}
+    if level == 2:
+        automation["veto_until"] = "2026-12-29T12:00:00Z"
+    ids = []
+    for outcome in outcomes:
+        auto = {**automation, "vetoed_by": "Ola"} if outcome == "veto" else automation
+        d = registry.record(
+            make_draft(
+                statement=f"Automat {next(_seq)}.", decision_type=decision_type, automation=auto, draft_edited=None
+            )
+        )
+        ids.append(d["id"])
+        if outcome == "human":
+            registry.supersede(
+                d["id"], make_draft(statement=f"Cofamy {d['id']}.", decision_type=decision_type, drafted_by="human")
+            )
+        elif outcome == "version":
+            registry.supersede(
+                d["id"],
+                make_draft(
+                    statement=f"Wersja 2 {d['id']}.",
+                    decision_type=decision_type,
+                    automation=automation,
+                    draft_edited=None,
+                ),  # fmt: skip
+            )
+    return ids
+
+
+def test_veto_and_replacement_by_a_person_count_as_withdrawn(registry: Registry, make_draft: Draft) -> None:
+    write_policy(registry, [{"decision_type": "dependency.update", "level": 1}])
+    ids = automate(registry, make_draft, "dependency.update", ["ok", "veto", "human", "ok", "ok"])
+
+    r = row(autonomy.report(registry), "dependency.update")
+
+    assert (r["automated"], r["withdrawn"], r["withdrawn_ids"]) == (5, 2, [ids[1], ids[2]])
+    assert r["recommendation"]["action"] == "raise"
+    assert r["recommendation"]["to_level"] == 2  # o jeden poziom, nie od razu na 3
+    assert ids[1] in r["recommendation"]["reason"] and "2/5" in r["recommendation"]["reason"]
+
+
+def test_a_new_version_from_the_automation_is_not_a_withdrawal(registry: Registry, make_draft: Draft) -> None:
+    write_policy(registry, [{"decision_type": "dependency.update", "level": 1}])
+    automate(registry, make_draft, "dependency.update", ["version", "version", "ok"])
+
+    r = row(autonomy.report(registry), "dependency.update")
+
+    assert (r["automated"], r["withdrawn"]) == (3, 0)  # starsza wersja liczy się raz, razem z nową
+    assert r["recommendation"]["action"] == "keep"
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "action"),
+    [
+        pytest.param(["veto"] + ["ok"] * 4, "keep", id="1-z-5-za-malo"),
+        pytest.param(["veto"] * 3 + ["ok"] * 27, "keep", id="3-z-30-to-10%"),
+        pytest.param(["veto"] * 4 + ["ok"] * 26, "raise", id="4-z-30-to-13.3%"),
+        pytest.param(["veto"] * 4 + ["ok"] * 30, "keep", id="poza-oknem-30"),
+    ],
+)
+def test_withdrawn_threshold(registry: Registry, make_draft: Draft, outcomes: list[str], action: str) -> None:
+    write_policy(registry, [{"decision_type": "flag.removal_pr", "level": 2, "veto_window": "PT4H"}])
+    automate(registry, make_draft, "flag.removal_pr", outcomes, level=2)
+
+    rec = row(autonomy.report(registry), "flag.removal_pr")["recommendation"]
+
+    assert rec["action"] == action
+    if action == "raise":
+        assert rec["to_level"] == 3
+
+
+def test_withdrawn_in_window_blocks_lowering(registry: Registry, make_draft: Draft) -> None:
+    write_policy(registry, [{"decision_type": "flag.removal_pr", "level": 2, "veto_window": "PT4H"}])
+    decide_many(registry, make_draft, "flag.removal_pr", [False] * 30)
+    automate(registry, make_draft, "flag.removal_pr", ["veto"], level=2)
+
+    rec = row(autonomy.report(registry), "flag.removal_pr")["recommendation"]
+
+    assert rec["action"] == "keep"
+    assert "bez propozycji obniżenia" in rec["reason"]
+
+
+def test_raise_proposal_carries_withdrawn_decisions_into_the_inbox(registry: Registry, make_draft: Draft) -> None:
+    write_policy(registry, [{"decision_type": "dependency.update", "level": 1}])
+    automate(registry, make_draft, "dependency.update", ["veto", "human", "ok"])
+    inbox = Inbox(registry)
+
+    item = inbox.propose_autonomy_changes()[0]
+
+    assert (item["from_level"], item["to_level"], item["veto_window"]) == (1, 2, "PT4H")
+    assert (item["measurement"]["automated"], item["measurement"]["withdrawn"]) == (3, 2)
+    assert "podnieść poziom 1 → 2" in item["summary"]
+    decision = inbox.decide(item["id"], make_draft(statement="Z powrotem z wetem."), outcome="approved")["decision"]
+    assert any("cofnięte przez człowieka: 2/3" in e["text"] for e in decision["evidence"])
+    assert row(autonomy.report(registry), "dependency.update")["level"] == 2
+
+
+def test_report_without_automated_decisions_is_as_before(registry: Registry, make_draft: Draft) -> None:
+    decide_many(registry, make_draft, "finding.auto_close", [False] * 30)
+
+    r = row(autonomy.report(registry), "finding.auto_close")
+
+    assert (r["automated"], r["withdrawn"], r["withdrawn_ids"]) == (0, 0, [])
+    assert r["recommendation"]["action"] == "lower"
+
+
+def test_autonomy_page_shows_levels_and_withdrawn(registry: Registry, make_draft: Draft) -> None:
+    from pdi import console
+
+    write_policy(registry, [{"decision_type": "dependency.update", "level": 1}])
+    ids = automate(registry, make_draft, "dependency.update", ["veto", "human", "ok"])
+
+    page = console._autonomy_body(console.Deps(registry, checkout=None), "tok")
+
+    assert "Automated decisions withdrawn" in page
+    assert "2/3" in page and ids[0] in page
+    assert "raise → 2" in page and "2/3 automated decisions withdrawn by a person" in page
+    assert "Ola" not in page  # kto zawetował, strona nie mówi (decyzja 7)
