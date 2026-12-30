@@ -1,0 +1,60 @@
+# AN11: pytania wzorcowe do rejestru z decyzje.yaml. `expected`: klucze decyzji, z których pierwsza znaleziona
+# liczy się jako trafienie. `kind`: exact (słowa z tekstu), inflection (inna forma słowa), synonym (inne słowo po
+# polsku), english (pytanie po angielsku), code (kod, numer u właściciela, nazwa komponentu), superseded
+# (oczekiwana obowiązująca następczyni, nie zastąpiona decyzja).
+queries:
+  - {id: q01, kind: exact, query: "próg darmowej dostawy", expected: [prog-dostawy-v2]}
+  - {id: q02, kind: superseded, query: "próg dostawy 199 zł", expected: [prog-dostawy-v2]}
+  - {id: q03, kind: inflection, query: "progu darmowych dostaw", expected: [prog-dostawy-v2]}
+  - {id: q04, kind: english, query: "free shipping threshold", expected: [prog-dostawy-v2]}
+  - {id: q05, kind: synonym, query: "wybór firmy kurierskiej", expected: [kurier-wybor]}
+  - {id: q06, kind: exact, query: "InPost przewoźnik", expected: [kurier-wybor]}
+  - {id: q07, kind: english, query: "courier carrier choice", expected: [kurier-wybor]}
+  - {id: q08, kind: inflection, query: "zwrotu towaru termin", expected: [zwroty-30-dni]}
+  - {id: q09, kind: english, query: "return policy 30 days", expected: [zwroty-30-dni]}
+  - {id: q10, kind: exact, query: "BLIK", expected: [platnosci-blik]}
+  - {id: q11, kind: english, query: "default payment method mobile", expected: [platnosci-blik]}
+  - {id: q12, kind: code, query: "D-012", expected: [retencja-wdrozen]}
+  - {id: q13, kind: synonym, query: "jak długo trzymamy historię deploymentów", expected: [retencja-wdrozen]}
+  - {id: q14, kind: english, query: "deployment retention", expected: [retencja-wdrozen]}
+  - {id: q15, kind: code, query: "ADR-003", expected: [flagi-z-kodu]}
+  - {id: q16, kind: inflection, query: "flaga runtime endpoint", expected: [flagi-z-kodu]}
+  - {id: q17, kind: english, query: "feature flags read at deployed commit", expected: [flagi-z-kodu]}
+  - {id: q18, kind: exact, query: "klucz podpisu realmu", expected: [rotacja-klucza-podpisu]}
+  - {id: q19, kind: english, query: "signing key rotation", expected: [rotacja-klucza-podpisu]}
+  - {id: q20, kind: code, query: "keys promote retire", expected: [rotacja-klucza-podpisu]}
+  - {id: q21, kind: synonym, query: "logowanie SSO zamiast haseł", expected: [logowanie-bez-hasla]}
+  - {id: q22, kind: english, query: "password login keycloak", expected: [logowanie-bez-hasla]}
+  - {id: q23, kind: inflection, query: "właściciela agenta", expected: [agent-wlasciciel]}
+  - {id: q24, kind: english, query: "agent owner admin role", expected: [agent-wlasciciel]}
+  - {id: q25, kind: synonym, query: "kill switch agentów", expected: [wylacznik-agentow]}
+  - {id: q26, kind: english, query: "stop agents running phases", expected: [wylacznik-agentow]}
+  - {id: q27, kind: synonym, query: "gateway modeli LLM kto płaci", expected: [brama-modeli]}
+  - {id: q28, kind: english, query: "model gateway cost", expected: [brama-modeli]}
+  - {id: q29, kind: exact, query: "poziom autonomii obniża człowiek", expected: [autonomia-start]}
+  - {id: q30, kind: inflection, query: "zawetowana decyzja automatu", expected: [autonomia-cofniecia]}
+  - {id: q31, kind: code, query: "B3 cele zmiany", expected: [bramka-b3]}
+  - {id: q32, kind: code, query: "B5 PROD zatwierdzenie", expected: [wydanie-prod-czlowiek]}
+  - {id: q33, kind: english, query: "production release approval human", expected: [wydanie-prod-czlowiek]}
+  - {id: q34, kind: inflection, query: "oceny skutku po wydaniu", expected: [ocena-skutku-14-dni]}
+  - {id: q35, kind: code, query: "MTTR", expected: [incydent-mttr]}
+  - {id: q36, kind: synonym, query: "czas naprawy awarii", expected: [incydent-mttr]}
+  - {id: q37, kind: english, query: "rollback during incident on-call", expected: [rollback-decyzja]}
+  - {id: q38, kind: synonym, query: "broker wiadomości Kafka", expected: [kolejka-zdarzen]}
+  - {id: q39, kind: english, query: "message queue receiver", expected: [kolejka-zdarzen]}
+  - {id: q40, kind: exact, query: "PostgreSQL MongoDB", expected: [postgres-zamiast-mongo]}
+  - {id: q41, kind: english, query: "database choice release control", expected: [postgres-zamiast-mongo]}
+  - {id: q42, kind: code, query: "RLS organizacji", expected: [rls-organizacji]}
+  - {id: q43, kind: english, query: "multi-tenant isolation row level security", expected: [rls-organizacji]}
+  - {id: q44, kind: synonym, query: "język UI", expected: [jezyk-interfejsu]}
+  - {id: q45, kind: english, query: "date format", expected: [daty-en-gb]}
+  - {id: q46, kind: synonym, query: "dark mode", expected: [ciemny-motyw]}
+  - {id: q47, kind: code, query: "Supabase Sprintdeck", expected: [sprintdeck-supabase]}
+  - {id: q48, kind: code, query: "di-deploy", expected: [deploy-przez-di-deploy]}
+  - {id: q49, kind: english, query: "container images registry pin", expected: [obrazy-ghcr]}
+  - {id: q50, kind: synonym, query: "backup bazy test odtworzenia", expected: [kopie-bazy]}
+  - {id: q51, kind: code, query: "Conventional Commits", expected: [commit-konwencja]}
+  - {id: q52, kind: english, query: "service owner catalog", expected: [katalog-uslug]}
+  - {id: q53, kind: english, query: "agent run cost limit", expected: [koszt-przebiegu]}
+  - {id: q54, kind: synonym, query: "RODO pytania Slack", expected: [dane-osobowe-slack]}
+  - {id: q55, kind: code, query: "@KEY:AC-n", expected: [testy-akceptacyjne-tagi]}

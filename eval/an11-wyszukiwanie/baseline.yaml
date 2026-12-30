@@ -1,0 +1,88 @@
+# AN11: punkt odniesienia wyszukiwania decyzji (pdi.search_eval). Zmieniany tylko po świadomej poprawie:
+# uv run python -m pdi.search_eval --write-baseline. Test nie przepuszcza pytania, które spadło niżej.
+summary:
+  all:
+    queries: 55
+    recall_at_5: 0.782
+    mrr: 0.673
+  by_kind:
+    exact:
+      queries: 6
+      recall_at_5: 1.0
+      mrr: 1.0
+    inflection:
+      queries: 6
+      recall_at_5: 1.0
+      mrr: 1.0
+    synonym:
+      queries: 11
+      recall_at_5: 0.818
+      mrr: 0.614
+    english:
+      queries: 20
+      recall_at_5: 0.5
+      mrr: 0.388
+    code:
+      queries: 11
+      recall_at_5: 1.0
+      mrr: 0.909
+    superseded:
+      queries: 1
+      recall_at_5: 1.0
+      mrr: 0.5
+ranks:
+  q01: 1
+  q02: 2
+  q03: 1
+  q04: null
+  q05: null
+  q06: 1
+  q07: null
+  q08: 1
+  q09: 2
+  q10: 1
+  q11: null
+  q12: 1
+  q13: 4
+  q14: null
+  q15: 1
+  q16: 1
+  q17: null
+  q18: 1
+  q19: 1
+  q20: 1
+  q21: 1
+  q22: 2
+  q23: 1
+  q24: 1
+  q25: 2
+  q26: null
+  q27: 1
+  q28: 1
+  q29: 1
+  q30: 1
+  q31: 1
+  q32: 1
+  q33: null
+  q34: 1
+  q35: 1
+  q36: 1
+  q37: 4
+  q38: 1
+  q39: null
+  q40: 1
+  q41: 2
+  q42: 1
+  q43: 1
+  q44: 2
+  q45: 1
+  q46: null
+  q47: 1
+  q48: 2
+  q49: null
+  q50: 2
+  q51: 1
+  q52: null
+  q53: 1
+  q54: 1
+  q55: 2
