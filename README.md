@@ -176,6 +176,19 @@ oceniane według macierzy w obecnym kształcie, nie z chwili działania (DI Iden
 powyżej poziomu według agenta i systemu (z ustawieniami `PDI_SUITE_*` w środowisku polecenia). Organizacja bez
 macierzy (404) i konsola bez suity działają jak przed AN16.
 
+**Ustalenia z komentarzy zgłoszenia (AN12, kontrakt 0.46.0).** Rozstrzygnięcia zapisane w komentarzach Jiry
+(„odrzuciliśmy wariant X”, „tego w tej historyjce nie robimy”) trafiają do fabryki ze źródłem; plan
+[`docs/plan-an12-ustalenia-z-komentarzy.md`](docs/plan-an12-ustalenia-z-komentarzy.md). DI Definition czyta
+komentarze historyjek przy synchronizacji z Jirą (przełącznik admina w Settings → Jira), odsiewa szum regułami
+(boty, „+1”, zmiany statusu, cytaty, podpisy; ten sam zestaw `contract/fixtures/comment-noise/` sprawdza tf),
+a model proponuje pozycje `rejected`, `non_goal` i `decision`, każdą z dosłownym cytatem komentarza. Na ekranie
+historyjki (sekcja **From comments**) człowiek je przyjmuje albo skreśla. Fabryka pobiera tylko przyjęte
+(`intake.py definition <KLUCZ>`, token z `tf login`, trasa `GET /api/suite/stories/<KLUCZ>` DI Definition) i wpisuje
+je do `spec.md` ze znacznikiem `[DI Definition, comment #N, <autor>, <data>: "<cytat>"]`, który `tf spec check`
+porównuje z pobraną historyjką. Komentarz nigdy nie staje się kryterium akceptacji bez człowieka, a jego treść
+zostaje danymi (AN5). DI Decision w tym nie uczestniczy: przyjęcie pozycji to edycja historyjki w DI Definition,
+nie decyzja w rejestrze pdi. Bez DI Definition fabryka czyta komentarze sama, jak przed AN12 (`--comments`).
+
 **Model organizacji dla drugiego przeglądu (AN14, kontrakt 0.40.1, decyzja DS5).** Drugi przegląd wymagań
 i architektury (N1, `second_review.py` fabryki) biegnie w przebiegu fazy, który nie ma sekretu suity. Pyta więc
 odbiornik: `GET /model` z nagłówkami `X-PDI-Event: model.connection`, `X-PDI-Timestamp` i `X-PDI-Signature` (sekret

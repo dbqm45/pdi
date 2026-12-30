@@ -317,6 +317,10 @@ W Claude Code:
 - `/tf-task … --plan` kończy na planie, `--auto --budget <USD>` pracuje bez zatrzymań w limicie kosztu;
 - `/tf <tekst>` to jednorazowe polecenie bez pętli, `/tf-design <temat>` to projekt.
 
+Z `--comments` agent bierze też rozstrzygnięcia z komentarzy zgłoszenia: najpierw przyjęte w DI Definition (patrz
+[Ustalenia z komentarzy](#ustalenia-z-komentarzy-from-comments)), a bez DI Definition czyta komentarze sam i każdą
+pozycję podaje z numerem komentarza, autorem, datą i cytatem.
+
 Commity kawałka mają stopkę `Change: TSK-n`, a kawałek za flagą także `Flag: <klucz>`. Dzięki temu DI Release łączy
 wdrożenie z zadaniem i flagą. tf nie scala, nie wdraża i nie cofa wdrożenia: to robi człowiek albo pipeline.
 
@@ -371,6 +375,30 @@ critical, warning, info.
 
 Pytania od ludzi (np. ze Slacka) mają znacznik **Not accepted yet**. Liczą się do gotowości dopiero po **Accept for
 refinement** przez Product Ownera.
+
+### Ustalenia z komentarzy (From comments)
+
+W komentarzach zgłoszenia ludzie zapisują rozstrzygnięcia: „odrzuciliśmy wariant ze skanowaniem karty”, „karty
+firmowe dopiero w R2”. DI Definition zbiera je w sekcji **From comments** na ekranie historyjki, żeby agent fabryki
+nie zbudował odrzuconego wariantu.
+
+1. Admin przestrzeni włącza raz **Settings → Jira → Read the stories' comments** (potrzebny model AI; odczyt
+   liczy się do limitu AI). Od tej chwili przy każdej synchronizacji z Jirą DI Definition czyta komentarze
+   historyjek i błędów, które się zmieniły. Boty, „+1”, zmiany statusu, cytaty i podpisy odsiewa regułami, bez modelu.
+2. Model proponuje pozycje trzech rodzajów: **Rejected option** (odrzucony wariant), **Not in this story** (czego ta
+   historyjka nie robi) i **Decision** (ustalenie, jak to zrobić). Każda ma dosłowny cytat, numer komentarza, autora
+   i datę. Propozycja z cytatem, którego nie ma w komentarzu, w ogóle się nie pokazuje.
+3. Przy każdej propozycji kliknij **Accept** albo **Strike** (rola `editor` albo `admin`; w DI Definition to Member
+   i wyżej). Skreślona nie wróci przy następnym odczycie. **Undo** cofa decyzję. Każda zmiana trafia do **Audit log**.
+4. Do fabryki idą tylko pozycje przyjęte. Agent pobiera je poleceniem `intake.py definition <KLUCZ>` (pod
+   `/tf-task <KLUCZ> --comments`, gdy w środowisku jest `TF_DEFINITION_URL`, a osoba zalogowała się przez `tf login`)
+   i wpisuje do specyfikacji z odnośnikiem `[DI Definition, comment #N, …]`. W Checkpoincie planu widzisz je osobno
+   jako „Accepted in DI Definition”.
+
+Komentarz nigdy nie zmienia kryteriów akceptacji. Gdy w komentarzu jest nowe wymaganie, dopisz je do historyjki
+w Jirze albo zadaj pytanie. Żeby wycofać przyjętą pozycję, kliknij **Undo** w DI Definition; fabryka przy następnym
+pobraniu zatrzyma specyfikację, dopóki pozycja nie zniknie też z `spec.md`. Bez włączonego przełącznika sekcji nie ma,
+a agent czyta komentarze sam, jak dotąd.
 
 Pozostałe ekrany: **Decisions** (decyzje), **Drift** (zmiany po zatwierdzeniu), **Impact analysis** (wpływ zmiany),
 **Settings** (**Test connections**, **Save & re-analyze**, reguły w Policy), **Audit log**. Bramkę w CI daje
