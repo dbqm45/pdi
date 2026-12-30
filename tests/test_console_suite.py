@@ -23,7 +23,7 @@ import pytest
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from pdi import console, console_assets, personal_tokens, suite_apps, suite_connections, suite_login
+from pdi import agent_permissions, console, console_assets, personal_tokens, suite_apps, suite_connections, suite_login
 from pdi.dispatch import DispatchConfig
 from pdi.inbox import Inbox
 from pdi.registry import Registry
@@ -226,6 +226,7 @@ class Console:
         suite_home: str | None = None,
         dispatch: DispatchConfig | None = None,
         apps: suite_apps.SuiteApps | None = None,
+        permissions: agent_permissions.SuiteAgentPermissions | None = None,
     ) -> None:
         deps = console.Deps(registry, checkout=None, dispatch=dispatch)
         monkeypatch.setattr(deps.inbox, "_check_pr", lambda item: None)
@@ -233,7 +234,7 @@ class Console:
         self.public_url = public_url
         self.server = console.make_server(
             deps, token=OLD_TOKEN, port=0, suite=suite_login.SuiteLogin(CONFIG, http=fake, store=store),
-            public_url=public_url, suite_home=suite_home, apps=apps,
+            public_url=public_url, suite_home=suite_home, apps=apps, permissions=permissions,
         )  # fmt: skip
         self.port = self.server.server_port
         self.site = public_url or f"http://127.0.0.1:{self.port}"

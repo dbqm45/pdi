@@ -1,6 +1,7 @@
 # AN16: uprawnienia agentów na poziomie organizacji: plan
 
-Stan: decyzje 1–8 przyjęte 2026-12-30 z rekomendacjami; kroki 1–5 do zrobienia. Źródło: wiersz AN16 w
+Stan: decyzje 1–8 przyjęte 2026-12-30 z rekomendacjami; kroki 1–3 zrobione (di-contract 0.45.0, DI Identity
+0.1.62, tf 25.50.0) i krok 4 (DI Decision: dziennik agentów, `pdi-stats`); krok 5 do zrobienia. Źródło: wiersz AN16 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) §3c („macierz agent → system → operacja (`read` / `propose` / `execute`)
 w DI Identity przy podmiocie agenta, kopiowana do fabryki przy `tf update` (T8 planu programu), zamiast w DI AI Registry
 (R4)”), decyzja DO5 w [`decyzje.md`](decyzje.md) („po AN8, przed pilotażem w kilku repozytoriach”) i T8 / R4 w

@@ -77,6 +77,7 @@ import yaml
 
 from pdi import (
     agenda,
+    agent_permissions,
     agents_pause,
     ai_inventory,
     ai_views,
@@ -3295,6 +3296,7 @@ def make_server(
     suite_home: str | None = None,
     apps: suite_apps.SuiteApps | None = None,
     organizations: Organizations | None = None,
+    permissions: agent_permissions.SuiteAgentPermissions | None = None,
 ) -> ThreadedHTTPServer:
     """Serwer HTTP konsoli; `port=0` wybiera wolny port (do testów).
 
@@ -3308,6 +3310,8 @@ def make_server(
     Z `suite_home` (`PDI_SUITE_HOME_URL`, tylko z `suite`) pasek górny ma przełącznik aplikacji, a sekcja Connected
     admina link „Manage ›”; w trybie lokalnym adres jest pomijany, bo nie ma tam suity. Z `apps` (lista aplikacji
     z usługi tożsamości, tylko z `suite_home`) przełącznik otwiera menu aplikacji osoby zamiast prowadzić do suity.
+    Z `permissions` (macierz uprawnień agentów z usługi tożsamości, AN16, tylko z `suite`) dziennik agentów oznacza
+    działania powyżej poziomu agenta.
 
     Z `organizations` (wielodostępność, docs/plan-wielodostepnosc.md, decyzja 3; tylko z `suite`) każde żądanie
     pracuje na danych organizacji bieżącej sesji. Gdy instalacja ma rejestry innych organizacji, przełącznik
@@ -3651,7 +3655,15 @@ def make_server(
                     return self._ai_form(None if ai_form.group(1) == "new" else ai_form.group(1))
                 if path == "/ai/log":  # AN15: dziennik działań agentów, każda rola, tylko odczyt
                     filters = ai_views.log_filters(params)
-                    body = ai_views.log_html(self.deps.registry, token if suite is None else "", filters)
+                    # AN16: z logowaniem przez suitę wpisy powyżej poziomu agenta według macierzy organizacji.
+                    matrix_reading = (
+                        permissions.for_organization(self.deps.registry.organization or suite.config.organization)
+                        if permissions is not None and suite is not None
+                        else None
+                    )
+                    body = ai_views.log_html(
+                        self.deps.registry, token if suite is None else "", filters, permissions=matrix_reading
+                    )
                     return self._html(200, self._page("Agent log", body))
                 if path == "/flow":
                     body = _flow_body(self.deps, token, clock())
@@ -4949,6 +4961,7 @@ def main() -> None:
     server = make_server(
         deps, token=token or secrets.token_urlsafe(32), host=service.listen, port=service.port, suite=suite,
         public_url=service.public_url, suite_home=home, apps=switcher, organizations=organizations,
+        permissions=agent_permissions.SuiteAgentPermissions(suite_config) if suite_config is not None else None,
     )  # fmt: skip
     where = service.public_url or f"http://{service.listen}:{service.port}"
     sys.stderr.write(f"pdi-console: nasłuchuje na {service.listen}:{service.port}, adres {where}/\n")
