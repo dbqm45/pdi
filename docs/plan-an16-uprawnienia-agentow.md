@@ -1,6 +1,6 @@
 # AN16: uprawnienia agentów na poziomie organizacji: plan
 
-Stan: propozycja 2026-12-30, czeka na decyzje 1–8. Źródło: wiersz AN16 w [`plan-budowy-suity.md`](plan-budowy-suity.md)
+Stan: decyzje 1–8 przyjęte 2026-12-30 z rekomendacjami; kroki 1–5 do zrobienia. Źródło: wiersz AN16 w [`plan-budowy-suity.md`](plan-budowy-suity.md)
 §3c („macierz agent → system → operacja (`read` / `propose` / `execute`) w DI Identity przy podmiocie agenta,
 kopiowana do fabryki przy `tf update` (T8 planu programu), zamiast w DI AI Registry (R4)”), decyzja DO5 w
 [`decyzje.md`](decyzje.md) („po AN8, przed pilotażem w kilku repozytoriach”) i T8 / R4 w
@@ -34,9 +34,9 @@ zrobić w systemie Y”. Agent jest już podmiotem w DI Identity (DI4), więc je
 - **Kontrakt** (`dbqm45/di-contract` 0.44.2): opis `action.kind` w `agent-audit-event.schema.json` już mówi „jak w
   macierzy uprawnień agentów (AN16)”. Schematu macierzy nie ma.
 
-## Decyzje do przyjęcia
+## Decyzje (przyjęte 2026-12-30)
 
-Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`, `broad`, `one_way`).
+Przyjęte zalecane warianty. Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`, `broad`, `one_way`).
 
 1. **Gdzie leży macierz.**
    - **Zalecane:** w bazie DI Identity (nowa migracja, tabela przy organizacji), zmieniana na stronie **Agents**
