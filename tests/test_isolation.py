@@ -132,7 +132,9 @@ def test_is02_reading_one_registry_never_shows_the_other(tenants: tenancy.Tenant
 
     assert MARK[mine] in text
     assert MARK[other] not in text
-    assert tenants.of(mine).find(MARK[other]) == []
+    # Wyszukiwanie dopasowuje rdzeń słowa (AN11), więc znacznik drugiej organizacji może trafić we własną decyzję
+    # („znacznik…”); żadna znaleziona decyzja nie może jednak pochodzić z drugiego rejestru.
+    assert not [d for d in tenants.of(mine).find(MARK[other]) if MARK[other] in json.dumps(d, ensure_ascii=False)]
 
 
 @pytest.mark.parametrize(("mine", "other"), [("acme", "globex"), ("globex", "acme")])

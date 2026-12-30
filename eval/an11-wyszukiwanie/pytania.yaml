@@ -58,3 +58,20 @@ queries:
   - {id: q53, kind: english, query: "agent run cost limit", expected: [koszt-przebiegu]}
   - {id: q54, kind: synonym, query: "RODO pytania Slack", expected: [dane-osobowe-slack]}
   - {id: q55, kind: code, query: "@KEY:AC-n", expected: [testy-akceptacyjne-tagi]}
+  # Pytania kontrolne (set: control): dopisane po pierwszej wersji słownika odpowiedników w pdi.search_text, żeby
+  # pokazać, ile poprawy zostaje na pytaniach, pod które słownik nie był dobierany.
+  - {id: k01, set: control, kind: english, query: "how long do we keep old deployments", expected: [retencja-wdrozen]}
+  - {id: k02, set: control, kind: synonym, query: "ile dni klient może oddać towar", expected: [zwroty-30-dni]}
+  - {id: k03, set: control, kind: english, query: "who can approve a prod deploy", expected: [wydanie-prod-czlowiek]}
+  - {id: k04, set: control, kind: inflection, query: "wycofaniu wdrożeń", expected: [rollback-decyzja]}
+  - {id: k05, set: control, kind: english, query: "Keycloak passwords", expected: [logowanie-bez-hasla]}
+  - {id: k06, set: control, kind: synonym, query: "limit wydatków na agenta", expected: [koszt-przebiegu]}
+  - {id: k07, set: control, kind: english, query: "pause all agents", expected: [wylacznik-agentow]}
+  - {id: k08, set: control, kind: code, query: "GHCR", expected: [obrazy-ghcr]}
+  - {id: k09, set: control, kind: english, query: "restore test of database backups", expected: [kopie-bazy]}
+  - {id: k10, set: control, kind: synonym, query: "jedna firma kurierska do magazynu", expected: [kurier-wybor]}
+  - {id: k11, set: control, kind: english, query: "UI language", expected: [jezyk-interfejsu]}
+  - {id: k12, set: control, kind: english, query: "Slack workspace per installation", expected: [slack-jedna-przestrzen]}
+  - {id: k13, set: control, kind: synonym, query: "MFA logowanie firmowe", expected: [logowanie-bez-hasla]}
+  - {id: k14, set: control, kind: english, query: "release version numbers from commit messages", expected: [commit-konwencja]}
+  - {id: k15, set: control, kind: superseded, query: "darmowa dostawa od 199", expected: [prog-dostawy-v2]}
