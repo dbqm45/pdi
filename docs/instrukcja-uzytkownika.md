@@ -7,10 +7,10 @@ Szczegóły techniczne są w README każdego produktu i w planach w `docs/`.
 Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml`); rozdział o incydentach i miary
 incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9, brakujące pytania 2026-12-29:
 AN10), rozdział o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23,
-organizacje w rozdziale o flagach 2026-12-24 (DI Release Control 0.7.18). Nazwy
-przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a konsola pdi częściowo po polsku,
-więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w kodzie, są oznaczone
-„(nie sprawdzono)”.
+organizacje w rozdziale o flagach 2026-12-24 (DI Release Control 0.7.18), wyszukiwanie decyzji w rozdziale o zmianie z
+agentem 2026-12-30 (AN11). Nazwy przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a
+konsola pdi częściowo po polsku, więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w
+kodzie, są oznaczone „(nie sprawdzono)”.
 
 ## Spis treści
 
@@ -290,6 +290,13 @@ wdrożenie z zadaniem i flagą. tf nie scala, nie wdraża i nie cofa wdrożenia:
 
 Gdy w rozmowie z agentem coś ustalicie, agent pokazuje szkic decyzji. Po Twojej zgodzie zapisuje ją w
 `decisions.md` i w rejestrze pdi.
+
+Zanim agent zaplanuje zmianę, szuka wcześniejszych decyzji w rejestrze (narzędzie `find_decisions`). Wyszukiwarka
+dopasowuje słowa, nie znaczenie, ale zna inne formy słów („progu” znajdzie „próg”) i odpowiedniki po polsku
+i angielsku („threshold” znajdzie „próg”), a obowiązującą decyzję pokazuje przed tą, którą zastąpiła. Jeśli agent nie
+znalazł decyzji, o której wiesz, zapisz jego pytanie i numer decyzji w notatce przeglądu przebiegów albo zgłoś je
+zespołowi pdi: trafia wtedy do zestawu pytań wzorcowych (`eval/an11-wyszukiwanie/pytania.yaml`), który pilnuje, żeby
+kolejna zmiana wyszukiwarki tego nie zepsuła.
 
 ## Jak sprawdzić gotowość historyjki
 

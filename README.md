@@ -461,6 +461,29 @@ sygnał w drugą stronę, z dwóch źródeł (`pdi.autonomy`, `pdi.run_review`):
 Liczby są o typach, bramkach i repozytoriach, nigdy o osobach. Kontrakt bez zmian (0.44.0). Plan:
 [`docs/plan-an10-pytania-brakujace.md`](docs/plan-an10-pytania-brakujace.md).
 
+### Jakość wyszukiwania decyzji (AN11)
+
+Agent fabryki dostaje wcześniejsze decyzje z MCP `find_decisions` (`Registry.find`). Decyzja, której wyszukiwarka nie
+znalazła, jest dla agenta decyzją zignorowaną, a taki błąd wygląda potem jak błąd agenta. Dlatego wyszukiwanie ma
+pomiar i jest pilnowane testem:
+
+- **Dopasowanie** (`pdi.search_text`): rdzeń słowa bez wielkości liter i polskich znaków (`progu` → `próg`,
+  `wdrożonym` → `wdrożenie`), 85 grup odpowiedników polski ↔ angielski dla dostarczania oprogramowania (`threshold` ↔
+  `próg`, `rollback` ↔ `wycofanie`); krótkie słowa (`UI`, `B3`) tylko jako całe słowo, słowa z łącznikiem
+  (`di-deploy`) w całości; słowa bez treści (`the`, `jak`) się nie liczą. Kolejność: liczba trafionych słów, trafione
+  dosłownie, waga pola (ustalenie, tagi i numer decyzji przed uzasadnieniem, a to przed resztą), obowiązująca przed
+  zastąpioną, data. Decyzja zastąpiona przekazuje swoje trafienie następczyni, więc obowiązująca nie stoi za nią.
+- **Pomiar** (`pdi.search_eval`, `eval/an11-wyszukiwanie/`): 40 decyzji wzorcowych i 70 pytań w sześciu rodzajach
+  (te same słowa, inna forma, synonim, po angielsku, kod, zastąpiona), w tym 15 kontrolnych. Per pytanie pozycja
+  oczekiwanej decyzji, Recall@5 i MRR; `uv run python -m pdi.search_eval` drukuje tabelę.
+- **Blokada spadku**: `tests/test_search_eval.py` nie przepuszcza zmiany, po której któreś pytanie trafia niżej niż
+  w `baseline.yaml`; po świadomej poprawie `--write-baseline`.
+
+Wynik zmiany z 2026-12-30: Recall@5 0,782 → 1,0 i MRR 0,673 → 0,961 na zestawie głównym, 0,533 → 1,0 i 0,5 → 0,847
+na kontrolnym; żadne pytanie nie spadło. Decyzje, pytania i słownik pisał ten sam autor, więc najcenniejsze następne
+pytania to prawdziwe zapytania agentów, które nie znalazły decyzji (np. z przeglądu przebiegów, AN9): każde dopisane
+do `pytania.yaml` zostaje pilnowane. Lista decyzji w konsoli i `decision_hints` dopasowują po staremu.
+
 ### Graf śladu (F5)
 
 `get_trace(change)` w Claude składa graf jednej zmiany: PRB → CHG → bramki i decyzje → TSK → PR → wdrożenia
