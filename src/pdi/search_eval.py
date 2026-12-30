@@ -26,6 +26,7 @@ EVAL_DIR = Path(__file__).resolve().parents[2] / "eval" / "an11-wyszukiwanie"
 LIMIT = 10  # tyle wyników prosi agent (domyślne `limit` w find_decisions)
 TOP = 5
 KINDS = ("exact", "inflection", "synonym", "english", "code", "superseded")
+SETS = ("main", "control")  # control: pytania dopisane po słowniku odpowiedników (pdi.search_text), bez strojenia
 _NOW = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 _DEFAULTS = {"decided_by": "zespół", "source": {"kind": "manual"}, "drafted_by": "human"}
 
@@ -51,6 +52,8 @@ def check(decisions: Sequence[Mapping[str, Any]], queries: Sequence[Mapping[str,
     for q in queries:
         if q.get("kind") not in KINDS:
             problems.append(f"{q['id']}: kind {q.get('kind')!r}")
+        if q.get("set", "main") not in SETS:
+            problems.append(f"{q['id']}: set {q.get('set')!r}")
         problems += [f"{q['id']}: unknown decision {k}" for k in q.get("expected") or [] if k not in known]
         if not q.get("expected"):
             problems.append(f"{q['id']}: no expected decision")
@@ -82,6 +85,7 @@ def measure(registry: Registry, ids: Mapping[str, str], queries: Iterable[Mappin
             {
                 "id": q["id"],
                 "kind": q["kind"],
+                "set": q.get("set", "main"),
                 "query": q["query"],
                 "rank": rank,
                 "hit_at_5": rank is not None and rank <= TOP,
@@ -92,7 +96,7 @@ def measure(registry: Registry, ids: Mapping[str, str], queries: Iterable[Mappin
 
 
 def summary(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Recall@5 i MRR razem i per rodzaj pytania (zaokrąglone do 3 miejsc)."""
+    """Recall@5 i MRR razem, per rodzaj pytania i per zestaw (zaokrąglone do 3 miejsc)."""
 
     def score(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         n = len(rows)
@@ -105,6 +109,7 @@ def summary(results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "all": score(results),
         "by_kind": {k: score([r for r in results if r["kind"] == k]) for k in KINDS},
+        "by_set": {k: score([r for r in results if r.get("set", "main") == k]) for k in SETS},
     }
 
 
@@ -159,8 +164,8 @@ def _table(results: Sequence[Mapping[str, Any]]) -> str:
     s = summary(results)
     lines.append("")
     lines.append(f"all: recall@5 {s['all']['recall_at_5']}, MRR {s['all']['mrr']} ({s['all']['queries']} queries)")
-    for kind, k in s["by_kind"].items():
-        lines.append(f"  {kind}: recall@5 {k['recall_at_5']}, MRR {k['mrr']} ({k['queries']})")
+    for name, k in (*s["by_kind"].items(), *s["by_set"].items()):
+        lines.append(f"  {name}: recall@5 {k['recall_at_5']}, MRR {k['mrr']} ({k['queries']})")
     return "\n".join(lines)
 
 

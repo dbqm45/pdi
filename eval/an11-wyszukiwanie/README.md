@@ -6,9 +6,11 @@ znalazła, jest dla agenta decyzją zignorowaną; bez pomiaru taki błąd wyglą
 
 - [`decyzje.yaml`](decyzje.yaml) — 40 zmyślonych decyzji w stylu suity (produkt, technika, proces; jedna zastąpiona,
   dwie z numerem u właściciela: D-012, ADR-003).
-- [`pytania.yaml`](pytania.yaml) — 55 pytań z oczekiwaną decyzją, w sześciu rodzajach: `exact` (słowa z tekstu),
+- [`pytania.yaml`](pytania.yaml) — 70 pytań z oczekiwaną decyzją, w sześciu rodzajach: `exact` (słowa z tekstu),
   `inflection` (inna forma słowa), `synonym` (inne słowo po polsku), `english` (pytanie po angielsku), `code` (kod,
-  numer u właściciela, nazwa komponentu), `superseded` (oczekiwana obowiązująca następczyni).
+  numer u właściciela, nazwa komponentu), `superseded` (oczekiwana obowiązująca następczyni). 55 to zestaw główny
+  (`main`), a 15 pytań kontrolnych (`set: control`) dopisano po pierwszej wersji słownika odpowiedników
+  w `pdi.search_text`, żeby było widać, ile poprawy zostaje poza pytaniami, które słownik już widział.
 - [`baseline.yaml`](baseline.yaml) — pozycja oczekiwanej decyzji dla każdego pytania z ostatniego przyjętego pomiaru
   i podsumowanie.
 
@@ -38,4 +40,29 @@ nie mogła jej po cichu cofnąć. Nowe pytanie dopisuje się do `pytania.yaml` r
 
 Słabe miejsca: pytania po angielsku do decyzji po polsku (10 z 20 bez trafienia w pierwszych 10), synonimy
 („dark mode”, „firma kurierska”) i decyzja zastąpiona, która przy słowie tylko z jej tekstu („199 zł”) stoi przed
-obowiązującą następczynią. Poprawki to krok 2 AN11.
+obowiązującą następczynią.
+
+## Po kroku 2 (2026-12-30)
+
+`Registry.find` dopasowuje słowa przez [`pdi.search_text`](../../src/pdi/search_text.py):
+
+- rdzeń słowa bez polskich znaków (`wdrożonym` i `wdrożenie` → `wdroz`), krótki rdzeń (`UI`, `B3`) tylko jako całe
+  słowo, słowo z łącznikiem (`di-deploy`, `on-call`) w całości;
+- około 80 grup odpowiedników dla dostarczania oprogramowania, polski ↔ angielski (`threshold` ↔ `próg`,
+  `rollback` ↔ `wycofanie`, `dark` ↔ `ciemny`);
+- słowa bez treści (`the`, `jak`, `do`) się nie liczą; zapytanie z samych takich słów nic nie zwraca;
+- waga pola: ustalenie, tagi i numer decyzji 3, uzasadnienie 2, reszta 1; kolejność: liczba trafionych słów, potem
+  waga, potem obowiązująca przed zastąpioną, potem data;
+- decyzja zastąpiona przekazuje swoje trafienie następczyni, więc „199 zł” pokazuje najpierw obowiązujący próg
+  149 zł, a zaraz za nim stary.
+
+| Zestaw | Pytań | Recall@5 przed | MRR przed | Recall@5 po | MRR po |
+|---|---|---|---|---|---|
+| główny | 55 | 0,782 | 0,673 | 1,0 | 0,961 |
+| kontrolny | 15 | 0,533 | 0,5 | 1,0 | 0,847 |
+| **razem** | **70** | **0,729** | **0,636** | **1,0** | **0,936** |
+
+Żadne pytanie nie spadło niżej; 30 z 70 trafia wyżej niż przed zmianą. Zastrzeżenia: decyzje i pytania są zmyślone
+przez tę samą osobę co słownik, a pytania kontrolne napisano już ze świadomością, jak działa wyszukiwarka, więc
+prawdziwy zysk będzie mniejszy. Najlepsze następne pytania do zestawu to prawdziwe zapytania agentów, które nie
+znalazły decyzji: każde takie pytanie dopisane tutaj zostaje pilnowane przez test.

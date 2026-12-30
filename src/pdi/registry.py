@@ -18,7 +18,7 @@ from typing import Any, TypeAlias
 
 import yaml
 
-from pdi import applies_to, contract
+from pdi import applies_to, contract, search_text
 
 SCHEMA_PATH = contract.schema_path("decision")
 
@@ -66,7 +66,6 @@ FIELD_ORDER = (
 )
 _ID = re.compile(r"^DEC-(\d+)$")
 _CURSOR = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)(?:/([A-Z][A-Z0-9]+-[0-9]+))?$")
-_WORD = re.compile(r"\w{2,}")
 _MAX_ID_RETRIES = 5
 GENERAL_PROJECT_DIR = "_ogolne"
 
@@ -260,16 +259,20 @@ class Registry:
 
         `paths` / `components` (kontrakt 0.22.0): tylko decyzje, których `applies_to` obejmuje któryś plik albo
         komponent; bez `status` — tylko obowiązujące (`recorded`). Skrót dostaje wtedy `matched`.
-        Kolejność: najwięcej trafionych słów, potem najnowsze.
+        Dopasowanie słów: `pdi.search_text` (rdzenie, odpowiedniki, wagi pól; AN11). Decyzja zastąpiona przekazuje
+        swoje trafienie następczyni, żeby obowiązująca nie stała za nią. Kolejność: najwięcej trafionych słów, potem
+        waga pól, obowiązująca przed zastąpioną, najnowsze.
         """
         wanted_paths, wanted_components = list(paths or ()), list(components or ())
         scoped = bool(wanted_paths or wanted_components)
         if scoped and status is None:
             status = "recorded"
-        words = [w.lower() for w in _WORD.findall(query)]
+        query_terms = search_text.terms(query)
+        if search_text.only_stop_words(query):
+            return []
         wanted_tags = set(tags or ())
         wanted_project = project_slug(project) if project else None
-        hits: list[tuple[int, Decision]] = []
+        candidates: list[Decision] = []
         where: dict[str, dict[str, list[str]]] = {}
         for decision in self._all():
             if wanted_tags and not wanted_tags <= set(decision.get("tags", ())):
@@ -289,13 +292,24 @@ class Registry:
                 if hit is None:
                     continue
                 where[decision["id"]] = hit
-            haystack = _searchable_text(decision)
-            score = sum(1 for w in words if w in haystack)
-            if words and score == 0:
-                continue
-            hits.append((score, decision))
-        hits.sort(key=lambda h: (h[0], h[1]["decided_at"], _number(h[1]["id"])), reverse=True)
-        found = [_summary(d) for _, d in hits[:limit]]
+            candidates.append(decision)
+        scores = {d["id"]: search_text.score(query_terms, search_text.fields(d)) for d in candidates}
+        if query_terms:
+            for d in candidates:  # w kolejności ID, więc łańcuch zastąpień przechodzi do ostatniej
+                successor = d.get("superseded_by")
+                if d["status"] == "superseded" and successor in scores:
+                    scores[successor] = max(scores[successor], scores[d["id"]])
+            candidates = [d for d in candidates if scores[d["id"]][0] > 0]
+        candidates.sort(
+            key=lambda d: (
+                *scores[d["id"]],
+                bool(query_terms) and d["status"] == "recorded",
+                d["decided_at"],
+                _number(d["id"]),
+            ),
+            reverse=True,
+        )
+        found = [_summary(d) for d in candidates[:limit]]
         for d in found:
             if d["id"] in where:
                 d["matched"] = where[d["id"]]

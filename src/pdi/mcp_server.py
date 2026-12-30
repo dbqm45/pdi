@@ -594,13 +594,14 @@ def build_server(
     ) -> dict[str, list[Decision]]:
         """Szuka wcześniejszych decyzji całej suity: „co już zdecydowaliśmy w tej sprawie i dlaczego?”.
 
-        query: słowa kluczowe (pasują też fragmenty słów, np. „dostaw” znajdzie „dostawy”); przeszukuje ustalenie,
-        uzasadnienie, opcje, założenia, dowody, skutki, sposób potwierdzenia, odpowiedzi i numer decyzji
-        u właściciela (np. D-012); puste = najnowsze. Filtry: tags (wszystkie muszą pasować), since (RRRR-MM-DD, data
-        decyzji), status, kind, project (np. nazwa bieżącego repo; bez filtra — wszystkie projekty), app (aplikacja,
-        z której decyzja pochodzi: pdi, tf, ci_for_sdlc, shipscope); limit wyników. Zwraca skróty z założeniami
-        nośnymi, aplikacją (app), linkiem do oryginału (link) i pochodzeniem (origin); decyzję z innej aplikacji
-        zmienia się u jej właściciela, nie w pdi. Pełny wpis: get_decision.
+        query: słowa kluczowe (pasują też fragmenty i inne formy słów, np. „progu” znajdzie „próg”, oraz odpowiedniki po
+        polsku i po angielsku, np. „threshold” znajdzie „próg”; słowa jak „the”, „jak” się nie liczą); przeszukuje
+        ustalenie, uzasadnienie, opcje, założenia, dowody, skutki, sposób potwierdzenia, odpowiedzi i numer decyzji u
+        właściciela (np. D-012); obowiązująca decyzja stoi przed tą, którą zastąpiła; puste = najnowsze. Filtry: tags
+        (wszystkie muszą pasować), since (RRRR-MM-DD, data decyzji), status, kind, project (np. nazwa bieżącego repo;
+        bez filtra — wszystkie projekty), app (aplikacja, z której decyzja pochodzi: pdi, tf, ci_for_sdlc, shipscope);
+        limit wyników. Zwraca skróty z założeniami nośnymi, aplikacją (app), linkiem do oryginału (link) i pochodzeniem
+        (origin); decyzję z innej aplikacji zmienia się u jej właściciela, nie w pdi. Pełny wpis: get_decision.
         paths / components: „decyzje dla tych plików” — przed planem zmiany podaj pliki, które zmiana ruszy (ścieżki
         względem korzenia repo), i/lub nazwy komponentów; zwraca tylko obowiązujące decyzje, których applies_to je
         obejmuje, z polem matched (które pliki i komponenty trafiły). W podsumowaniu zmiany podaj, które sprawdziłeś.
