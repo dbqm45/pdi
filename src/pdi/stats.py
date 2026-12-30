@@ -2,18 +2,36 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from pdi import autonomy, escalate, forecast, guardian, incidents, run_review, tenancy, value, value_store
+from pdi import (
+    agent_audit,
+    agent_permissions,
+    autonomy,
+    escalate,
+    forecast,
+    guardian,
+    incidents,
+    run_review,
+    tenancy,
+    value,
+    value_store,
+)
 from pdi.changes import ChangeStore
 from pdi.impact import ShipScopeConfig
 from pdi.inbox import Inbox
 from pdi.registry import GENERAL_PROJECT_DIR, Registry
 
 
-def summarize(registry: Registry, *, shipscope: ShipScopeConfig | None = None) -> dict[str, Any]:
+def summarize(
+    registry: Registry,
+    *,
+    shipscope: ShipScopeConfig | None = None,
+    permissions: agent_permissions.Reading | None = None,
+) -> dict[str, Any]:
     decisions = registry.decisions()
     weeks: Counter[str] = Counter()
     for d in decisions:
@@ -36,6 +54,9 @@ def summarize(registry: Registry, *, shipscope: ShipScopeConfig | None = None) -
         "value": _value(registry, shipscope),
         "incidents": incident_summary(incidents.IncidentStore(registry).all()),
         "run_review": run_review.summary(run_review.RunReviewStore(registry).all()),
+        "agent_permissions": None
+        if permissions is None
+        else agent_permissions.summary(agent_audit.records(registry), permissions),
     }
 
 
@@ -184,9 +205,34 @@ def _run_review_lines(r: dict[str, Any]) -> list[str]:
     ]
 
 
+def _permissions_lines(p: dict[str, Any] | None) -> list[str]:
+    if p is None:
+        return ["Uprawnienia agentów (AN16): nie liczone (bez logowania przez suitę, PDI_SUITE_*)"]
+    if p["matrix"] == "none":
+        return ["Uprawnienia agentów (AN16): organizacja nie ma macierzy, nic nie jest oznaczane"]
+    if p["matrix"] != "set":
+        return [f"Uprawnienia agentów (AN16): macierzy nie da się teraz odczytać ({p['reason']})"]
+    lines = [
+        f"Uprawnienia agentów (AN16, macierz z {p['updated_at']}): powyżej poziomu agenta {p['above']} "
+        f"z {p['judged']} ocenionych wpisów dziennika"
+    ]
+    if p["above"]:
+        lines.append(f"  według agenta {p['agents']}, według systemu {p['systems']}")
+    return lines
+
+
+def _permissions(registry: Registry) -> agent_permissions.Reading | None:
+    """Macierz organizacji rejestru z usługi tożsamości; None bez logowania przez suitę albo przy złych ustawieniach."""
+    try:
+        client = agent_permissions.from_env(os.environ)
+    except ValueError:
+        return None
+    return None if client is None else client.for_organization(registry.organization)
+
+
 def main(argv: list[str] | None = None) -> None:
     registry = tenancy.command("pdi-stats", argv=argv)
-    s = summarize(registry, shipscope=tenancy.connections(registry).shipscope)
+    s = summarize(registry, shipscope=tenancy.connections(registry).shipscope, permissions=_permissions(registry))
     print(f"Razem: {s['total']} (zastąpione: {s['superseded']})")
     print("Zapisy w tygodniu (W1: cel ≥ 5):")
     for week, n in s["per_week"].items():
@@ -219,6 +265,8 @@ def main(argv: list[str] | None = None) -> None:
     for line in _incident_lines(s["incidents"]):
         print(line)
     for line in _run_review_lines(s["run_review"]):
+        print(line)
+    for line in _permissions_lines(s["agent_permissions"]):
         print(line)
     print("Autonomia (szkice AI bez poprawek w oknie):")
     for row in autonomy.report(registry):

@@ -20,7 +20,7 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
-from pdi import agent_audit, ai_inventory, console_assets
+from pdi import agent_audit, agent_permissions, ai_inventory, console_assets
 from pdi.registry import Registry
 
 LOG_LIMIT = agent_audit.SHOW_LIMIT
@@ -544,6 +544,7 @@ class LogFilters:
     change: str = ""
     month: str = ""
     outcome: str = ""
+    above: str = ""
 
     def query(self) -> dict[str, str]:
         return {k: v for k, v in vars(self).items() if v}
@@ -565,10 +566,11 @@ def log_filters(params: Mapping[str, str]) -> LogFilters:
         change=change if _CHANGE.fullmatch(change) else "",
         month=month if _MONTH.fullmatch(month) else "",
         outcome=outcome if outcome in OUTCOMES else "",
+        above="1" if text("above", 1) == "1" else "",
     )
 
 
-def _filter_form(f: LogFilters, token: str, agents: list[str], systems: list[str]) -> str:
+def _filter_form(f: LogFilters, token: str, agents: list[str], systems: list[str], *, matrix: bool = False) -> str:
     def select(name: str, label: str, chosen: str, values: Iterable[str]) -> str:
         opts = [f'<option value=""{" selected" if not chosen else ""}>any</option>']
         opts += [f'<option value="{_e(v)}"{" selected" if v == chosen else ""}>{_e(v)}</option>' for v in values]
@@ -587,6 +589,13 @@ def _filter_form(f: LogFilters, token: str, agents: list[str], systems: list[str
         f'<label class="dis-field"><span class="dis-label">Month</span><input name="month" value="{_e(f.month)}" '
         'placeholder="YYYY-MM"></label>'
         + select("outcome", "Outcome", f.outcome, OUTCOMES)
+        + (
+            '<label class="dis-field"><span class="dis-label">Permissions</span><select name="above">'
+            f'<option value=""{"" if f.above else " selected"}>any</option>'
+            f'<option value="1"{" selected" if f.above else ""}>above the agent\'s level</option></select></label>'
+            if matrix
+            else ""
+        )
         + '<button class="dis-btn dis-btn--sm">Show</button></form>'
     )
 
@@ -618,7 +627,20 @@ def _model(record: Mapping[str, Any]) -> str:
     return _e(model.get("answered") or model.get("requested")) if isinstance(model, dict) else ""
 
 
-def _log_row(record: Mapping[str, Any], token: str, known: set[str] | None) -> str:
+def _above(found: Mapping[str, Any] | None) -> str:
+    """Znacznik wpisu powyżej poziomu agenta (AN16): rodzaj działania, poziom w systemie i wiersz macierzy."""
+    if found is None:
+        return ""
+    return (
+        '<br><span class="dis-pill dis-pill--problem">Above level</span> '
+        f'<small>{_e(found["kind"])} in <span class="dis-mono">{_e(found["system"])}</span>, allowed '
+        f'<span class="dis-mono">{_e(found["level"])}</span> by {_e(agent_permissions.row_text(found))}</small>'
+    )
+
+
+def _log_row(
+    record: Mapping[str, Any], token: str, known: set[str] | None, matrix: Mapping[str, Any] | None = None
+) -> str:
     agent = record.get("agent") or {}
     action = record.get("action") or {}
     sid = str(record.get("ai_system") or "")
@@ -635,19 +657,44 @@ def _log_row(record: Mapping[str, Any], token: str, known: set[str] | None) -> s
         else (_e(change) or "<small>—</small>")
     )
     summary = f"<br><small>{_e(action.get('summary'))}</small>" if action.get("summary") else ""
+    above = _above(agent_permissions.overstep(record, matrix)) if matrix is not None else ""
     return (
         f"<tr><td>{_e(str(record.get('at') or '').replace('T', ' ').removesuffix('Z'))}</td>"
         f"<td>{_e(agent.get('name'))}<br><small>for {_person(agent.get('owner'))}</small></td>"
         f"<td>{system}</td><td>{_model(record) or '<small>—</small>'}</td>"
         f'<td><span class="dis-tag">{_e(action.get("kind"))}</span> '
         f'<span class="dis-mono dd-break">{_e(action.get("tool"))}</span>{summary}</td>'
-        f"<td>{_target(action)}</td><td>{_pill(OUTCOME_PILL, record.get('outcome'))}</td>"
+        f"<td>{_target(action)}</td><td>{_pill(OUTCOME_PILL, record.get('outcome'))}{above}</td>"
         f"<td>{_approval(record)}</td><td>{change_cell}</td></tr>"
     )
 
 
-def log_html(registry: Registry, token: str, f: LogFilters) -> str:
-    """Zakładka „Agent log”: filtry i najnowsze wpisy, z liczbą działań `execute` bez zatwierdzenia."""
+def _permissions_note(reading: agent_permissions.Reading | None, above: int) -> str:
+    """Zdanie o macierzy uprawnień organizacji nad tabelą (AN16); bez logowania przez suitę — nic."""
+    if reading is None:
+        return ""
+    if reading.state == "none":
+        return (
+            "<p><small>The organization has no agent permissions, so no action is marked. An admin sets them on the "
+            "<strong>Agents</strong> page of the Admin Console.</small></p>"
+        )
+    if reading.state != "set" or reading.matrix is None:
+        return "<p><small>The agent permissions could not be read now, so no action is marked.</small></p>"
+    m = reading.matrix
+    when = str(m.get("updated_at") or "").replace("T", " ").removesuffix("Z")
+    return (
+        f"<p><small>Marked against the organization's agent permissions as they are now (changed {_e(when)} UTC by "
+        f"{_person(m.get('updated_by'))}), not as they were at the time of each action: {above} "
+        f"action{'' if above == 1 else 's'} above the agent's level. The factory blocks such actions with its "
+        "permissions hook; a marked one ran without the hook or before the factory fetched its copy.</small></p>"
+    )
+
+
+def log_html(
+    registry: Registry, token: str, f: LogFilters, permissions: agent_permissions.Reading | None = None
+) -> str:
+    """Zakładka „Agent log”: filtry i najnowsze wpisy, z liczbą działań `execute` bez zatwierdzenia, a z macierzą
+    uprawnień organizacji (AN16) — ze znacznikiem i liczbą działań powyżej poziomu agenta."""
     every = list(agent_audit.records(registry))
     agents = sorted({str(r["agent"].get("name")) for r in every if isinstance(r.get("agent"), dict)})
     systems = sorted({str(r["ai_system"]) for r in every if r.get("ai_system")})
@@ -662,12 +709,17 @@ def log_html(registry: Registry, token: str, f: LogFilters) -> str:
         )
         if (not f.system or r.get("ai_system") == f.system) and (not f.outcome or r.get("outcome") == f.outcome)
     ]
+    matrix = permissions.matrix if permissions is not None and permissions.state == "set" else None
+    above = 0 if matrix is None else sum(1 for r in found if agent_permissions.overstep(r, matrix) is not None)
+    if matrix is not None and f.above:
+        found = [r for r in found if agent_permissions.overstep(r, matrix) is not None]
     known = ai_inventory.system_ids(registry)
     unapproved = sum(
         1 for r in found if (r.get("action") or {}).get("kind") == "execute" and not isinstance(r.get("approval"), dict)
     )
     lead = (
         f"{len(found)} action{'' if len(found) == 1 else 's'} · {unapproved} executed without an approval"
+        + (f" · {above} above the agent's level" if matrix is not None else "")
         if every
         else "What the agents did, for whom, with which model, and who approved it."
     )
@@ -683,11 +735,12 @@ def log_html(registry: Registry, token: str, f: LogFilters) -> str:
         if len(found) > LOG_LIMIT
         else ""
     )
-    rows = "".join(_log_row(r, token, known) for r in shown)
+    rows = "".join(_log_row(r, token, known, matrix) for r in shown)
     clear = f' <a href="{_e(_link("/ai/log", token))}">Clear the filters</a>' if f.query() else ""
     return (
         _head("log", token, lead)
-        + _filter_form(f, token, agents, systems)
+        + _filter_form(f, token, agents, systems, matrix=matrix is not None)
+        + _permissions_note(permissions, above)
         + more
         + "<table><thead><tr><th>When (UTC)</th><th>Agent</th><th>AI system</th><th>Model</th><th>Action</th>"
         "<th>Target</th><th>Outcome</th><th>Approved by</th><th>Change</th></tr></thead>"
