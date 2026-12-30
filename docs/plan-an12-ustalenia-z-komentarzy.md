@@ -1,6 +1,7 @@
 # AN12: ustalenia i odrzucone decyzje z komentarzy w DI Definition: plan
 
-Stan: decyzje 1–7 przyjęte 2026-12-30 z rekomendacjami; kroki 1–7 do zrobienia. Źródło: wiersz AN12 w
+Stan: decyzje 1–7 przyjęte 2026-12-30 z rekomendacjami; kroki 1–7 zrobione 2026-12-30 (PR-y w wierszu AN12
+[`plan-budowy-suity.md`](plan-budowy-suity.md)). Źródło: wiersz AN12 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) („najpierw deterministyczny filtr szumu (boty, „+1”, zmiany statusu),
 potem model; każde ustalenie, kryterium i odrzucona decyzja ze źródłem (komentarz, autor, data); osobna lista
 odrzuconych decyzji i non-goals; przekazanie do tf przez kontrakt, intake fabryki bierze je stamtąd”) i punkt 10
