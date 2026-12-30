@@ -124,7 +124,7 @@ Dla administratora organizacji (rola `di-admin:admin`). Konsola: `http://127.0.0
 | --- | --- |
 | **People** | lista osób organizacji z rolami; **Add a person by e-mail** (osoba musi się raz zalogować); **Grant** i odebranie roli w produkcie; usunięcie osoby |
 | **Invitations** | **Create an invitation link**: wybierasz role, konsola pokazuje link raz; link działa raz i przez 7 dni; otwarte zaproszenie można odwołać |
-| **Agents** | agenci organizacji z właścicielem, celem i datą przeglądu; wyłączenie i włączenie agenta; wyłącznik wszystkich agentów organizacji |
+| **Agents** | agenci organizacji z właścicielem, celem i datą przeglądu; wyłączenie i włączenie agenta; wyłącznik wszystkich agentów organizacji; sekcja **Permissions**: co każdy agent może robić w każdym systemie (niżej) |
 | **Sign-in** | własny dostawca tożsamości organizacji, OpenID Connect (wystawca, identyfikator i sekret klienta) albo SAML 2.0 (adres metadanych), oraz domena; **Save** |
 | **Channels** | **Connect Slack**: przestrzeń Slacka firmy dla DI Channels; zasady powiadomień (godziny ciszy, zatwierdzający zapasowy, obserwowane kanały, propozycje); rozdział [Slack](#slack) |
 | **Change log** | kto, co i kiedy zmienił (When, Who, What, About) |
@@ -172,6 +172,40 @@ npm run identity -- role grant di-decision:editor <osoba>
 
 Pozostałe: `org create`, `org add-member`, `role revoke`, `agent create`, `agent list`, `agent disable`,
 `agent enable`, `agent disable-all` (README di-identity, „Polecenia”).
+
+### Uprawnienia agentów
+
+Sekcja **Permissions** na stronie **Agents** to macierz: wiersz to agent (nazwa, którą ma w dzienniku agentów, np.
+`kuba-backend`), kolumna to system (`repo`, `github`, `jira`, `slack`, aplikacje suity, nazwa serwera MCP, `prod`
+dla poleceń przeciw produkcji), a komórka to poziom:
+
+| Poziom | Co agent może |
+| --- | --- |
+| `none` | nic w tym systemie, nawet czytać |
+| `read` | tylko czytać |
+| `propose` | przygotować zmianę do decyzji człowieka: edycja plików, gałąź, pull request, szkic |
+| `execute` | zmienić coś bez dalszej zgody: polecenie w powłoce, scalenie, wdrożenie, zapis w systemie |
+
+Wiersz `*` obowiązuje każdego agenta, który nie ma własnego wiersza, i każdy system, którego jego wiersz nie wymienia.
+Gdy i tam nie ma wpisu, agent ma `read`. Organizacja bez macierzy działa jak dotąd, według zasad w repozytoriach.
+
+Jak ustawić (rola admin organizacji):
+1. Otwórz **Agents** i zejdź do **Permissions**.
+2. Dodaj wiersz agenta albo wiersz `*`, a w razie potrzeby kolumnę („other system”). W komórce wybierz poziom albo
+   „—” (brak wpisu).
+3. Zapisz. Konsola wymienia nad tabelą każdą komórkę `execute`, bo tam agent działa bez niczyjej zgody. Zmiana trafia
+   do **Change log**.
+
+Polecenie w powłoce to zawsze `execute` w `repo`, nawet uruchomienie testów. Agent z `repo: propose` zmieni więc
+pliki, ale nie uruchomi żadnego polecenia; agentom, którzy piszą kod, daj `repo: execute`.
+
+Gdzie to działa:
+- **Fabryka (tf):** `tf permissions pull` (i każde `tf update` po `tf login`) zapisuje kopię macierzy w projekcie,
+  `tf permissions show` ją pokazuje. Hook trybu mode-pdi zatrzymuje działanie powyżej poziomu i mówi, który wiersz
+  na to nie pozwala. Macierz tylko zaostrza: pytania o zgodę z repozytorium zostają nawet przy `execute`. Zmiana
+  w Admin Console działa w projekcie po kolejnym `tf permissions pull` albo `tf update`.
+- **DI Decision:** zakładka **Agent log** strony **AI inventory** oznacza działania powyżej poziomu (niżej,
+  „Inwentarz AI”).
 
 ## Cała ścieżka: od problemu do oceny skutku
 
@@ -1149,6 +1183,13 @@ Co może pójść inaczej:
 
 Zakładka **Changes** pokazuje ostatnie 20 zmian: kiedy, kto i co (dodany system, zmienione pola, zmiana etapu i klasy
 ryzyka). Każda zmiana jest też commitem w rejestrze.
+
+Zakładka **Agent log** pokazuje działania agentów: kto, dla kogo, jakim modelem, co zrobił i kto zatwierdził. Gdy
+organizacja ma uprawnienia agentów (rozdział „Uprawnienia agentów” wyżej), działanie powyżej poziomu agenta ma
+znacznik **Above level** z dozwolonym poziomem i wierszem macierzy, który go dał, a filtr **Permissions: above the
+agent's level** pokazuje tylko takie. Fabryka takie działania blokuje, więc znacznik zwykle znaczy, że agent działał
+bez hooka albo przed pobraniem kopii macierzy. Działania ocenia macierz w obecnym kształcie (zdanie nad tabelą podaje
+datę jej zmiany): gdy admin podniesie agentowi poziom, wcześniejsze znaczniki tego agenta znikną.
 
 ### Autonomia
 

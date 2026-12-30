@@ -159,6 +159,23 @@ commit się nie uda, konsola mówi to wprost, a zmiana zostaje w pliku. Zakładk
 pokazuje ostatnie 20 zmian: kto, kiedy, co (dodany system, zmienione pola, etap i klasa ryzyka przed i po). Inwentarz
 z `PDI_AI_INVENTORY` jest tylko do odczytu, tak jak zły plik (409). Pozostałe role czytają.
 
+**Uprawnienia agentów organizacji (AN16, kontrakt 0.45.0).** Co agent może robić w każdym systemie organizacji
+(agent → system → `none` < `read` < `propose` < `execute`, wiersz `*` dla pozostałych agentów) ustawia admin
+organizacji w Admin Console DI Identity (Agents → Permissions); plan
+[`docs/plan-an16-uprawnienia-agentow.md`](docs/plan-an16-uprawnienia-agentow.md). Fabryka tf pobiera kopię
+(`tf permissions pull`, krok w `tf update`) i blokuje hookiem `permissions_guard.py` działanie powyżej poziomu.
+DI Decision tylko czyta macierz (`pdi.agent_permissions`): z logowaniem przez suitę pyta
+`GET <usługa tożsamości>/api/suite/agent-permissions?organization=<alias>` tokenem konta usługowego `di-decision`
+(rola `di-identity:agent-permissions-reader`, nadaje ją `configure` w di-identity), sprawdza odpowiedź schematem
+`contract/agent-permissions.schema.json` i organizacją, pamięta ją 5 minut (porażkę minutę). Poziom liczy jak tf
+i DI Identity: wpis w wierszu agenta (nazwa bez wielkości liter), bez niego w wierszu `*`, bez niego `read`.
+Zakładka „Agent log” oznacza wtedy wpisy powyżej poziomu (**Above level** z rodzajem działania, systemem, dozwolonym
+poziomem i wierszem, który go dał), liczy je w nagłówku i ma filtr „Permissions: above the agent's level”. Wpisy są
+oceniane według macierzy w obecnym kształcie, nie z chwili działania (DI Identity nie oddaje historii), a wpis bez
+`action.target.system` nie jest oceniany. `pdi-stats` ma wiersz „Uprawnienia agentów (AN16)” z liczbą wpisów
+powyżej poziomu według agenta i systemu (z ustawieniami `PDI_SUITE_*` w środowisku polecenia). Organizacja bez
+macierzy (404) i konsola bez suity działają jak przed AN16.
+
 **Model organizacji dla drugiego przeglądu (AN14, kontrakt 0.40.1, decyzja DS5).** Drugi przegląd wymagań
 i architektury (N1, `second_review.py` fabryki) biegnie w przebiegu fazy, który nie ma sekretu suity. Pyta więc
 odbiornik: `GET /model` z nagłówkami `X-PDI-Event: model.connection`, `X-PDI-Timestamp` i `X-PDI-Signature` (sekret
