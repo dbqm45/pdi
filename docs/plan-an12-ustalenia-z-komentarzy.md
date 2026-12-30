@@ -1,6 +1,6 @@
 # AN12: ustalenia i odrzucone decyzje z komentarzy w DI Definition: plan
 
-Stan: propozycja z 2026-12-30, decyzje 1–7 czekają na właściciela. Źródło: wiersz AN12 w
+Stan: decyzje 1–7 przyjęte 2026-12-30 z rekomendacjami; kroki 1–7 do zrobienia. Źródło: wiersz AN12 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) („najpierw deterministyczny filtr szumu (boty, „+1”, zmiany statusu),
 potem model; każde ustalenie, kryterium i odrzucona decyzja ze źródłem (komentarz, autor, data); osobna lista
 odrzuconych decyzji i non-goals; przekazanie do tf przez kontrakt, intake fabryki bierze je stamtąd”) i punkt 10
@@ -34,7 +34,7 @@ widzi.
 - **DI Identity**: klient `di-agent-factory-cli` (`tf login`) ma odbiorców `di-decision` i, od AN16, `di-identity`.
   DI Definition nie przyjmuje tokenów tego klienta.
 
-## Decyzje (do przyjęcia)
+## Decyzje (przyjęte 2026-12-30)
 
 Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`, `broad`, `one_way`).
 
