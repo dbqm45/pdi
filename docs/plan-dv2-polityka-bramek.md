@@ -1,6 +1,6 @@
 # DV2 część 2: polityka „jaka zmiana, jakie bramki”: plan
 
-Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; krok 1 zrobiony 2026-12-31, następny krok 2.
+Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki 1–3 zrobione 2026-12-31, następny krok 4.
 Źródło: wiersz DV2 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) (§3d) i akapit „DV2 część 2 — polityka jako plik”, decyzja DV2
 w [`decyzje.md`](decyzje.md) („każda zmiana dalej przechodzi przez wszystkie bramki; polityka, gdy będzie rozkład
@@ -120,10 +120,21 @@ Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`
 2. **di-contract 0.48.0:** `gate-policy.schema.json` z przykładem i odrzucanymi wariantami w `check_contract.py`,
    `policy` w `gate.decided`, przykład zdarzenia, historia w `contract/README.md`, typ chroniony `policy.gates`
    w `autonomy.protected_types`.
+   **Zrobione 2026-12-31:** dbqm45/di-contract#232, tag `contract-v0.48.0`. Ponad plan: `gate_policy` w
+   `contract.json` (bramki i stała lista kategorii „zawsze człowiek”: auth, payments, schema, deploy, spec,
+   tests-weakened), wspólne przypadki werdyktu `fixtures/gate-policy/cases.json` z wzorcową implementacją
+   w `check_contract.py`, `authority: policy` w decyzji z `automation.policy_version`, `repos` w regule.
 3. **pdi, polityka w cieniu:** pin 0.48.0; `gate_policy.py` (wczytanie, walidacja ze schematem i `must_stay_human`,
    stały zestaw suity, czysta funkcja werdyktu), decyzja `policy.gates` w skrzynce z historią i skrótem wersji,
    werdykt cienia w pozycji bramki, na stronie bramki i w Flow, propozycja włączenia reguły (decyzja 5).
    Wdrożenie.
+   **Zrobione 2026-12-31:** `pdi.gate_policy`, pozycja skrzynki `kind: gate_policy` (zastąpienie pliku albo włączenie
+   reguły, najwyżej jedna otwarta naraz, odrzucona przy zmianie pliku od propozycji), `pdi-records gate-policy
+   check|show|propose|propose-activations`, `policy_shadow` przy każdej prośbie o bramkę, sekcja „Gate policy” na
+   stronie Flow, wiersze w `pdi-stats`, narzędzia MCP `gate_policy_report` i `propose_gate_policy_activations`.
+   Odstępstwa: włączona reguła też działa w cieniu do kroku 4; zastąpienie pliku nie może włączyć reguły (tylko
+   propozycja z pomiaru cienia); `gate.requested` nie niesie repozytorium, więc reguła z `repos` na razie nigdy nie
+   przepuszcza.
 4. **pdi, reguły aktywne:** przejście bramki z `authority: policy` po oknie weta, pozycja z wetem dla decydenta,
    cofnięcie, `gate.decided` z `policy`, bezpieczniki AN8 i AN10 (decyzja 4), wiersz w `pdi-stats` i `value_report`,
    narzędzie MCP. Wdrożenie.

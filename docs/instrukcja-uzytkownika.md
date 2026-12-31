@@ -1137,7 +1137,7 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done, z liczbą kart w kolumnie; na karcie kto uruchomił i kiedy, co agent robi, koszt; przy sprawie do decyzji kto decyduje i przycisk **Decide** (strona bramki); filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
-| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; w tabeli bramek kolumna „Too fast to read” (niżej); „Risk and gate outcome”: bramki według ryzyka zmiany (niżej); „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
+| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; w tabeli bramek kolumna „Too fast to read” (niżej); „Risk and gate outcome”: bramki według ryzyka zmiany (niżej); „Gate policy”: reguły polityki bramek i ich pomiar w cieniu (niżej); „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
 | **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR, liczba incydentów, MTTR i zatwierdzenia szybsze niż czytanie) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
 | **Incidents** | otwarte i rozwiązane incydenty z medianą czasu przywrócenia i formularzem zgłoszenia dla każdej roli; strona incydentu z raportem po incydencie (rozdział 14) |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
@@ -1231,6 +1231,40 @@ przechodzi przez wszystkie bramki, a o tym, czy jakaś reguła powstanie, zdecyd
 politykę bramek. Liczby są per bramka, nigdy per osoba. Te same dane są w `pdi-stats` i w narzędziu
 `risk_outcomes_report`.
 
+### Polityka bramek (na razie w cieniu)
+
+Polityka bramek to plik z regułami w stylu: „B1 i B2 przy niskim ryzyku mogą przejść same po czterech godzinach,
+jeśli nikt ich nie zatrzyma”. Reguła może objąć tylko B1, B2 i design-review. B3, approve-for-implementation, B4
+i B5 zawsze czekają na człowieka.
+
+**Bez wyjątku do człowieka** idzie prośba:
+
+- bez oceny ryzyka;
+- z wysokim ryzykiem;
+- dotykająca uwierzytelniania, płatności, schematu bazy, wdrożenia, specyfikacji albo osłabiająca testy.
+
+**Zmiana polityki:**
+
+- Politykę zmieniasz tylko decyzją w Skrzynce. Pozycja „Gate policy” pokazuje reguły po zmianie i plik, który zapisze
+  zatwierdzenie.
+- Nową wersję zgłasza się poleceniem `pdi-records gate-policy propose PLIK`.
+- Każda reguła ma przykłady, których nie wolno jej przepuścić. Plik, w którym któryś by przeszedł, nie przejdzie
+  sprawdzenia.
+
+**Na razie każda reguła działa w cieniu:**
+
+- Przy każdej prośbie o bramkę pdi zapisuje, co reguła by zrobiła: „would pass” po oknie weta albo „keeps it with
+  a person”. Widać to na stronie bramki i na karcie w Skrzynce.
+- Decyzję podejmujesz Ty, jak dotąd; reguła niczego nie przepuszcza.
+- Strona **Flow**, sekcja „Gate policy”, pokazuje dla każdej reguły:
+  - ile próśb by przepuściła;
+  - jak zdecydowano ostatnie z nich;
+  - czy jest gotowa do włączenia: gdy ostatnie 30 takich bramek to co najmniej 95% zatwierdzeń i żadnego odrzucenia.
+    Wtedy pdi proponuje w Skrzynce włączenie reguły, a decyzja znów należy do Ciebie.
+
+Przejście bramki po oknie weta przez włączoną regułę przyjdzie w następnym kroku. Te same dane są w `pdi-stats`
+i w narzędziu `gate_policy_report`.
+
 ### Inwentarz AI
 
 Strona **AI inventory** (grupa Team) to lista systemów AI organizacji: funkcji, agentów, skilli, promptów i modeli,
@@ -1302,7 +1336,7 @@ W Claude Code możesz rozmawiać z suitą przez serwery MCP:
 
 | Serwer | Co daje |
 | --- | --- |
-| **pdi** | 48 narzędzi: 27 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, ryzyko a wynik bramki, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty, przegląd przebiegów) i 21 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
+| **pdi** | 50 narzędzi: 28 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, ryzyko a wynik bramki, polityka bramek, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty, przegląd przebiegów) i 22 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje (także włączenia reguły polityki bramek), oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
 | **shipscope** (DI Release) | sześć narzędzi tylko do odczytu nad API usługi: zmiany, plan wydania, flagi, środowiska, status elementu, metryki (nazw narzędzi nie sprawdzono); potrzebny token usługi `shps_…` z Settings → General → Service tokens |
 | DI Definition | odczyt gotowości (opis w `packages/mcp/README.md` repo ci_for_sdlc; nie sprawdzono) |
 

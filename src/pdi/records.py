@@ -17,6 +17,11 @@
 - `operating-model check` — sprawdza operating model (N1, `operating-model.yaml` w rejestrze albo
   `PDI_OPERATING_MODEL`): kod 0 — poprawny, 1 — problemy na stderr, 2 — brak pliku; `operating-model show` — kto
   decyduje przy każdym typie, zastępca, termin, właściciel usługi i zapisane nieobecności jako JSON;
+- `gate-policy check [PLIK]` — sprawdza politykę bramek (DV2 część 2, `gate-policy.yaml` w rejestrze albo podany plik):
+  schemat, przykłady `must_stay_human` i stały zestaw suity; kod 0 — poprawna, 1 — problemy na stderr, 2 — brak pliku;
+  `gate-policy show` — polityka i pomiar cienia każdej reguły jako JSON; `gate-policy propose PLIK` — otwiera
+  w skrzynce propozycję nowej wersji (decyduje człowiek, typ `policy.gates`); `gate-policy propose-activations` —
+  propozycje włączenia reguł, które w cieniu spełniają progi decyzji 5 (`pdi.gate_policy`);
 - `incident open --title T --severity sevN --by NAZWA [--service S …] [--environment E] [--change CHG] [--url U]
   [--source-id ID] [--opened-at CHWILA] [--detected-at CHWILA] [--deployment USŁUGA@WERSJA]` — zapisuje incydent
   zgłoszony przez osobę (AN2, `incidents/INC-n.json`); `incident resolve INC-n [--resolved-at CHWILA]` — rozwiązuje
@@ -44,10 +49,13 @@ import sys
 from datetime import UTC
 from pathlib import Path
 
+import yaml
+
 from pdi import (
     agent_audit,
     agents_pause,
     ai_inventory,
+    gate_policy,
     guardian,
     hints,
     incidents,
@@ -96,6 +104,9 @@ def main(argv: list[str] | None = None) -> None:
     audit.add_argument("--limit", type=int, default=agent_audit.SHOW_LIMIT)
     om = sub.add_parser("operating-model", help="kto decyduje przy typie decyzji (N1): check, show")
     om.add_argument("action", choices=["check", "show"])
+    gp = sub.add_parser("gate-policy", help="polityka bramek (DV2): check, show, propose, propose-activations")
+    gp.add_argument("action", choices=["check", "show", "propose", "propose-activations"])
+    gp.add_argument("file", nargs="?", type=Path, help="check, propose: plik YAML polityki")
     incident = sub.add_parser("incident", help="incydenty (AN2): open, resolve, list")
     incident.add_argument("action", choices=["open", "resolve", "list"])
     incident.add_argument("id", nargs="?", help="resolve: numer INC-n")
@@ -206,6 +217,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "operating-model":
         _operating_model(parser, registry, args.action)
+        return
+    if args.command == "gate-policy":
+        _gate_policy(parser, registry, args.action, args.file)
         return
     if args.command == "catalog":
         _catalog(parser, registry, args.action, args.change)
@@ -444,6 +458,45 @@ def _operating_model(parser: argparse.ArgumentParser, registry: Registry, action
     types = len(model.get("types") or {})
     deputy = model["deputy"]["name"] if model.get("deputy") else "brak"
     print(f"✓ {path.name}: decydent {model['decider']['name']}, zastępca {deputy}, wyjątków dla typów: {types}")
+
+
+def _gate_policy(parser: argparse.ArgumentParser, registry: Registry, action: str, file: Path | None) -> None:
+    if action == "propose" and file is None:
+        parser.exit(2, "✗ propose wymaga pliku polityki\n")
+    if action == "show":
+        print(json.dumps(Inbox(registry).gate_policy_report(), ensure_ascii=False))
+        return
+    if action == "propose-activations":
+        try:
+            created = Inbox(registry).propose_gate_policy_activations()
+        except InvalidDecision as e:
+            parser.exit(1, f"✗ {e}\n")
+        print(json.dumps({"items": [i["id"] for i in created]}, ensure_ascii=False))
+        return
+    path = file or gate_policy.policy_path(registry)
+    if not path.is_file():
+        parser.exit(2, f"✗ brak polityki bramek: {path} (każda bramka idzie do człowieka)\n")
+    text = path.read_text(encoding="utf-8")
+    if action == "propose":
+        try:
+            item = Inbox(registry).propose_gate_policy(text)
+        except InvalidDecision as e:
+            parser.exit(1, f"✗ {e}\n")
+        print(json.dumps({"item": item["id"], "summary": item["summary"]}, ensure_ascii=False))
+        return
+    try:
+        if file is None:
+            policy = gate_policy.parse(text)
+        else:  # plik do zaproponowania może nie mieć jeszcze decision i updated_at (nadaje je decyzja)
+            data = yaml.safe_load(text)
+            if not isinstance(data, dict):
+                raise gate_policy.InvalidPolicy(f"{path.name}: oczekiwany obiekt z listą rules.")
+            policy = gate_policy.check_proposed(data)
+    except (gate_policy.InvalidPolicy, yaml.YAMLError) as e:
+        parser.exit(1, f"✗ {e}\n")
+    rules = policy.get("rules") or []
+    active = sum(1 for r in rules if r["mode"] == "active")
+    print(f"✓ {path.name}: reguł {len(rules)}, włączonych {active}, wersja {gate_policy.version_of(text)[:12]}")
 
 
 def _export(registry: Registry, out: Path, project: str | None, fmt: str) -> None:

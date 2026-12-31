@@ -62,6 +62,8 @@ def summarize(
         "run_review": run_review.summary(run_review.RunReviewStore(registry).all()),
         # DV2 część 2, krok 1: ryzyko zmiany a wynik bramki, z pozycji bramek skrzynki
         "risk_outcomes": risk_outcomes.report(Inbox(registry).items(status=None)),
+        # DV2 część 2, krok 3: polityka bramek i werdykty reguł w cieniu
+        "gate_policy": Inbox(registry).gate_policy_report(),
         "agent_permissions": None
         if permissions is None
         else agent_permissions.summary(agent_audit.records(registry), permissions),
@@ -247,6 +249,23 @@ def _risk_outcome_lines(r: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _gate_policy_lines(r: dict[str, Any]) -> list[str]:
+    """DV2 część 2, krok 3: reguły polityki bramek i ich pomiar w cieniu; nic tu nie zmienia bramek."""
+    if r.get("error"):
+        return [f"Polityka bramek (DV2): plik niepoprawny — {r['error']}"]
+    if r["version"] is None:
+        return ["Polityka bramek (DV2): brak pliku, każda bramka idzie do człowieka"]
+    lines = [f"Polityka bramek (DV2, wersja {r['version'][:12]}, {r['decision']}; reguły w cieniu):"]
+    for row in r["rules"]:
+        state = "włączona" if row["mode"] == "active" else "gotowa do włączenia" if row["ready_to_activate"] else "cień"
+        lines.append(
+            f"  {row['id']} ({', '.join(row['gates'])}; {', '.join(row['levels'])}): przepuściłaby "
+            f"{row['shadow_passes']}, z ostatnich {row['measured']} rozstrzygniętych zatwierdzono {row['approved']}, "
+            f"odrzucono {row['rejected']} — {state}"
+        )
+    return lines
+
+
 def _permissions_lines(p: dict[str, Any] | None) -> list[str]:
     if p is None:
         return ["Uprawnienia agentów (AN16): nie liczone (bez logowania przez suitę, PDI_SUITE_*)"]
@@ -311,6 +330,8 @@ def main(argv: list[str] | None = None) -> None:
     for line in _run_review_lines(s["run_review"]):
         print(line)
     for line in _risk_outcome_lines(s["risk_outcomes"]):
+        print(line)
+    for line in _gate_policy_lines(s["gate_policy"]):
         print(line)
     for line in _permissions_lines(s["agent_permissions"]):
         print(line)

@@ -85,6 +85,8 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "flow_quality",
         "process_report",
         "risk_outcomes_report",
+        "gate_policy_report",
+        "propose_gate_policy_activations",
         "propose_process_changes",
         "value_report",
         "propose_value_baseline",
@@ -105,6 +107,8 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
     assert tools["flow_quality"].annotations.read_only_hint is True
     assert tools["process_report"].annotations.read_only_hint is True
     assert tools["risk_outcomes_report"].annotations.read_only_hint is True
+    assert tools["gate_policy_report"].annotations.read_only_hint is True
+    assert tools["propose_gate_policy_activations"].annotations.read_only_hint is False
     assert tools["propose_process_changes"].annotations.read_only_hint is False
     assert tools["value_report"].annotations.read_only_hint is True
     assert tools["propose_value_baseline"].annotations.read_only_hint is False
@@ -201,7 +205,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 48
+    assert len(listed.tools) == 50
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -510,6 +514,9 @@ async def test_process_tools_without_history(server: Any) -> None:
     report = await call(server, "risk_outcomes_report", {})
     assert report["gates"] == [] and report["months"] == [] and report["since"] is None
     assert await call(server, "propose_process_changes", {}) == {"items": []}
+    policy = await call(server, "gate_policy_report", {})
+    assert policy["version"] is None and policy["rules"] == [] and policy["window"] == 30
+    assert await call(server, "propose_gate_policy_activations", {}) == {"items": []}
 
 
 async def test_value_tools_report_the_weeks_and_open_one_baseline_item(server: Any) -> None:
