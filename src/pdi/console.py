@@ -64,7 +64,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from http.cookies import CookieError, SimpleCookie
@@ -105,6 +105,7 @@ from pdi import (
     process,
     reading,
     review,
+    risk_outcomes,
     run_review,
     run_review_views,
     service_catalog,
@@ -3085,10 +3086,75 @@ def _stamped_cell(row: dict[str, Any]) -> str:
     return cell
 
 
+_RISK_LEVEL_TEXT = {"low": "low", "medium": "medium", "high": "high", "none": "no assessment"}
+
+
+def _risk_outcomes_html(items: Sequence[dict[str, Any]]) -> str:
+    """DV2 część 2, krok 1: ryzyko zmiany a wynik bramki — wiersz na bramkę i poziom, potem miesiące. Dane do
+    decyzji o polityce bramek; nic tu nie zmienia, przez które bramki przechodzi zmiana."""
+    r = risk_outcomes.report(items)
+    rows = []
+    for g in r["gates"]:
+        for row in g["rows"]:
+            stopped = row["changes_requested"] + row["rejected"]
+            stopped_cell = (
+                f"{stopped} ({_share(row['stopped_share'])}): {row['changes_requested']} changes requested, "
+                f"{row['rejected']} rejected"
+                if row["decided"]
+                else "—"
+            )
+            if not g["in_policy_scope"]:
+                rule = "always a person"
+            elif row["meets_lower_when"]:
+                rule = _pill("ok", "thresholds met")
+            else:
+                rule = "not yet"
+            top = sorted(row["categories"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+            cats = ", ".join(f"{_escape(c)} ({n})" for c, n in top) or "—"
+            level = _RISK_LEVEL_TEXT[row["level"]]
+            risk = _pill(_RISK_PILL[row["level"]], level) if row["level"] in _RISK_PILL else _escape(level)
+            rows.append(
+                f"<tr><td>{_escape(g['gate'])}</td><td>{risk}</td><td>{row['decided']}</td>"
+                f"<td>{row['approved']}</td>"
+                f"<td>{_escape(stopped_cell)}</td>"
+                f"<td>{row['stamped']} of {row['measured_approvals']}</td><td>{row['open']}</td>"
+                f"<td>{cats}</td><td>{rule}</td></tr>"
+            )
+    body = "".join(rows) or "<tr><td colspan=9><small>no gate items in the inbox yet</small></td></tr>"
+    months = "".join(
+        f"<tr><td>{_escape(m['month'])}</td>"
+        + "".join(f"<td>{m[lv]['decided']} / {m[lv]['stopped']}</td>" for lv in risk_outcomes.LEVELS)
+        + "</tr>"
+        for m in r["months"]
+    )
+    since = f"Risk assessments since {_escape(r['since'][:10])}." if r["since"] else "No risk assessments yet."
+    month_table = (
+        "<table><thead><tr><th>Month</th>"
+        + "".join(f"<th>{_escape(_RISK_LEVEL_TEXT[lv])}</th>" for lv in risk_outcomes.LEVELS)
+        + f"</tr></thead><tbody>{months}</tbody></table>"
+        if months
+        else ""
+    )
+    return (
+        "<h2>Risk and gate outcome</h2>"
+        f"<p><small>{since} Per gate and the change's risk level from the factory (<code>tf risk</code>): decisions, "
+        "how many stopped the change (changes requested or rejected) and approvals faster than reading. "
+        "“Thresholds met” means the latest "
+        f"{r['window']} decisions at that gate and level were at least {_share(r['min_share'])} approved and none "
+        "rejected, the bar a rule must pass before a person may turn it on (DV2). Data for the decision, not a rule: "
+        "every change still passes every gate. Per gate, never per person.</small></p>"
+        "<table><thead><tr><th>Gate</th><th>Risk</th><th>Decisions</th><th>Approved</th><th>Stopped</th>"
+        "<th>Too fast to read</th><th>Open</th><th>Top categories</th>"
+        f"<th>Rule</th></tr></thead><tbody>{body}</tbody></table>"
+        f"{month_table}"
+    )
+
+
 def _flow_body(deps: Deps, token: str, now: datetime) -> str:
     """DV4: gdzie zmiana czeka — otwarte bramki od najdłużej czekającej, bramki, rodzaje pozycji, czekanie i praca."""
     states = deps.changes.all(status=None)
-    r = delays.report(states, deps.inbox.items(status=None), now=now)
+    all_items = deps.inbox.items(status=None)
+    r = delays.report(states, all_items, now=now)
     gate_report = process.report(states, now=now)
     stopped = {p["gate"]: f"{p['stopped']} of {p['measured']}" for p in gate_report}
     stamped = {p["gate"]: _stamped_cell(p) for p in gate_report}
@@ -3163,6 +3229,7 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
         "<table><thead><tr><th>Gate</th><th>Decisions</th><th>Median</th><th>p90</th><th>Longest</th><th>Stopped</th>"
         "<th>Too fast to read</th><th>Open</th></tr>"
         f"</thead><tbody>{gate_rows}</tbody></table>"
+        f"{_risk_outcomes_html(all_items)}"
         "<h2>Inbox</h2>"
         "<table><thead><tr><th>Kind</th><th>Decisions</th><th>Median to decision</th><th>p90</th>"
         "<th>Open</th></tr></thead>"

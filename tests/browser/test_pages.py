@@ -9,6 +9,7 @@ Uruchomienie: `uv sync --group browser`, potem `uv run pytest tests/browser`. Ch
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 from collections.abc import Iterator
@@ -75,6 +76,13 @@ def _sample(registry: Registry) -> None:
     _write_change(registry, "CHG-20", status="done", history=stamps)
     _write_inbox_gate(registry, questions=QUESTIONS)
     _write_inbox_gate(registry, change="CHG-2", gate="B5", item_id="evt-2")
+    # DV2 część 2, krok 1: zamknięta B1 z oceną ryzyka — pełny wiersz tabeli „Risk and gate outcome” na stronie Flow
+    risk = {"level": "medium", "files": 3, "base": "origin/main", "items": [
+        {"level": "medium", "category": "evidence-adr", "file": "src/retry/", "reason": "a new module without an ADR"},
+        {"level": "low", "category": "dependencies", "reason": "a new dependency"}]}  # fmt: skip
+    decided = _write_inbox_gate(registry, change="CHG-12", gate="B1", item_id="evt-ro")
+    decided.update(status="decided", outcome="changes_requested", decided_at="2026-12-02T09:00:00Z", risk=risk)
+    (registry.root / "inbox" / "evt-ro.yaml").write_text(json.dumps(decided), encoding="utf-8")
     ProblemStore(registry).record(_problem_draft())
     ProblemStore(registry).record(_problem_draft(title="Eksport do CSV gubi polskie znaki"))
     registry.record(draft(links={"chg": "CHG-1", "prb": "PRB-1", "tsk": "TSK-1"}))  # ślad CHG-1 ma decyzję

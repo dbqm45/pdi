@@ -42,6 +42,7 @@ from pdi import (
     problem_capture,
     process,
     read_api,
+    risk_outcomes,
     sprintdeck,
     stale,
     team_notify,
@@ -993,6 +994,19 @@ def build_server(
         bramka, nigdy per osoba. Tylko odczyt; propozycje do skrzynki tworzy propose_process_changes."""
         inbox = open_inbox()
         return {"gates": process.report(inbox.changes.all(status=None), now=inbox.registry.now())}
+
+    @server.tool(annotations=_READ)
+    def risk_outcomes_report() -> dict[str, Any]:
+        """Ryzyko zmiany a wynik bramki (DV2 część 2, krok 1): z pozycji bramek w skrzynce. since — od kiedy są
+        oceny ryzyka (null bez nich); window i min_share — progi obniżania poziomu z kontraktu
+        (autonomy.lower_when). gates — dla każdej bramki in_policy_scope (B1, B2, design-review: tylko te polityka
+        może kiedyś obniżyć do automatu z wetem; reszta zawsze u człowieka) i rows per poziom ryzyka z tf risk
+        (low, medium, high, none = bez oceny): decided, approved, changes_requested, rejected, stopped_share,
+        measured_approvals i stamped (pieczątki AN8), open, categories (kategorie ocen z liczbą) i meets_lower_when
+        (ostatnie window decyzji co najmniej min_share zatwierdzonych i żadna odrzucona). months — na miesiąc
+        przyjęcia i poziom decided i stopped. Dane do decyzji o polityce, nie reguła: każda zmiana dalej przechodzi
+        przez wszystkie bramki. Per bramka, poziom i miesiąc, nigdy per osoba; tylko odczyt."""
+        return risk_outcomes.report(open_inbox().items(status=None))
 
     @server.tool(annotations=_WRITE)
     def propose_process_changes() -> dict[str, list[dict[str, Any]]]:

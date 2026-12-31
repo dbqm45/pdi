@@ -102,3 +102,26 @@ def test_run_review_line_counts_rounds_notes_and_categories(tmp_path: Path) -> N
         "Przegląd przebiegów (AN9): rundy 1, zmiany w próbkach 1, notatki 1, kategorie 1 (w kilku zespołach 0), "
         "brakujące pytania na bramkach 0"
     ]
+
+
+def test_risk_outcome_lines_per_gate_and_level() -> None:
+    from pdi.stats import _risk_outcome_lines
+
+    assert _risk_outcome_lines({"since": None, "window": 30, "min_share": 0.95, "gates": [], "months": []}) == [
+        "Ryzyko a wynik bramki (DV2): jeszcze żadnej pozycji bramki w skrzynce"
+    ]
+    row = {"decided": 3, "changes_requested": 1, "rejected": 0, "meets_lower_when": False}
+    report = {
+        "since": "2026-11-24T10:00:00Z",
+        "gates": [
+            {"gate": "B1", "in_policy_scope": True, "rows": [{**row, "level": "low"}, {**row, "level": "none"}]},
+            {"gate": "B2", "in_policy_scope": True, "rows": [{**row, "level": "low", "meets_lower_when": True}]},
+            {"gate": "B3", "in_policy_scope": False, "rows": [{**row, "level": "high", "meets_lower_when": True}]},
+        ],
+    }
+    assert _risk_outcome_lines(report) == [
+        "Ryzyko a wynik bramki (DV2, oceny ryzyka od 2026-11-24; zatrzymała = changes_requested + rejected):",
+        "  B1: niskie 3, zatrzymała 1; bez oceny 3, zatrzymała 1",
+        "  B2: niskie 3, zatrzymała 1 (progi obniżenia spełnione)",
+        "  B3 [zawsze człowiek]: wysokie 3, zatrzymała 1",
+    ]

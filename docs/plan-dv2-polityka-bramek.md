@@ -1,6 +1,7 @@
 # DV2 część 2: polityka „jaka zmiana, jakie bramki”: plan
 
-Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki nierozpoczęte. Źródło: wiersz DV2 w
+Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; krok 1 zrobiony 2026-12-31, następny krok 2.
+Źródło: wiersz DV2 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) (§3d) i akapit „DV2 część 2 — polityka jako plik”, decyzja DV2
 w [`decyzje.md`](decyzje.md) („każda zmiana dalej przechodzi przez wszystkie bramki; polityka, gdy będzie rozkład
 ryzyka na prawdziwych zmianach”), pytanie 12 w §6 i mapowanie L0–L5 w
@@ -111,6 +112,11 @@ Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`
 1. **pdi, dane:** raport „ryzyko a wynik bramki” z historii skrzynki (decyzja 5): sekcja w `pdi-stats`, tabela na
    stronie Flow, narzędzie MCP do odczytu; per bramka, repo i miesiąc, nigdy per osoba. Wdrożenie. Po nim właściciel
    patrzy na liczby i dopiero wtedy przyjmuje decyzje 2 i 5 albo je zmienia.
+   **Zrobione 2026-12-31:** `pdi.risk_outcomes` (sekcja w `pdi-stats`, „Risk and gate outcome” na stronie Flow,
+   narzędzie MCP `risk_outcomes_report`). Odstępstwo: per bramka, poziom ryzyka i miesiąc, bez repo, bo
+   `gate.requested` nie niesie repozytorium; podział na repo wróci, gdy zdarzenie je dostanie (krok 2 albo później).
+   Kolumna „Rule” pokazuje, czy ostatnie 30 decyzji bramki i poziomu spełnia progi z decyzji 5 (≥ 95% zatwierdzonych,
+   żadna odrzucona); B3 i dalsze bramki mają „always a person”.
 2. **di-contract 0.48.0:** `gate-policy.schema.json` z przykładem i odrzucanymi wariantami w `check_contract.py`,
    `policy` w `gate.decided`, przykład zdarzenia, historia w `contract/README.md`, typ chroniony `policy.gates`
    w `autonomy.protected_types`.
