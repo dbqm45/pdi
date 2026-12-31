@@ -498,7 +498,7 @@ Stan 2026-11-24: **DV4 zrobione** w pdi ([plan](plan-dv4-gdzie-zmiana-czeka.md))
 
 **DV2 część 2 — polityka jako plik (dopisane 2026-12-11 po artykule o metodzie GROUND):** polityka „jaka zmiana, jakie bramki” w jednym pliku w rejestrze, zmieniana przez PR; każda decyzja polityki (przepuść / do człowieka / zablokuj) zapisana z powodem i wersją pliku polityki (hash), tak żeby dało się odtworzyć, która wersja reguł podjęła decyzję; każda reguła ma test „musi paść” na danych, które powinna zatrzymać, uruchamiany w CI przy każdej zmianie polityki. Wejście do polityki: ocena ryzyka (część 1), AN8 (pieczątki) i AN10 (jakość eskalacji agenta). Ontologia i graf wiedzy z artykułu niepotrzebne — przy kilkunastu regułach wystarczy plik reguł z testami.
 
-**DV2 część 1 zrobiona** (decyzja DV2 w [`decyzje.md`](decyzje.md): na razie tylko ocena): kontrakt 0.20.0 (di-contract #9, `risk` w `gate.requested`), tf wysyła ocenę `tf risk` liczoną bez artefaktów zmiany, pdi zapisuje ją w pozycji bramki i pokazuje w skrzynce i w „Przepływie”. Część 2 (polityka bramek według ryzyka) — po danych, razem z N1.
+**DV2 część 1 zrobiona** (decyzja DV2 w [`decyzje.md`](decyzje.md): na razie tylko ocena): kontrakt 0.20.0 (di-contract #9, `risk` w `gate.requested`), tf wysyła ocenę `tf risk` liczoną bez artefaktów zmiany, pdi zapisuje ją w pozycji bramki i pokazuje w skrzynce i w „Przepływie”. Część 2 (polityka bramek według ryzyka) — po danych, razem z N1. Plan części 2: [`plan-dv2-polityka-bramek.md`](plan-dv2-polityka-bramek.md) (2026-12-31, decyzje do przyjęcia).
 
 Kolejność rekomendowana: **DV4 → DV1 → DV2** (pierwsze dwa na danych, które już są; DV2 domyka AN7), potem DV3,
 DV7, DV6, DV5; DV8 po decyzji o DI Quality.
