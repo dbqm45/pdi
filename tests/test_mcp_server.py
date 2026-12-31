@@ -84,6 +84,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "flow_delays",
         "flow_quality",
         "process_report",
+        "risk_outcomes_report",
         "propose_process_changes",
         "value_report",
         "propose_value_baseline",
@@ -103,6 +104,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
     assert tools["flow_delays"].annotations.read_only_hint is True
     assert tools["flow_quality"].annotations.read_only_hint is True
     assert tools["process_report"].annotations.read_only_hint is True
+    assert tools["risk_outcomes_report"].annotations.read_only_hint is True
     assert tools["propose_process_changes"].annotations.read_only_hint is False
     assert tools["value_report"].annotations.read_only_hint is True
     assert tools["propose_value_baseline"].annotations.read_only_hint is False
@@ -199,7 +201,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 47
+    assert len(listed.tools) == 48
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -505,6 +507,8 @@ async def test_flow_quality_through_the_tool_without_shipscope(server: Any) -> N
 
 async def test_process_tools_without_history(server: Any) -> None:
     assert await call(server, "process_report", {}) == {"gates": []}
+    report = await call(server, "risk_outcomes_report", {})
+    assert report["gates"] == [] and report["months"] == [] and report["since"] is None
     assert await call(server, "propose_process_changes", {}) == {"items": []}
 
 

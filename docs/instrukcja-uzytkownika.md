@@ -1137,7 +1137,7 @@ Strony konsoli pdi tylko do odczytu, dla każdej roli:
 | **Now** | przebiegi agentów teraz: In progress, Awaiting decision, In review, Done, z liczbą kart w kolumnie; na karcie kto uruchomił i kiedy, co agent robi, koszt; przy sprawie do decyzji kto decyduje i przycisk **Decide** (strona bramki); filtr po osobie |
 | **Discuss** | agenda spraw do omówienia (rozdział 10) |
 | **Drafts** | szkice decyzji od agenta; zatwierdzasz albo odrzucasz z powodem, dopiero potem agent zapisuje decyzję |
-| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; w tabeli bramek kolumna „Too fast to read” (niżej); „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
+| **Flow** | gdzie zmiany czekają, czas bramek (mediana, p90), czekanie i praca; w tabeli bramek kolumna „Too fast to read” (niżej); „Risk and gate outcome”: bramki według ryzyka zmiany (niżej); „Queue and quality”: tydzień po tygodniu kolejka bramek obok wdrożeń na PROD, CFR, nowych zgłoszeń i incydentów |
 | **Value** | miary wartości systemu tydzień po tygodniu (autonomia, interwencja człowieka, szkice bez poprawek, skutek, PR oddane człowiekowi, koszt zmiany, czas przepływu, CFR, liczba incydentów, MTTR i zatwierdzenia szybsze niż czytanie) obok ostatniego baseline'u; przycisk **Propose baseline** tylko dla ról `editor` i `admin` |
 | **Incidents** | otwarte i rozwiązane incydenty z medianą czasu przywrócenia i formularzem zgłoszenia dla każdej roli; strona incydentu z raportem po incydencie (rozdział 14) |
 | **Operating model** | kto decyduje o którym typie decyzji, zastępstwa, terminy i nieobecności |
@@ -1216,6 +1216,21 @@ Liczby są per bramka albo dla całej organizacji, nigdy per osoba: konsola nie 
 Pieczątka to sygnał, że pytanie może być zbędne albo źle postawione, nie zarzut wobec decydującego. Agent widzi te
 same liczby w narzędziach `process_report` i `value_report`.
 
+### Ryzyko a wynik bramki
+
+Fabryka ocenia ryzyko każdej zmiany (niskie, średnie, wysokie) i dołącza ocenę do prośby o bramkę. Strona **Flow**,
+sekcja „Risk and gate outcome”, zestawia te oceny z decyzjami: dla każdej bramki i poziomu ryzyka ile decyzji
+zapadło, ile zatwierdzeń, próśb o zmiany i odrzuceń, ile zatwierdzeń było pieczątkami, ile pozycji czeka i jakie
+kategorie ryzyka padały najczęściej. Prośby bez oceny (starsze albo spoza fabryki) mają „no assessment”. Pod tabelą
+jest rozkład miesiąc po miesiącu: decyzje i zatrzymania na każdy poziom.
+
+Kolumna „Rule” mówi, czy bramkę przy tym poziomie ryzyka można by kiedyś oddać regule: „thresholds met”, gdy
+ostatnie 30 decyzji to co najmniej 95% zatwierdzeń i żadnego odrzucenia, „not yet” w przeciwnym razie. Dotyczy to
+tylko B1, B2 i design-review; pozostałe bramki mają „always a person”. Na razie to tylko dane: każda zmiana dalej
+przechodzi przez wszystkie bramki, a o tym, czy jakaś reguła powstanie, zdecydujesz w Skrzynce, gdy pdi dostanie
+politykę bramek. Liczby są per bramka, nigdy per osoba. Te same dane są w `pdi-stats` i w narzędziu
+`risk_outcomes_report`.
+
 ### Inwentarz AI
 
 Strona **AI inventory** (grupa Team) to lista systemów AI organizacji: funkcji, agentów, skilli, promptów i modeli,
@@ -1287,7 +1302,7 @@ W Claude Code możesz rozmawiać z suitą przez serwery MCP:
 
 | Serwer | Co daje |
 | --- | --- |
-| **pdi** | 47 narzędzi: 26 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty, przegląd przebiegów) i 21 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
+| **pdi** | 48 narzędzi: 27 do odczytu (m.in. decyzje, Skrzynka, zmiany, ślad, zgłoszenia, przepływ, kolejka a jakość, ryzyko a wynik bramki, wartość, prognozy, autonomia, agenda, dzienny skrót, kolejka strażnika założeń, incydenty, przegląd przebiegów) i 21 do zapisu (m.in. szkice decyzji i zapis po zatwierdzeniu, zgłoszenia (także z rozmów), terminy, skutki opcji, propozycje, oceny strażnika założeń, otwarcie incydentu); decyzje o Skrzynce i triaż tylko przyciskiem w konsoli |
 | **shipscope** (DI Release) | sześć narzędzi tylko do odczytu nad API usługi: zmiany, plan wydania, flagi, środowiska, status elementu, metryki (nazw narzędzi nie sprawdzono); potrzebny token usługi `shps_…` z Settings → General → Service tokens |
 | DI Definition | odczyt gotowości (opis w `packages/mcp/README.md` repo ci_for_sdlc; nie sprawdzono) |
 

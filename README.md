@@ -458,6 +458,18 @@ nigdy per osoba: konsola, MCP i `pdi-stats` nie pokazują czasów przy nazwiskac
 kara: konsola nie każe czekać przed zatwierdzeniem. Kontrakt bez zmian (0.42.0). Plan:
 [`docs/plan-an8-zmeczenie-zatwierdzaniem.md`](docs/plan-an8-zmeczenie-zatwierdzaniem.md).
 
+### Ryzyko a wynik bramki (DV2 część 2, krok 1)
+
+`pdi.risk_outcomes` liczy z pozycji bramek w skrzynce, jak bramki rozstrzygają zmiany o danym poziomie ryzyka
+(`risk.level` z `gate.requested`, ocena `tf risk`; pozycja bez oceny ma poziom „bez oceny”): na bramkę i poziom
+decyzje, zatwierdzenia, prośby o zmiany, odrzucenia, pieczątki (AN8), otwarte pozycje, kategorie ocen i to, czy
+ostatnie 30 decyzji spełnia progi obniżenia poziomu z kontraktu (`autonomy.lower_when`: ≥ 95% zatwierdzonych, żadna
+odrzucona), a miesiąc po miesiącu rozkład poziomów. Widać to na stronie **Flow** („Risk and gate outcome”),
+w `pdi-stats` i w narzędziu MCP `risk_outcomes_report`. Polityką mogą kiedyś być objęte tylko B1, B2 i
+design-review; reszta ma „always a person”. To dane do decyzji o polityce, nie reguła: każda zmiana dalej przechodzi
+przez wszystkie bramki. Per bramka, poziom i miesiąc, nigdy per osoba. Plan:
+[`docs/plan-dv2-polityka-bramek.md`](docs/plan-dv2-polityka-bramek.md).
+
 ### Przegląd przebiegów (AN9)
 
 Raz w miesiącu zespół czyta małą próbkę zmian, w których coś poszło źle, i zapisuje do każdej krótką notatkę.

@@ -1148,6 +1148,41 @@ def test_flow_page_shows_the_risk_of_the_waiting_gate(registry: Registry) -> Non
     assert "<th>Risk</th>" in waiting and "high" in waiting
 
 
+def test_flow_page_shows_risk_against_gate_outcome(registry: Registry) -> None:
+    """DV2 część 2, krok 1: decyzje bramek per poziom ryzyka; dane w treści skrzynki to dane, nie znaczniki."""
+    decided = _write_inbox_gate(registry, item_id="evt-ro-1", change="CHG-7", gate="B1")
+    decided.update(status="decided", outcome="changes_requested", decided_at="2026-11-07T10:00:00Z", risk=RISK)
+    (registry.root / "inbox" / "evt-ro-1.yaml").write_text(json.dumps(decided), encoding="utf-8")
+    plain = _write_inbox_gate(registry, item_id="evt-ro-2", change="CHG-8", gate="B3")
+    plain.update(status="decided", outcome="approved", decided_at="2026-11-07T11:00:00Z")
+    (registry.root / "inbox" / "evt-ro-2.yaml").write_text(json.dumps(plain), encoding="utf-8")
+    server, url = _serve_at(console.Deps(registry, checkout=None))
+    try:
+        status, body, _ = _get(f"{url}/flow?t={TOKEN}")
+        page = body.decode("utf-8")
+    finally:
+        server.shutdown()
+    assert status == 200
+    section = page.split("Risk and gate outcome", 1)[1].split("<h2>", 1)[0]
+    assert "Risk assessments since 2026-11-06." in section
+    b1 = section.split("<td>B1</td>", 1)[1].split("</tr>", 1)[0]
+    assert "high" in b1 and "1 (100%): 1 changes requested, 0 rejected" in b1 and "auth (1)" in b1
+    assert "not yet" in b1
+    b3 = section.split("<td>B3</td>", 1)[1].split("</tr>", 1)[0]
+    assert "no assessment" in b3 and "always a person" in b3
+    assert "<td>2026-11</td>" in section and "&lt;login&gt;" not in section
+
+
+def test_flow_page_without_gate_items_says_so_for_risk(registry: Registry) -> None:
+    server, url = _serve_at(console.Deps(registry, checkout=None))
+    try:
+        _, body, _ = _get(f"{url}/flow?t={TOKEN}")
+    finally:
+        server.shutdown()
+    section = body.decode("utf-8").split("Risk and gate outcome", 1)[1].split("<h2>", 1)[0]
+    assert "No risk assessments yet." in section and "no gate items in the inbox yet" in section
+
+
 # --- kontrakt 0.21.0: zgoda przypięta do wersji artefaktu (artifact_sha256 z gate.requested) ---
 
 

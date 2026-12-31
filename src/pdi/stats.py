@@ -16,6 +16,7 @@ from pdi import (
     forecast,
     guardian,
     incidents,
+    risk_outcomes,
     run_review,
     tenancy,
     value,
@@ -59,6 +60,8 @@ def summarize(
             incidents.IncidentStore(registry).all(), di_quality.ResultStore(registry).all(), now=datetime.now(UTC)
         ),
         "run_review": run_review.summary(run_review.RunReviewStore(registry).all()),
+        # DV2 część 2, krok 1: ryzyko zmiany a wynik bramki, z pozycji bramek skrzynki
+        "risk_outcomes": risk_outcomes.report(Inbox(registry).items(status=None)),
         "agent_permissions": None
         if permissions is None
         else agent_permissions.summary(agent_audit.records(registry), permissions),
@@ -224,6 +227,26 @@ def _run_review_lines(r: dict[str, Any]) -> list[str]:
     ]
 
 
+_LEVEL_WORD = {"low": "niskie", "medium": "średnie", "high": "wysokie", "none": "bez oceny"}
+
+
+def _risk_outcome_lines(r: dict[str, Any]) -> list[str]:
+    """DV2 część 2, krok 1: na bramkę decyzje i zatrzymania per poziom ryzyka; dane do polityki, nie reguła."""
+    if not r["gates"]:
+        return ["Ryzyko a wynik bramki (DV2): jeszcze żadnej pozycji bramki w skrzynce"]
+    since = f"oceny ryzyka od {r['since'][:10]}" if r["since"] else "bez ocen ryzyka"
+    lines = [f"Ryzyko a wynik bramki (DV2, {since}; zatrzymała = changes_requested + rejected):"]
+    for g in r["gates"]:
+        parts = []
+        for row in g["rows"]:
+            stopped = row["changes_requested"] + row["rejected"]
+            ready = " (progi obniżenia spełnione)" if row["meets_lower_when"] and g["in_policy_scope"] else ""
+            parts.append(f"{_LEVEL_WORD[row['level']]} {row['decided']}, zatrzymała {stopped}{ready}")
+        scope = "" if g["in_policy_scope"] else " [zawsze człowiek]"
+        lines.append(f"  {g['gate']}{scope}: {'; '.join(parts)}")
+    return lines
+
+
 def _permissions_lines(p: dict[str, Any] | None) -> list[str]:
     if p is None:
         return ["Uprawnienia agentów (AN16): nie liczone (bez logowania przez suitę, PDI_SUITE_*)"]
@@ -286,6 +309,8 @@ def main(argv: list[str] | None = None) -> None:
     for line in _regression_lines(s["regression_tests"]):
         print(line)
     for line in _run_review_lines(s["run_review"]):
+        print(line)
+    for line in _risk_outcome_lines(s["risk_outcomes"]):
         print(line)
     for line in _permissions_lines(s["agent_permissions"]):
         print(line)
