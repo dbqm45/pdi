@@ -109,7 +109,11 @@ def signal_from_event(event: dict[str, Any]) -> Signal | None:
         where = ", ".join(x for x in (f"{subject['repo']}@{subject['commit'][:12]}", subject.get("environment")) if x)
         errored = f", {counts['errored']} z błędem" if counts.get("errored") else ""
         lines = [f"Testy: {p['outcome']} ({where}): {counts['failed']} nie przeszło{errored}, z {counts['total']}."]
-        lines += [f"{f['test']}: {f['message']}" for f in p.get("failures", []) if f.get("message")]
+        lines += [
+            f"{f['test']}{' (znany jako niestabilny)' if f.get('flaky') is True else ''}: {f['message']}"
+            for f in p.get("failures", [])
+            if f.get("message")
+        ]
         return _signal(
             **common,
             text="\n".join(lines),

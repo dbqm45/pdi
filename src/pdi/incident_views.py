@@ -290,14 +290,41 @@ def _open_table(records: Sequence[Mapping[str, Any]], items: Mapping[str, Mappin
     )
 
 
-def _resolved_table(records: Sequence[Mapping[str, Any]], items: Mapping[str, Mapping[str, Any]], token: str) -> str:
+def regression_html(status: Mapping[str, Any] | None, incident_id: Any) -> str:
+    """DV8 (decyzja 7): stan testu regresji incydentu: wynik `passed` z tagiem `@INC-n`, brak, otwarty albo
+    niepotrzebny; bez stanu (nie liczono) kreska."""
+    if not status:
+        return DASH
+    state = status.get("state")
+    if state == "covered":
+        run = status.get("result") or {}
+        when = stamp(run.get("finished_at") or run.get("occurred_at"))
+        return f"{console_assets.pill('ok', 'Passed')} <small>run {_e(run.get('execution_id'))}, {when}</small>"
+    if state == "missing":
+        late = " (more than 7 days)" if status.get("overdue") else ""
+        return (
+            f"{console_assets.pill('waiting', 'No regression test yet')} <small>tag a test "
+            f"<code>@{_e(incident_id)}</code>; it counts once a run with it passes{_e(late)}</small>"
+        )
+    if state == "pending":
+        return f"<small>after the fix: a test tagged <code>@{_e(incident_id)}</code></small>"
+    return "<small>not needed (sev3–sev4 or no code change)</small>"
+
+
+def _resolved_table(
+    records: Sequence[Mapping[str, Any]],
+    items: Mapping[str, Mapping[str, Any]],
+    token: str,
+    regression: Mapping[str, Mapping[str, Any]],
+) -> str:
     if not records:
         return "<p><small>No resolved incidents yet.</small></p>"
     rows = "".join(
         f'<tr><th scope="row"><a href="{_href("/incidents", r["id"], token)}">{_e(r["id"])}</a></th>'
         f"<td>{_e(r['title'])}</td><td>{severity_pill(r['severity'])}</td><td>{stamp(r['opened_at'])}</td>"
         f"<td>{stamp(r.get('resolved_at'))}</td><td>{duration(incidents.restore_minutes(dict(r)))}</td>"
-        f"<td>{_e(RESPONSE_LABEL.get(str(r.get('response') or ''), DASH))}</td></tr>"
+        f"<td>{_e(RESPONSE_LABEL.get(str(r.get('response') or ''), DASH))}</td>"
+        f"<td>{_regression_cell(regression.get(str(r['id'])))}</td></tr>"
         for r in records[:RESOLVED_SHOWN]
     )
     more = (
@@ -309,8 +336,18 @@ def _resolved_table(records: Sequence[Mapping[str, Any]], items: Mapping[str, Ma
     return (
         '<table><thead><tr><th scope="col">Incident</th><th scope="col">What</th><th scope="col">Severity</th>'
         '<th scope="col">Opened</th><th scope="col">Resolved</th><th scope="col">Time to restore</th>'
-        f'<th scope="col">Response</th></tr></thead><tbody>{rows}</tbody></table>{more}'
+        f'<th scope="col">Response</th><th scope="col">Regression test</th></tr></thead><tbody>{rows}</tbody>'
+        f"</table>{more}"
     )
+
+
+def _regression_cell(status: Mapping[str, Any] | None) -> str:
+    state = (status or {}).get("state")
+    if state == "covered":
+        return console_assets.pill("ok", "Passed")
+    if state == "missing":
+        return console_assets.pill("waiting", "Missing")
+    return DASH
 
 
 def page_html(
@@ -321,9 +358,11 @@ def page_html(
     token: str,
     draft: Mapping[str, Any] | None = None,
     error: str = "",
+    regression: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> str:
     """Treść `/incidents`: formularz zgłoszenia, otwarte incydenty z pozycją decyzji i rozwiązane z czasem
-    przywrócenia. `items` to pozycje skrzynki po numerze incydentu."""
+    przywrócenia i stanem testu regresji (DV8). `items` to pozycje skrzynki, a `regression` stany testu regresji
+    (`di_quality.regression_status`), oba po numerze incydentu."""
     opened = [r for r in records if r.get("status") == "open"]
     resolved = [r for r in records if r.get("status") == "resolved"]
     mttr = incidents.mttr_minutes([dict(r) for r in resolved])
@@ -337,11 +376,13 @@ def page_html(
         f"{_open_form(known_services, token, draft)}"
         f'<h2>Resolved <span class="dis-count">{len(resolved)}</span></h2>'
         f"<p>Median time to restore: <strong>{duration(mttr)}</strong></p>"
-        f"{_resolved_table(resolved, items, token)}"
+        f"{_resolved_table(resolved, items, token, regression or {})}"
     )
 
 
-def _facts(record: Mapping[str, Any], item: Mapping[str, Any] | None, token: str) -> str:
+def _facts(
+    record: Mapping[str, Any], item: Mapping[str, Any] | None, token: str, regression: Mapping[str, Any] | None = None
+) -> str:
     url = record.get("url")
     rows = [
         ("Severity", f"{severity_pill(record['severity'])} {_e(SEVERITY_LABEL.get(str(record['severity']), ''))}"),
@@ -362,6 +403,8 @@ def _facts(record: Mapping[str, Any], item: Mapping[str, Any] | None, token: str
         ("Change", _change_cell(record, token)),
         ("Response", _gate_cell(item, token)),
     ]
+    if regression is not None:
+        rows.append(("Regression test", regression_html(regression, record["id"])))
     if record.get("decision"):
         rows.append(("Decision", f'<a href="{_href("/decisions", record["decision"], token)}">'
                                  f"{_e(record['decision'])}</a>"))  # fmt: skip
@@ -413,6 +456,7 @@ def _report_section(
     manages: bool,
     token: str,
     draft: str | None = None,
+    regression: Mapping[str, Any] | None = None,
 ) -> str:
     """Raport po incydencie (decyzja 8 planu): treść, działania (każde można zamienić w PRB) i, dla editor i admin,
     formularz zapisu z szablonem."""
@@ -446,6 +490,8 @@ def _report_section(
         )
     else:
         parts.append("<p><small>No report yet.</small></p>")
+    if (regression or {}).get("state") == "missing":
+        parts.append(f"<p>{regression_html(regression, record['id'])}</p>")
     if manages:
         text = draft if draft is not None else report or incidents.report_template(dict(record))
         parts.append(
@@ -477,6 +523,7 @@ def incident_html(
     report: str | None = None,
     problems: Mapping[str, str] | None = None,
     report_draft: str | None = None,
+    regression: Mapping[str, Any] | None = None,
 ) -> str:
     """Strona jednego incydentu: fakty, pozycja decyzji o reakcji, raport po incydencie, a dla editor i admin
     rozwiązanie, powiązania i zapis raportu. `problems`: działanie raportu → PRB już z niego założony."""
@@ -493,8 +540,10 @@ def incident_html(
     return (
         f'<div class="dd-head"><div><p class="dd-head__meta"><a href="{_e(_link("/incidents", token))}">Incidents</a>'
         f"</p><h1>{_e(record['id'])} · {_e(record['title'])}</h1></div></div>{banner}"
-        f'<div class="dd-split"><div>{_facts(record, item, token)}</div><div>{forms}</div></div>'
-        + _report_section(record, report, problems or {}, manages=manages, token=token, draft=report_draft)
+        f'<div class="dd-split"><div>{_facts(record, item, token, regression)}</div><div>{forms}</div></div>'
+        + _report_section(
+            record, report, problems or {}, manages=manages, token=token, draft=report_draft, regression=regression
+        )
     )
 
 

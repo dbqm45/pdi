@@ -30,6 +30,7 @@ from pdi import (
     consult,
     context,
     delays,
+    di_quality,
     escalate,
     forecast,
     guardian,
@@ -1030,8 +1031,21 @@ def build_server(
         resolved_at, detected_by, services, environment, deployment, change, response, report) i restore_minutes
         (otwarcie → rozwiązanie, null dla otwartych). status zawęża listę. incident_id zwraca jeden incydent z jego
         raportem po incydencie (report_text, null bez raportu) i działaniami z raportu (actions). mttr_hours: mediana
-        czasu przywrócenia rozwiązanych. Tylko odczyt."""
-        store = IncidentStore(open_registry())
+        czasu przywrócenia rozwiązanych. regression_test (DV8): state covered (przyszedł wynik testów passed z INC-n
+        w items, czyli test z tagiem @INC-n; execution_id i finished_at tego wyniku), missing (rozwiązany sev1–sev2
+        bez testu; overdue po 7 dniach), pending (otwarty) albo not_needed (sev3–sev4 albo reakcja none).
+        Tylko odczyt."""
+        reg = open_registry()
+        store = IncidentStore(reg)
+        results = di_quality.ResultStore(reg).all()
+        now = reg.now()
+
+        def regression(record: dict[str, Any]) -> dict[str, Any]:
+            found = di_quality.regression_status(record, results, now=now)
+            run = found["result"] or {}
+            out = {"state": found["state"], "overdue": found["overdue"]}
+            return {**out, **{k: run[k] for k in ("execution_id", "finished_at") if run.get(k)}}
+
         if incident_id is not None:
             try:
                 record = store.get(incident_id)
@@ -1039,7 +1053,11 @@ def build_server(
                 raise ToolError(str(e)) from e
             text = store.read_report(incident_id)
             return {
-                "incident": {**record, "restore_minutes": incident_rules.restore_minutes(record)},
+                "incident": {
+                    **record,
+                    "restore_minutes": incident_rules.restore_minutes(record),
+                    "regression_test": regression(record),
+                },
                 "report_text": text,
                 "actions": incident_rules.report_actions(text) if text else [],
             }
@@ -1047,7 +1065,10 @@ def build_server(
         chosen = [r for r in records if status is None or r.get("status") == status]
         mttr = incident_rules.mttr_minutes(records)
         return {
-            "incidents": [{**r, "restore_minutes": incident_rules.restore_minutes(r)} for r in chosen],
+            "incidents": [
+                {**r, "restore_minutes": incident_rules.restore_minutes(r), "regression_test": regression(r)}
+                for r in chosen
+            ],
             "mttr_hours": round(mttr / 60, 1) if mttr is not None else None,
         }
 

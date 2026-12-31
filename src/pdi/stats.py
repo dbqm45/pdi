@@ -11,6 +11,7 @@ from pdi import (
     agent_audit,
     agent_permissions,
     autonomy,
+    di_quality,
     escalate,
     forecast,
     guardian,
@@ -53,6 +54,10 @@ def summarize(
         "guardian": guardian.report(registry, now=datetime.now(UTC)),  # jak `decide_channel`: zegar ścienny
         "value": _value(registry, shipscope),
         "incidents": incident_summary(incidents.IncidentStore(registry).all()),
+        # DV8: rozwiązane sev1–sev2 z testem regresji (`@INC-n` w wyniku `passed`); zegar ścienny jak `guardian`
+        "regression_tests": di_quality.regression_summary(
+            incidents.IncidentStore(registry).all(), di_quality.ResultStore(registry).all(), now=datetime.now(UTC)
+        ),
         "run_review": run_review.summary(run_review.RunReviewStore(registry).all()),
         "agent_permissions": None
         if permissions is None
@@ -94,6 +99,20 @@ def _incident_lines(i: dict[str, Any]) -> list[str]:
     ]
     if i["without_report"]:
         lines.append(f"  sev1–sev2 bez raportu po incydencie: {', '.join(i['without_report'])}")
+    return lines
+
+
+def _regression_lines(r: dict[str, Any]) -> list[str]:
+    """DV8 (decyzja 7): odsetek rozwiązanych sev1–sev2 z testem regresji; bez takich incydentów nic."""
+    if not r["required"]:
+        return []
+    lines = [
+        f"Testy regresji po incydentach (DV8): {r['covered']} z {r['required']} rozwiązanych sev1–sev2 "
+        f"({round(r['share'] * 100)}%; tag @INC-n w teście, wynik passed)"
+    ]
+    if r["missing"]:
+        late = f", dłużej niż {di_quality.REGRESSION_GRACE_DAYS} dni: {', '.join(r['overdue'])}" if r["overdue"] else ""
+        lines.append(f"  bez testu regresji: {', '.join(r['missing'])}{late}")
     return lines
 
 
@@ -263,6 +282,8 @@ def main(argv: list[str] | None = None) -> None:
     for line in _value_lines(s["value"]):
         print(line)
     for line in _incident_lines(s["incidents"]):
+        print(line)
+    for line in _regression_lines(s["regression_tests"]):
         print(line)
     for line in _run_review_lines(s["run_review"]):
         print(line)
