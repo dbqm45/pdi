@@ -208,6 +208,6 @@ def test_ro08_with_one_organization_an_event_of_another_is_refused(tmp_path: Pat
 
 
 def test_ro09_the_contract_takes_the_organization_in_the_envelope() -> None:
-    assert contract.CONTRACT_VERSION == "0.45.0"
+    assert contract.CONTRACT_VERSION == "0.46.0"
     assert contract.rules_broken("event", {**gate_event(), "organization": "globex"}) == []
     assert contract.rules_broken("event", {**gate_event(), "organization": "Globex!"}) != []
