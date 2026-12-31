@@ -108,6 +108,19 @@ kontrakt 0.35.0: osoba zalogowana w `qa login`; z CI pola nie ma), raport i odci
 (`fingerprint`); `change_context` w MCP podaje to samo jako dane. Na start tylko do wglądu — wynik nie zmienia stanu
 bramki, gotowości ani uruchamiania faz (decyzja właściciela 2026-12-01; blokowanie później, po danych).
 
+**Zaufanie do testów (DV8, kontrakt 0.47.0).** Porażka z `failures[].flaky: true` (DI Quality znała ten test jako
+niestabilny: te same kroki padały i przechodziły na jednym commicie w jednym środowisku) ma przy wyniku na bramce i na
+śladzie zmiany znacznik „Known flaky” z odnośnikiem do strony przypadku w DI Quality (gdy `report_url` jest stroną
+przebiegu DI Quality), a liczby mówią „2 failed, 1 of them known flaky”. Bramka się nie zmienia; brak pola znaczy „nie
+wiadomo”, nigdy „stabilny”. Test regresji po incydencie ma w scenariuszu qa tag `@INC-n` (albo `--item INC-n`), a qa
+wpisuje klucz do `items`: incydent jest pokryty, gdy przyszedł wynik `passed` z `INC-n` w `items` (nieudany niczego
+nie dowodzi, bo nie wiadomo, który przypadek padł). Test jest wymagany po rozwiązaniu incydentu sev1–sev2, chyba że
+reakcja to `none`. Bez niego strona incydentu, jego raport i tabela rozwiązanych mówią „No regression test yet”, po 7
+dniach incydent stoi pod „Queue and quality” na `/flow`, `pdi-stats` drukuje „Testy regresji po incydentach (DV8)” z
+odsetkiem i numerami, a MCP `incidents` podaje `regression_test` (`covered`/`missing`/`pending`/`not_needed`,
+`overdue`). Strażnik dopisuje „(znany jako niestabilny)” do linii takiej porażki. Plan:
+[`docs/plan-dv8-zaufanie-do-testow.md`](docs/plan-dv8-zaufanie-do-testow.md).
+
 **„Choice” planu wobec decyzji zmiany.** Z klonem produktu (`PDI_DISPATCH_CHECKOUT`) konsola czyta `plan.md` zmiany z
 gałęzi fazy (jak panel „Change files”) i porównuje opcję z wiersza `**Choice:** Option X` w `## Options considered` (nazwa z
 nagłówka `### Option X — <nazwa>`) z odrzuconymi opcjami decyzji zmiany w mocy (`options[].chosen: false`,
