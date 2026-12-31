@@ -1,6 +1,6 @@
 # DV8: zaufanie do testów, testy zbędne, testy niestabilne i test z błędu produkcyjnego: plan
 
-Stan: propozycja z 2026-12-31, decyzje 1–8 czekają na właściciela. Źródło: wiersz DV8 w
+Stan: decyzje 1–8 przyjęte 2026-12-31 z rekomendacjami; kroki 1–6 do zrobienia. Źródło: wiersz DV8 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) („wiarygodność i wartość testów z historii wyników; test regresji
 z błędu produkcyjnego”, zależności: `test-result` w kontrakcie (pytanie 7) i AN2 dla błędów produkcyjnych). Obie
 zależności są spełnione: wynik przebiegu to zdarzenie `tests.completed` (kontrakt 0.28.0, w pdi od 2026-12-01,
@@ -50,7 +50,7 @@ Wszystko na poziomie testu, projektu i zmiany, nigdy osoby (zasada §3d planu bu
   `incidents/INC-n.md` z działaniami, z których powstają PRB (AN2 krok 4b). Żadne z nich nie patrzy, czy po incydencie
   pojawił się test.
 
-## Decyzje (do przyjęcia)
+## Decyzje (przyjęte 2026-12-31)
 
 Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`, `broad`, `one_way`).
 
