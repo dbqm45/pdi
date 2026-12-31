@@ -1,6 +1,6 @@
 # DV2 część 2: polityka „jaka zmiana, jakie bramki”: plan
 
-Stan: decyzje 1–7 do przyjęcia (rekomendacje niżej); kroki nierozpoczęte. Źródło: wiersz DV2 w
+Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki nierozpoczęte. Źródło: wiersz DV2 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) (§3d) i akapit „DV2 część 2 — polityka jako plik”, decyzja DV2
 w [`decyzje.md`](decyzje.md) („każda zmiana dalej przechodzi przez wszystkie bramki; polityka, gdy będzie rozkład
 ryzyka na prawdziwych zmianach”), pytanie 12 w §6 i mapowanie L0–L5 w
@@ -40,7 +40,7 @@ zmiany trudno cofnąć.
   Nie ma schematu polityki bramek. Rejestr nie ma przepływu PR (`Registry.commit()` to lokalny commit).
 - **Zasada DI4:** agent nie zatwierdza bramek, decyzji poziomu 3 ani typów chronionych.
 
-## Decyzje (do przyjęcia)
+## Decyzje (przyjęte 2026-12-31)
 
 Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`, `broad`, `one_way`).
 
