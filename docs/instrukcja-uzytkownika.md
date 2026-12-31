@@ -8,7 +8,7 @@ Stan opisu: 2026-11-26, wydanie suity 2026.11 (`dbqm45/di-contract`, `suite.yaml
 incydentów dopisane 2026-12-20 (AN2), rozdział o przeglądzie przebiegów 2026-12-22 (AN9, brakujące pytania 2026-12-29:
 AN10), rozdział o Sprintdecku z organizacjami 2026-12-23, przestrzeń Slacka firmy w rozdziale o Slacku 2026-12-23,
 organizacje w rozdziale o flagach 2026-12-24 (DI Release Control 0.7.18), wyszukiwanie decyzji w rozdziale o zmianie z
-agentem 2026-12-30 (AN11). Nazwy przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a
+agentem 2026-12-30 (AN11), wyniki testów przy bramce i test regresji po incydencie 2026-12-31 (DV8). Nazwy przycisków i stron są przepisane z kodu produktów. Interfejsy są po angielsku, a
 konsola pdi częściowo po polsku, więc etykiety podaję tak, jak je widać na ekranie. Miejsca, których nie sprawdzono w
 kodzie, są oznaczone „(nie sprawdzono)”.
 
@@ -441,6 +441,20 @@ Zabezpieczenia: jeśli ktoś zdecydował wcześniej albo strona jest nieaktualna
 Jeśli artefakt zmienił się po prośbie, zatwierdzenie zostanie odrzucone.
 
 Gdy nie jesteś pewien, zapytaj zespół przed decyzją (rozdział 10).
+
+### Wyniki testów przy bramce
+
+Gdy projekt wysyła wyniki testów z DI Quality (polecenie `qa`), pod **Evidence** na stronie bramki, na karcie
+w skrzynce i na śladzie zmiany (sekcja **Tests (DI Quality)**) jest najnowszy wynik dla każdego commita: wynik, liczby,
+commit (z uwagą, czy to commit artefaktu bramki), środowisko, atrapy zamiast zależności i do kilku nieudanych testów.
+Wynik jest dowodem do przeczytania: nie zatwierdza i nie blokuje bramki.
+
+- **Known flaky** przy nieudanym teście znaczy, że DI Quality widziała już wcześniej, jak ten sam test na jednym
+  commicie w jednym środowisku raz przechodził, a raz padał. Liczby mówią wtedy np. „2 failed, 1 of them known
+  flaky”. Porażka może być prawdziwa: przeczytaj komunikat, a historię testu zobaczysz pod odnośnikiem
+  **history in DI Quality** (strona przypadku). Brak znacznika nie znaczy, że test jest stabilny.
+- Listę niestabilnych testów, testów zawsze przerwanych i powtórzeń projektu pokazuje DI Quality na stronie
+  **Test trust** projektu (przycisk na stronie projektu); tam zespół decyduje, co z nimi zrobić.
 
 ### Alert strażnika założeń
 
@@ -948,6 +962,22 @@ Raport jest wymagany przy sev1 i sev2. Incydent sev1 albo sev2 rozwiązany bez r
 
 Raport można poprawiać; zapis bez zmian niczego nie commituje. Rola `viewer` widzi raport, ale go nie edytuje.
 
+### Krok 5. Dodaj test regresji
+
+Po incydencie sev1 albo sev2 zespół dopisuje test, który złapałby ten błąd. Nie jest potrzebny przy sev3–sev4 i przy
+reakcji **No action** (bez zmiany kodu).
+
+1. Oznacz test tagiem z numerem incydentu, np. `@INC-7`, w scenariuszu `qa`, tak jak tag historyjki (przy
+   `Scenario`, `Rule` albo `Feature`). `qa` wpisze klucz `INC-7` do wyniku, który wysyła do pdi. Test spoza
+   scenariuszy `qa` może podać klucz przy uruchomieniu: `qa test … --item INC-7`.
+2. Uruchom testy jak zwykle (`qa test` lokalnie albo w CI) z wysyłką do pdi.
+3. Incydent jest pokryty, gdy przyjdzie wynik **passed** z tym kluczem. Nieudany przebieg go nie pokrywa, bo nie
+   wiadomo, który test padł.
+
+Na stronie incydentu wiersz **Regression test** pokazuje **Passed** z numerem przebiegu albo **No regression test
+yet** z podpowiedzią tagu; to samo stoi w raporcie po incydencie i w kolumnie **Regression test** tabeli **Resolved**.
+Otwarty incydent czeka na naprawę („after the fix”).
+
 ### Incydenty z monitoringu (webhook)
 
 Administrator serwera ustawia sekret `PDI_MONITOR_SIGNING_SECRET` (bez niego adres odpowiada 404). Monitoring
@@ -990,6 +1020,9 @@ i `resolved_at` w `payload`.
 - **Liczba incydentów** stoi obok CFR i go nie zmienia: na stronie **Value** i w tabeli „Queue and quality” na
   stronie **Flow**, gdzie dopisek „after PROD” liczy incydenty powiązane z wdrożeniem na PROD.
 - `pdi-stats` drukuje sekcję „Incydenty (AN2)” z listą incydentów sev1–sev2 rozwiązanych bez raportu.
+- **Test regresji** (DV8): rozwiązany incydent sev1–sev2 bez testu dłużej niż 7 dni stoi pod tabelą „Queue and
+  quality” na stronie **Flow** z odnośnikiem do incydentu, a `pdi-stats` drukuje „Testy regresji po incydentach
+  (DV8)”: ile z wymagających ma test, odsetek i numery tych bez testu.
 
 Miary dotyczą systemu, nigdy osób.
 
@@ -1473,5 +1506,7 @@ Cały przebieg na repozytorium próbnym, krok po kroku z oczekiwanymi wynikami: 
 | **Kontrakt** | wspólny format zdarzeń i plików między produktami (`dbqm45/di-contract`) |
 | **INC-n** | incydent: awaria na produkcji zapisana w pdi, z ważnością sev1–sev4 (rozdział 14) |
 | **MTTR** | mediana czasu od otwarcia do rozwiązania incydentu (M10) |
+| **Known flaky** | nieudany test, który DI Quality widziała już raz przechodzący, a raz padający na jednym commicie w jednym środowisku; tylko znacznik, bramka bez zmian |
+| **Test regresji** | test z tagiem `@INC-n` dopisany po incydencie sev1–sev2; incydent jest pokryty, gdy przyjdzie wynik passed z tym tagiem |
 | **Raport po incydencie** | plik `incidents/INC-n.md`: przebieg, skutek, przyczyna, co zadziałało i działania; wymagany przy sev1 i sev2 |
 | **Runda przeglądu przebiegów** | miesięczna próbka zmian do przeczytania z notatkami, plik `run-review/RRRR-MM.yaml` (rozdział 15) |
