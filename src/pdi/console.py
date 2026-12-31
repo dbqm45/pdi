@@ -2864,7 +2864,10 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
     subject = r.get("subject") or {}
     outcome = str(r.get("outcome"))
     label = _TESTS_OUTCOME.get(outcome, outcome)
+    flaky = di_quality.known_flaky(r)
     numbers = f"{counts.get('passed', 0)}/{counts.get('total', 0)} passed · {counts.get('failed', 0)} failed"
+    if flaky:
+        numbers += f", {len(flaky)} of them known flaky"
     for key, word in (("skipped", "skipped"), ("errored", "errored")):
         if counts.get(key):
             numbers += f" · {counts[key]} {word}"
@@ -2901,6 +2904,7 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
         rows = "".join(
             f"<li><code>{_escape(_sanitize_text(f.get('test'), limit=300))}</code>"
             + (f" ({_escape(_sanitize_text(f['classification'], limit=50))})" if f.get("classification") else "")
+            + _known_flaky_html(f, r.get("report_url"))
             + f" — {_escape(_sanitize_text(f.get('message'), limit=500))}</li>"
             for f in failures[:failures_shown]
         )
@@ -2916,6 +2920,18 @@ def _tests_result_html(r: dict[str, Any], artifact_commit: Any, *, failures_show
     tail_parts.append(f"run {_escape(r.get('execution_id'))}")
     out.append(f"<p><small>{' · '.join(tail_parts)}</small></p>")
     return f'<div class="dd-tests">{"".join(out)}</div>'
+
+
+def _known_flaky_html(failure: dict[str, Any], report_url: Any) -> str:
+    """DV8 (decyzja 6): „Known flaky” przy porażce z `flaky: true`, z odnośnikiem do strony przypadku w DI Quality,
+    gdy `report_url` jest stroną przebiegu DI Quality; bez pola nic (nie wiadomo, nie „stabilny”)."""
+    if failure.get("flaky") is not True:
+        return ""
+    url = di_quality.test_case_url(report_url, failure.get("test"))
+    link = (
+        f' <a href="{_escape(url)}" target="_blank" rel="noopener noreferrer">history in DI Quality</a>' if url else ""
+    )
+    return f" {_pill('waiting', 'Known flaky')}{link}"
 
 
 _STARTED_BY_KIND = {"automation": " (automation)", "agent": " (agent)"}
@@ -2935,6 +2951,11 @@ def _tests_section(results: list[dict[str, Any]], artifact_commit: Any, *, shown
     note = (
         "<p><small>Test results from DI Quality are evidence to read; they do not change the gate's state.</small></p>"
     )
+    if any(di_quality.known_flaky(r) for r in results[:shown]):
+        note += (
+            "<p><small>Known flaky: DI Quality saw this test both fail and pass on one commit in one environment "
+            "before. The failure may still be real; the gate asks the same.</small></p>"
+        )
     body = "".join(_tests_result_html(r, artifact_commit, failures_shown=failures_shown) for r in results[:shown])
     if artifact_commit and not any(di_quality.same_commit((r.get("subject") or {}).get("commit"), artifact_commit)
                                    for r in results):  # fmt: skip
@@ -3157,9 +3178,25 @@ def _flow_body(deps: Deps, token: str, now: datetime) -> str:
         "<th>Queue at the end</th><th>PROD deployments</th><th>Failed + rollbacks</th><th>CFR</th>"
         "<th>New PRB</th><th>Incidents</th>"
         f"</tr></thead><tbody>{quality_rows}</tbody></table>"
+        f"{_regression_queue_html(deps, token, now)}"
         "<h2>Changes</h2>"
         "<table><thead><tr><th>Change</th><th>waiting</th><th>work</th><th>share waiting</th></tr></thead>"
         f"<tbody>{change_rows}</tbody></table>"
+    )
+
+
+def _regression_queue_html(deps: Deps, token: str, now: datetime) -> str:
+    """DV8 (decyzja 7): pod „Queue and quality” rozwiązane sev1–sev2 bez testu regresji dłużej niż
+    `REGRESSION_GRACE_DAYS` dni, z odnośnikami do stron incydentów; bez takich nic."""
+    summary = di_quality.regression_summary(deps.inbox.incidents.all(), deps.test_results.all(), now=now)
+    if not summary["overdue"]:
+        return ""
+    t = _escape(token)
+    links = ", ".join(f'<a href="/incidents/{_escape(i)}?t={t}">{_escape(i)}</a>' for i in summary["overdue"])
+    return (
+        f"<p>{_pill('waiting', 'No regression test yet')} sev1–sev2 incidents resolved more than "
+        f"{di_quality.REGRESSION_GRACE_DAYS} days ago without a passing test tagged <code>@INC-n</code>: {links}. "
+        f"<small>{summary['covered']} of {summary['required']} resolved sev1–sev2 incidents have one.</small></p>"
     )
 
 
@@ -4228,8 +4265,17 @@ def make_server(
                 token=page_token,
                 draft=draft,
                 error=error,
+                regression=self._regression(),
             )
             return self._html(400 if error else 200, self._page("Incidents", body))
+
+        def _regression(self) -> dict[str, dict[str, Any]]:
+            """DV8: stan testu regresji każdego incydentu (`di_quality.regression_status`) po numerze."""
+            results = self.deps.test_results.all()
+            now = self.deps.registry.now()
+            return {
+                str(r["id"]): di_quality.regression_status(r, results, now=now) for r in self.deps.inbox.incidents.all()
+            }
 
         def _incident_page(
             self, incident_id: str, page_token: str, *, error: str = "", report_draft: str | None = None
@@ -4255,6 +4301,9 @@ def make_server(
                 report=report,
                 problems=problems,
                 report_draft=report_draft,
+                regression=di_quality.regression_status(
+                    record, self.deps.test_results.all(), now=self.deps.registry.now()
+                ),
             )
             return self._html(400 if error else 200, self._page(incident_id, body))
 

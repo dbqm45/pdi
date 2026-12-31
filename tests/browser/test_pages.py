@@ -36,6 +36,7 @@ from tests.test_console import TOKEN, _problem_draft, _seed_runs, _write_change,
 from tests.test_console_organizations import Multi, roles
 from tests.test_console_suite import APPS, Console, FakeIssuer, StubApps, _person
 from tests.test_incidents import opened
+from tests.test_test_trust import flaky_event
 
 SHOTS = Path(__file__).parent / "screenshots"
 SUITE_HOME = "https://identity.example.test/admin"
@@ -87,6 +88,11 @@ def _sample(registry: Registry) -> None:
     inbox.incidents.resolve("INC-2", resolved_at="2026-12-19T09:52:00Z")
     inbox.incidents.write_report("INC-2", "# INC-2: Search is slow\n\n## Cause\n\nA missing index.\n\n"
                                  "## Actions\n\n- Add an alert on search latency\n")  # fmt: skip
+    # DV8: rozwiązany sev2 bez testu regresji (strona incydentu, lista, Flow) i wynik z porażką „Known flaky”
+    inbox.receive(opened("evt-inc-3", source_id="alertmanager:upload", title="Upload fails", detected_at=None,
+                         opened_at="2026-11-01T09:00:00Z"))  # fmt: skip
+    inbox.incidents.resolve("INC-3", resolved_at="2026-11-01T10:00:00Z")
+    inbox.receive(flaky_event(change="CHG-1"))
     # AN9: runda listopada z jedną notatką — strona Run review ma próbkę, notatkę, formularze i kategorię
     reviews = RunReviewStore(registry)
     record, _ = reviews.prepare("2026-11", inbox.changes.all(status=None), inbox.runs.list(), inbox.incidents.all())
@@ -261,6 +267,7 @@ LOCAL_PAGES = {
     "incidents": "/incidents",
     "incident": "/incidents/INC-1",
     "incident-report": "/incidents/INC-2",  # AN2 krok 4: raport, działania, formularz raportu
+    "incident-no-regression-test": "/incidents/INC-3",  # DV8: „No regression test yet”
     "incident-gate": "/gate/incident-INC-1",
     "value": "/value",
     "run-review": "/run-review",
