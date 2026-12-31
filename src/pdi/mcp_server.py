@@ -1008,6 +1008,19 @@ def build_server(
         przez wszystkie bramki. Per bramka, poziom i miesiąc, nigdy per osoba; tylko odczyt."""
         return risk_outcomes.report(open_inbox().items(status=None))
 
+    @server.tool(annotations=_READ)
+    def gate_policy_report() -> dict[str, Any]:
+        """Polityka bramek organizacji (DV2 część 2, krok 3; gate-policy.yaml, kontrakt 0.48.0) i pomiar jej reguł
+        w cieniu. version — SHA-256 pliku (null bez pliku: każda bramka idzie do człowieka), decision i updated_at —
+        decyzja człowieka typu policy.gates, która ustaliła tę wersję, error — gdy plik jest niepoprawny. window
+        i min_share — progi włączenia reguły (autonomy.lower_when). rules — dla każdej reguły id, gates (tylko B1, B2,
+        design-review), levels, repos, mode (shadow albo active), activated, veto_window, shadow_passes (prośby, które
+        przepuściłaby), open, measured (ostatnie rozstrzygnięte z nich, najwyżej window), approved,
+        changes_requested, rejected, approved_share i ready_to_activate (shadow, pełne okno, co najmniej min_share
+        zatwierdzonych, żadna odrzucona). Na razie każda reguła tylko zapisuje werdykt; bramkę zawsze rozstrzyga
+        człowiek. Tylko odczyt; propozycje włączenia tworzy propose_gate_policy_activations."""
+        return open_inbox().gate_policy_report()
+
     @server.tool(annotations=_WRITE)
     def propose_process_changes() -> dict[str, list[dict[str, Any]]]:
         """Otwiera w skrzynce pozycje kind process „uprościć bramkę X?” dla rekomendacji challenge i „zmniejszyć
@@ -1302,6 +1315,16 @@ def build_server(
         """
         try:
             return {"items": open_inbox().propose_autonomy_changes()}
+        except InvalidDecision as e:
+            raise ToolError(str(e)) from e
+
+    @server.tool(annotations=_WRITE)
+    def propose_gate_policy_activations() -> dict[str, list[dict[str, Any]]]:
+        """Otwiera w skrzynce pozycję kind gate_policy „włączyć regułę X?” dla reguły z gate_policy_report, która ma
+        ready_to_activate (najwyżej jedna otwarta propozycja polityki naraz). Włączenie to decyzja człowieka
+        przyciskiem w konsoli (approved albo rejected, typ chroniony policy.gates)."""
+        try:
+            return {"items": open_inbox().propose_gate_policy_activations()}
         except InvalidDecision as e:
             raise ToolError(str(e)) from e
 

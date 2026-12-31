@@ -470,6 +470,35 @@ design-review; reszta ma „always a person”. To dane do decyzji o polityce, n
 przez wszystkie bramki. Per bramka, poziom i miesiąc, nigdy per osoba. Plan:
 [`docs/plan-dv2-polityka-bramek.md`](docs/plan-dv2-polityka-bramek.md).
 
+### Polityka bramek w cieniu (DV2 część 2, krok 3)
+
+`pdi.gate_policy` czyta politykę bramek organizacji, `gate-policy.yaml` w rejestrze (kontrakt 0.48.0,
+`contract/gate-policy.schema.json`). Każda reguła może kiedyś przepuścić tylko B1, B2 albo design-review po oknie
+weta. B3, approve-for-implementation, B4 i B5 zawsze czekają na człowieka.
+
+- **Kto zmienia plik:** tylko człowiek, decyzją typu chronionego `policy.gates` w Skrzynce.
+  - `pdi-records gate-policy propose PLIK` otwiera pozycję z nową wersją.
+  - `pdi-records gate-policy check [PLIK]` sprawdza plik.
+  - Każda wersja ma skrót SHA-256 pliku z LF, a historia leży w `gate-policy-history.jsonl`.
+  - Propozycja przygotowana na starszej wersji nie przejdzie.
+  - Włączyć reguły (`mode: active`) nie da się podmianą pliku; to osobna decyzja z pomiaru cienia.
+- **Kiedy reguła przepuszcza (werdykt):** czysta funkcja nad bramką, oceną `tf risk` i repozytorium; te same wyniki
+  daje 17 przypadków kontraktu (`contract/fixtures/gate-policy/cases.json`). Werdykt jest domyślnie zamknięty: do
+  człowieka idzie każda prośba, która ma choć jedną z tych cech:
+  - brak oceny albo ocena bez `base`;
+  - poziom albo pozycja `high`;
+  - kategoria z listy suity (auth, payments, schema, deploy, spec, tests-weakened) albo z `exclude_categories` reguły;
+  - repozytorium spoza `repos`.
+- **Sprawdzenie reguł:** każda reguła musi zostawić u człowieka swoje przykłady `must_stay_human` i stały zestaw suity
+  (`SUITE_MUST_STAY_HUMAN`).
+- **Cień:** przy każdym `gate.requested` skrzynka zapisuje werdykt każdej reguły w pozycji (`policy_shadow`), bez wpływu
+  na bramkę. Dotyczy to także reguł włączonych, bo przejście po oknie weta przychodzi w kroku 4. Werdykt widać na
+  stronie bramki i karcie Skrzynki.
+- **Pomiar i włączenie:** strona **Flow** (sekcja „Gate policy”), `pdi-stats` i narzędzie MCP `gate_policy_report`
+  pokazują, ile próśb reguła przepuściłaby i jak zdecydował człowiek. Gdy ostatnie 30 rozstrzygniętych takich bramek
+  to co najmniej 95% zatwierdzeń bez żadnego odrzucenia (progi `autonomy.lower_when`), pdi proponuje włączenie reguły
+  (`pdi-records gate-policy propose-activations`, narzędzie `propose_gate_policy_activations`).
+
 ### Przegląd przebiegów (AN9)
 
 Raz w miesiącu zespół czyta małą próbkę zmian, w których coś poszło źle, i zapisuje do każdej krótką notatkę.

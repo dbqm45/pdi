@@ -125,3 +125,23 @@ def test_risk_outcome_lines_per_gate_and_level() -> None:
         "  B2: niskie 3, zatrzymała 1 (progi obniżenia spełnione)",
         "  B3 [zawsze człowiek]: wysokie 3, zatrzymała 1",
     ]
+
+
+def test_gate_policy_lines_per_rule() -> None:
+    from pdi.stats import _gate_policy_lines
+
+    assert _gate_policy_lines({"version": None, "rules": []}) == [
+        "Polityka bramek (DV2): brak pliku, każda bramka idzie do człowieka"
+    ]
+    assert _gate_policy_lines({"error": "zły plik", "version": None, "rules": []}) == [
+        "Polityka bramek (DV2): plik niepoprawny — zły plik"
+    ]
+    row = {"id": "low-risk-intent", "gates": ["B1", "B2"], "levels": ["low"], "mode": "shadow", "shadow_passes": 31,
+           "measured": 30, "approved": 30, "rejected": 0, "ready_to_activate": True}  # fmt: skip
+    report = {"version": "c" * 64, "decision": "DEC-57", "rules": [row, {**row, "id": "on", "mode": "active"}]}
+    assert _gate_policy_lines(report) == [
+        f"Polityka bramek (DV2, wersja {'c' * 12}, DEC-57; reguły w cieniu):",
+        "  low-risk-intent (B1, B2; low): przepuściłaby 31, z ostatnich 30 rozstrzygniętych zatwierdzono 30, "
+        "odrzucono 0 — gotowa do włączenia",
+        "  on (B1, B2; low): przepuściłaby 31, z ostatnich 30 rozstrzygniętych zatwierdzono 30, odrzucono 0 — włączona",
+    ]

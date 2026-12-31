@@ -6,7 +6,9 @@ Co trafia do skrzynki: `gate.requested` z tf i ci_for_sdlc, `readiness.changed: 
 (`pdi.impact`). Każde zdarzenie aktualizuje też stan zmiany (`pdi.changes`, reguły w `pdi.flow`). Decyzja na bramce
 zapisuje się w rejestrze, przesuwa stan, zostawia `gate.decided` w `outbox/` i uruchamia następną fazę tf
 (`pdi.dispatch`). Propozycje zmiany poziomu autonomii (A3, `pdi.autonomy`) też są pozycjami skrzynki; zatwierdzenie
-zmienia politykę `autonomy.yaml`. `decision.recorded` z ci_for_sdlc (A2b, kontrakt 0.7.0) nie tworzy pozycji: to
+zmienia politykę `autonomy.yaml`. Tak samo propozycje zmiany polityki bramek (DV2 część 2, `pdi.gate_policy`):
+zatwierdzenie zmienia `gate-policy.yaml`, a przy każdej prośbie o bramkę skrzynka zapisuje werdykt reguł w cieniu
+(`policy_shadow`), bez wpływu na bramkę. `decision.recorded` z ci_for_sdlc (A2b, kontrakt 0.7.0) nie tworzy pozycji: to
 decyzja już podjęta u nadawcy, więc trafia wprost do rejestru (licznik akceptacji z A3 ją liczy). Przebiegi agentów
 (`run.started` / `run.progress` / `run.finished` z tf, kontrakt 0.15.0) też nie tworzą pozycji: trafiają do
 `agent-runs/` (`pdi.runs`) dla tablicy DI Team. Wyniki testów (`tests.completed` z DI Quality, kontrakt 0.28.0)
@@ -42,6 +44,7 @@ from pdi import (
     escalate,
     flow,
     forecast,
+    gate_policy,
     guardian,
     impact,
     incidents,
@@ -103,6 +106,7 @@ _DECISION_KIND = {
     "process": "process",
     "value": "process",
     "incident": "technical",
+    gate_policy.KIND: "process",
 }
 # Typ decyzji (kontrakt 0.5.0) nadawany przez skrzynkę, gdy szkic go nie podaje; bramki: zob. _decision_type.
 _DECISION_TYPE = {
@@ -113,6 +117,7 @@ _DECISION_TYPE = {
     "value": value.BASELINE_TYPE,
     "incident": incidents.RESPONSE_TYPE,
     guardian.KIND: guardian.DECISION_TYPE,
+    gate_policy.KIND: gate_policy.DECISION_TYPE,
 }
 
 
@@ -289,6 +294,12 @@ class Inbox:
         ):  # 0.19.0 (N2), risk: 0.20.0 (DV2, doradcza ocena ryzyka zmiany)
             if key in payload:
                 item[key] = payload[key]
+        try:  # DV2 część 2, krok 3: werdykt reguł w cieniu, bez wpływu na bramkę
+            shadow = gate_policy.shadow(gate_policy.load(self.registry), gate, payload.get("risk"), payload.get("repo"))
+        except gate_policy.InvalidPolicy as e:
+            shadow = {"error": str(e)}
+        if shadow is not None:
+            item["policy_shadow"] = shadow
         if missing:
             item["summary"] += f" (poza kolejnością: brak {', '.join(missing)})"
         # Sygnał dla człowieka na „approve-for-implementation” (Z7b-1a, DZ7): cele się zmieniły od B3.
@@ -906,6 +917,60 @@ class Inbox:
             created.append({**item, **({"warning": warning} if warning else {})})
         return created
 
+    # --- polityka bramek (DV2 część 2) ---
+
+    def gate_policy_report(self) -> dict[str, Any]:
+        """Polityka bramek i pomiar cienia każdej reguły (`pdi.gate_policy.report`)."""
+        return gate_policy.report(self.registry, self.items(status=None))
+
+    def propose_gate_policy(self, text: str) -> Item:
+        """Pozycja „przyjąć nową wersję polityki bramek?” z tekstu YAML; decyduje człowiek (`policy.gates`)."""
+        try:
+            proposal = gate_policy.replacement(self.registry, text)
+        except gate_policy.InvalidPolicy as e:
+            raise InvalidDecision(str(e)) from e
+        digest = gate_policy.version_of(json.dumps(proposal["policy"], sort_keys=True))[:8]
+        return self._open_gate_policy(proposal, f"gate-policy-{{day}}-{digest}")
+
+    def propose_gate_policy_activations(self) -> list[Item]:
+        """Pozycje „włączyć regułę X?” dla reguł, które w cieniu spełniają progi decyzji 5."""
+        try:
+            found = gate_policy.activation_proposals(self.registry, self.items(status=None))
+        except gate_policy.InvalidPolicy as e:
+            raise InvalidDecision(str(e)) from e
+        created: list[Item] = []
+        for proposal in found:
+            try:
+                created.append(self._open_gate_policy(proposal, f"gate-policy-activate-{proposal['rule']}-{{day}}"))
+            except InvalidDecision:
+                break  # najwyżej jedna otwarta propozycja polityki naraz: każda zmienia ten sam plik
+        return created
+
+    def _open_gate_policy(self, proposal: dict[str, Any], pattern: str) -> Item:
+        waiting_item = next((i for i in self.items() if i["kind"] == gate_policy.KIND), None)
+        if waiting_item is not None:
+            raise InvalidDecision(
+                f"Propozycja polityki bramek {waiting_item['id']} czeka na decyzję — najpierw ją rozstrzygnij."
+            )
+        at = _iso(self.registry.now())
+        item: Item = {
+            "id": pattern.format(day=at[:10].replace("-", "")),
+            "kind": gate_policy.KIND,
+            "status": "open",
+            "change": None,
+            "source": "pdi",
+            "release": None,
+            "received_at": at,
+            **proposal,
+        }
+        self._dir.mkdir(parents=True, exist_ok=True)
+        try:
+            self._write(item, overwrite=False)
+        except FileExistsError as e:
+            raise InvalidDecision(f"Pozycja {item['id']} już jest w skrzynce.") from e
+        warning = self.registry.commit([self._path(item["id"])], f"inbox {item['id']}: {item['summary'][:60]}")
+        return {**item, **({"warning": warning} if warning else {})}
+
     # --- pomiar wartości (AN3) ---
 
     def value_report(self, project: str | None = None, *, now: datetime | None = None) -> dict[str, Any]:
@@ -1145,6 +1210,15 @@ class Inbox:
                 incident_record = self.incidents.get(item["incident"])
             except incidents.IncidentNotFound as e:
                 raise InvalidDecision(str(e)) from e
+        if item["kind"] == gate_policy.KIND:
+            if outcome not in gate_policy.OUTCOMES:
+                raise InvalidDecision(
+                    f"Propozycja polityki bramek wymaga outcome: {' albo '.join(gate_policy.OUTCOMES)}."
+                )
+            if draft.get("automation"):
+                raise InvalidDecision(
+                    "Politykę bramek zmienia człowiek (policy.gates, typ chroniony) — bez pola automation."
+                )
         if item["kind"] == guardian.KIND and outcome not in guardian.OUTCOMES:
             raise InvalidDecision(f"Przegląd podstawy decyzji wymaga outcome: {' albo '.join(guardian.OUTCOMES)}.")
         if item["kind"] == guardian.KIND and accuracy not in guardian.ACCURACY:
@@ -1161,6 +1235,11 @@ class Inbox:
             checked = _checked_answers(item, draft["answers"])
             draft = {k: v for k, v in draft.items() if k != "answers"} | ({"answers": checked} if checked else {})
         new_policy = None
+        if item["kind"] == gate_policy.KIND and outcome == "approved":
+            try:  # najpierw sprawdzenie (wersja bazowa, schemat, przykłady), żeby nie zapisać decyzji bez polityki
+                gate_policy.policy_after(self.registry, item, decision="DEC-0", at=_iso(self.registry.now()))
+            except gate_policy.InvalidPolicy as e:
+                raise InvalidDecision(str(e)) from e
         if item["kind"] == "autonomy" and outcome == "approved":
             try:  # najpierw sprawdzenie polityki, żeby nie zapisać decyzji, której kontrakt nie przyjmie
                 new_policy = autonomy.policy_after(self.registry, item)
@@ -1196,6 +1275,8 @@ class Inbox:
             extra = {"evidence": [*(draft.get("evidence") or []), process.evidence(item)]}
         if item["kind"] == "value":
             extra = {"evidence": [*(draft.get("evidence") or []), value.evidence(item["measurement"])]}
+        if item["kind"] == gate_policy.KIND:
+            extra = {"evidence": [*(draft.get("evidence") or []), gate_policy.evidence(item)]}
         if incident_record is not None:
             extra = {
                 "evidence": [*(draft.get("evidence") or []), *incidents.evidence(item, incident_record)],
@@ -1215,6 +1296,8 @@ class Inbox:
             decision_type = value.BASELINE_TYPE
         if item["kind"] == "incident":
             decision_type = incidents.RESPONSE_TYPE
+        if item["kind"] == gate_policy.KIND:
+            decision_type = gate_policy.DECISION_TYPE
         record = {
             **draft,
             **extra,
@@ -1278,6 +1361,19 @@ class Inbox:
             _, incident_path = self.incidents.set_response(item["incident"], outcome, decision["id"])
             touched.append(incident_path)
             result["incident"] = item["incident"]
+        if item["kind"] == gate_policy.KIND and outcome == "approved":
+            loaded = gate_policy.load(self.registry)
+            document, text = gate_policy.policy_after(self.registry, item, decision=decision["id"], at=at)
+            touched += gate_policy.write_policy(
+                self.registry,
+                text,
+                before=loaded["version"] if loaded else None,
+                decision=decision["id"],
+                at=at,
+                by=str(draft.get("decided_by") or ""),
+                item=item,
+            )
+            result["gate_policy"] = document
         if new_policy is not None:
             touched.append(autonomy.write_policy(self.registry, new_policy, decision=decision["id"], at=at))
             result["policy"] = new_policy
@@ -1674,6 +1770,9 @@ def _tags(item: Item, gate: str, outcome: str | None) -> list[str]:
         return ["incident", f"incident:{outcome}", f"incydent:{item['incident']}", f"severity:{item['severity']}"]
     if item["kind"] == guardian.KIND:
         return ["guardian", f"guardian:{outcome}", f"decyzja:{item['decision']}"]
+    if item["kind"] == gate_policy.KIND:
+        rule = [f"regula:{item['rule']}"] if item.get("rule") else []
+        return ["gate-policy", f"gate-policy:{outcome}", f"gate-policy:{item.get('action')}", *rule]
     if item["kind"] == "problem":
         return ["metric-breached", f"problem:{outcome}", f"metric:{item['metric']['metric']}"]
     if item["kind"] != "gate":

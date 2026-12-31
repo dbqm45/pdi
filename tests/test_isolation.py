@@ -322,6 +322,8 @@ MCP_TOOLS: dict[str, dict[str, Any]] = {
     "flow_quality": {},
     "process_report": {},
     "risk_outcomes_report": {},
+    "gate_policy_report": {},
+    "propose_gate_policy_activations": {},
     "propose_process_changes": {},
     "value_report": {},
     "propose_value_baseline": {},

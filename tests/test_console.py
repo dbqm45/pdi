@@ -19,8 +19,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
-from pdi import console, dispatch_local
+from pdi import console, contract, dispatch_local
 from pdi.inbox import Inbox
 from pdi.registry import Registry
 
@@ -1181,6 +1182,63 @@ def test_flow_page_without_gate_items_says_so_for_risk(registry: Registry) -> No
         server.shutdown()
     section = body.decode("utf-8").split("Risk and gate outcome", 1)[1].split("<h2>", 1)[0]
     assert "No risk assessments yet." in section and "no gate items in the inbox yet" in section
+
+
+def _gate_policy_file(registry: Registry) -> None:
+    policy = json.loads((contract.CONTRACT_DIR / "examples" / "gate-policy.json").read_text("utf-8"))
+    policy["rules"] = policy["rules"][:1]
+    (registry.root / "gate-policy.yaml").write_text(yaml.safe_dump(policy, sort_keys=False), encoding="utf-8")
+
+
+def test_flow_page_shows_the_gate_policy_rules_in_shadow(registry: Registry) -> None:
+    """DV2 część 2, krok 3: reguły polityki i ich pomiar w cieniu; bez pliku zdanie, jak ją zaproponować."""
+    server, url = _serve_at(console.Deps(registry, checkout=None))
+    try:
+        empty = _get(f"{url}/flow?t={TOKEN}")[1].decode("utf-8").split("<h2>Gate policy</h2>", 1)[1]
+        _write_change(registry, "CHG-7", waiting=["B1"])
+        item = _write_inbox_gate(registry, item_id="evt-gp-1", change="CHG-7", gate="B1")
+        verdict = {"rule": "low-risk-intent", "mode": "shadow", "verdict": "pass", "veto_window": "PT4H"}
+        item.update(status="decided", outcome="approved", policy_shadow={"version": "a" * 64, "rules": [verdict]})
+        (registry.root / "inbox" / "evt-gp-1.yaml").write_text(json.dumps(item), encoding="utf-8")
+        _gate_policy_file(registry)
+        page = _get(f"{url}/flow?t={TOKEN}")[1].decode("utf-8")
+    finally:
+        server.shutdown()
+    assert "No policy yet" in empty.split("<h2>", 1)[0]
+    section = page.split("<h2>Gate policy</h2>", 1)[1].split("<h2>", 1)[0]
+    row = section.split("<code>low-risk-intent</code>", 1)[1].split("</tr>", 1)[0]
+    assert "<td>B1, B2</td>" in row and "<td>1</td>" in row and "1: 1 approved" in row and "shadow" in row
+    assert "decision DEC-57" in section
+
+
+def test_gate_page_shows_what_each_rule_would_do(registry: Registry) -> None:
+    _write_change(registry, "CHG-1", waiting=["B2"])
+    item = _write_inbox_gate(registry)
+    rules = [
+        {"rule": "low-risk-intent", "mode": "shadow", "verdict": "pass", "veto_window": "PT4H"},
+        {"rule": "shop-design-review", "mode": "active", "verdict": "human", "veto_window": "P1D"},
+    ]
+    item["policy_shadow"] = {"version": "b" * 64, "rules": rules}
+    (registry.root / "inbox" / "evt-1.yaml").write_text(json.dumps(item), encoding="utf-8")
+
+    status, page, _ = _gate_page(registry, f"/gate/evt-1?t={TOKEN}")
+
+    assert status == 200 and "Gate policy, in shadow" in page
+    assert "would pass" in page and "after a veto window of PT4H" in page and "keeps it with a person" in page
+    assert "on, still in shadow until pass-through ships" in page
+
+
+def test_gate_policy_proposal_shows_the_rules_and_the_file(registry: Registry) -> None:
+    inbox = Inbox(registry)
+    policy = json.loads((contract.CONTRACT_DIR / "examples" / "gate-policy.json").read_text("utf-8"))
+    body = {k: v for k, v in policy.items() if k not in ("decision", "updated_at")}
+    body["rules"] = body["rules"][:1]
+    item = inbox.propose_gate_policy(yaml.safe_dump(body, sort_keys=False))
+
+    status, page, _ = _gate_page(registry, f"/gate/{item['id']}?t={TOKEN}")
+
+    assert status == 200 and "Gate policy" in page and "replaces the policy file" in page
+    assert "<code>low-risk-intent</code>" in page and "The file after approval" in page and "PT4H" in page
 
 
 # --- kontrakt 0.21.0: zgoda przypięta do wersji artefaktu (artifact_sha256 z gate.requested) ---
