@@ -51,6 +51,12 @@ Bramki z `src/pdi/flow.py`. Kolumna „odwracalność” decyduje o terminie (§
 Stan na 2026-11-22: prośby o B4 i B5 nie przychodzą z fabryki (zgłasza tylko B1–B3 i `design-review`), więc te
 dwie bramki są dziś decyzją wpisywaną ręcznie w skrzynce.
 
+Od 2027-01-01 (DV2 część 2) B1, B2 i design-review może przepuścić reguła z polityki bramek (`gate-policy.yaml`
+w rejestrze), przyjęta decyzją człowieka (typ chroniony `policy.gates`) i włączona osobną decyzją po pomiarze
+w cieniu. Bramka czeka wtedy do końca okna weta; zatwierdzający z tej tabeli może do tego czasu zatwierdzić albo
+zatrzymać ją jak zwykle, a weto zawiesza regułę dla bramki i repozytorium. Termin z §4 i eskalacja z §5 nie
+zmieniają się. Pozostałych bramek z tej tabeli żadna reguła nie przepuści.
+
 ## 4. Terminy
 
 Terminy są wewnętrzne (to nie SLA wobec klienta). Liczone w dniach roboczych od chwili, gdy prośba trafiła do
@@ -264,5 +270,15 @@ dotyczą pojedynczego typu decyzji (3 → 0). Odpowiedniość, bez nowej decyzji
 | L1 | rekomenduje | 3 | rekomendacja w skrzynce, decyduje człowiek |
 | L2 | przygotowuje akcję, zatwierdzenie | 3 | szkic decyzji (drafts), zatwierdza człowiek |
 | L3 | wykonuje ograniczone akcje według polityki | 2 albo 1 | automat z wetem albo z logiem, dla typu decyzji |
-| L4 | autonomicznie realizuje proces, człowiek przy wyjątkach | 1 dla wielu typów naraz | dotyczy całej zmiany: polityka „jaka zmiana, jakie bramki” (DV2 część 2, po danych) |
+| L4 | autonomicznie realizuje proces, człowiek przy wyjątkach | 2 dla wielu bramek naraz | dotyczy całej zmiany: polityka „jaka zmiana, jakie bramki” (DV2 część 2, niżej) |
 | L5 | koordynuje proces end-to-end | — | poza zakresem: typy chronione nigdy nie schodzą poniżej 3 (§2) |
+
+**L4 w praktyce (DV2 część 2, od 2027-01-01):** polityka bramek
+([`plan-dv2-polityka-bramek.md`](plan-dv2-polityka-bramek.md)) obniża B1, B2 i design-review do poziomu 2 (automat
+z wetem) dla zmian, które reguła opisuje: ocena `tf risk` na poziomie, który reguła dopuszcza (nigdy `high`),
+bez kategorii „zawsze człowiek” (auth, payments, schema, deploy, spec, tests-weakened) i bez pytań do człowieka,
+opcjonalnie tylko w wybranych repozytoriach. Poziomu 1 (bez weta)
+polityka nie daje, a B3, approve-for-implementation, B4 i B5 zostają na poziomie 3. To więc węższe L4 niż w opisie:
+człowiek nie zatwierdza łatwych bramek niskiego ryzyka, ale może je zatrzymać, a o planie i wydaniu decyduje zawsze.
+Regułę przyjmuje człowiek decyzją `policy.gates`, włącza osobną decyzją po pomiarze w cieniu (progi `lower_when`:
+30 werdyktów, 95%), a weto albo notatka „agent powinien był zapytać” (AN10) ją zawiesza.

@@ -465,12 +465,12 @@ kara: konsola nie każe czekać przed zatwierdzeniem. Kontrakt bez zmian (0.42.0
 decyzje, zatwierdzenia, prośby o zmiany, odrzucenia, pieczątki (AN8), otwarte pozycje, kategorie ocen i to, czy
 ostatnie 30 decyzji spełnia progi obniżenia poziomu z kontraktu (`autonomy.lower_when`: ≥ 95% zatwierdzonych, żadna
 odrzucona), a miesiąc po miesiącu rozkład poziomów. Widać to na stronie **Flow** („Risk and gate outcome”),
-w `pdi-stats` i w narzędziu MCP `risk_outcomes_report`. Polityką mogą kiedyś być objęte tylko B1, B2 i
-design-review; reszta ma „always a person”. To dane do decyzji o polityce, nie reguła: każda zmiana dalej przechodzi
-przez wszystkie bramki. Per bramka, poziom i miesiąc, nigdy per osoba. Plan:
+w `pdi-stats` i w narzędziu MCP `risk_outcomes_report`. Polityką mogą być objęte tylko B1, B2 i design-review;
+reszta ma „always a person”. To dane do decyzji o polityce (niżej), nie reguła. Per bramka, poziom i miesiąc, nigdy
+per osoba. Plan:
 [`docs/plan-dv2-polityka-bramek.md`](docs/plan-dv2-polityka-bramek.md).
 
-### Polityka bramek (DV2 część 2, kroki 3–4)
+### Polityka bramek (DV2 część 2, kroki 3–5)
 
 `pdi.gate_policy` czyta politykę bramek organizacji, `gate-policy.yaml` w rejestrze (kontrakt 0.48.0,
 `contract/gate-policy.schema.json`). Reguła może przepuścić tylko B1, B2 albo design-review po oknie
@@ -515,6 +515,13 @@ weta. B3, approve-for-implementation, B4 i B5 zawsze czekają na człowieka.
   się od nowa. Raport (Flow, `pdi-stats`, `gate_policy_report`) pokazuje przejścia, weta, bramki w oknie weta,
   odwołane przejścia i zawieszenia; decyzje reguły nie wchodzą do pomiaru cienia, a M1 na stronie Value liczy je jako
   decyzje automatu.
+- **Do fabryki (krok 5):** uruchomienie następnej fazy po przejściu regułą niesie wejście `policy`
+  (`{rule, version, veto_until}`, jak `gate.decided.policy`; także w trybie lokalnym jako `--policy` i przy
+  ponowieniu), a skrzynka sesji (`pdi-records inbox`, `GET /api/v1/inbox`) podaje przy takiej decyzji `automation`.
+  tf od 25.53.0 zapisuje to w `decisions.md` zmiany; szablon fazy sprzed 0.48.0 dostaje fazę bez reguły,
+  z ostrzeżeniem.
+- **Zasada:** bramki nie zatwierdza agent (DI4 bez zmian). Przepuszcza ją reguła przyjęta decyzją człowieka,
+  z oknem weta, i tylko na B1, B2 albo design-review (dopisek do decyzji DV2 w `docs/decyzje.md`).
 
 ### Przegląd przebiegów (AN9)
 

@@ -1,7 +1,7 @@
 # DV2 część 2: polityka „jaka zmiana, jakie bramki”: plan
 
-Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki 1–3 zrobione 2026-12-31, krok 4 2027-01-01,
-krok 5 2027-01-01, następny krok 6.
+Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki 1–3 zrobione 2026-12-31, kroki 4–6 2027-01-01.
+Plan zamknięty; zostają punkty z „Otwarte”.
 Źródło: wiersz DV2 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) (§3d) i akapit „DV2 część 2 — polityka jako plik”, decyzja DV2
 w [`decyzje.md`](decyzje.md) („każda zmiana dalej przechodzi przez wszystkie bramki; polityka, gdy będzie rozkład
@@ -163,6 +163,11 @@ Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`
    (`pdi-records inbox`, `GET /api/v1/inbox`).
 6. **Dokumentacja:** instrukcja użytkownika pdi (polityka, cień, weto), `16-operating-model.md` §13 (L4), wiersz
    DV2, decyzja DV2 z dopiskiem (decyzja 3), ten plan.
+   **Zrobione 2027-01-01:** instrukcja użytkownika („Od czego zacząć”, zasada „bramki nie przepuszcza agent”, zapis
+   w `decisions.md` fabryki, usunięte zdania o kroku, który już jest), README (krok 5, zasada), `16-operating-model.md`
+   (§3: które bramki reguła może przepuścić; §13: L4 = poziom 2 dla B1, B2 i design-review, bez poziomu 1),
+   `decyzje.md` (dopisek do DV2 i odesłanie w OM1), `plan-budowy-suity.md` (DV2 część 2 zrobiona, pytanie 12
+   rozstrzygnięte). Do doprecyzowania w kontrakcie 0.48.x: opis „nowego `gate.decided`” po wecie (krok 4).
 
 Kolejność: 1 pierwszy i niezależny od decyzji. 2 przed 3 i 5, 3 przed 4. Kroki 4 i 5 mogą iść równolegle.
 
