@@ -500,6 +500,8 @@ Stan 2026-11-24: **DV4 zrobione** w pdi ([plan](plan-dv4-gdzie-zmiana-czeka.md))
 
 **DV2 część 1 zrobiona** (decyzja DV2 w [`decyzje.md`](decyzje.md): na razie tylko ocena): kontrakt 0.20.0 (di-contract #9, `risk` w `gate.requested`), tf wysyła ocenę `tf risk` liczoną bez artefaktów zmiany, pdi zapisuje ją w pozycji bramki i pokazuje w skrzynce i w „Przepływie”. Część 2 (polityka bramek według ryzyka) — po danych, razem z N1. Plan części 2: [`plan-dv2-polityka-bramek.md`](plan-dv2-polityka-bramek.md) (2026-12-31, decyzje przyjęte z rekomendacjami).
 
+**DV2 część 2 zrobiona 2027-01-01** (dopisek do decyzji DV2 w [`decyzje.md`](decyzje.md)): raport „ryzyko a wynik bramki” (`dbqm45/pdi#399`), kontrakt 0.48.0 z `gate-policy.schema.json` i `policy` w `gate.decided` (`dbqm45/di-contract#232`), polityka w cieniu z decyzją `policy.gates` (`dbqm45/pdi#400`), reguły włączone z oknem weta i bezpiecznikami (`#401`), reguła w `decisions.md` fabryki (`dbqm45/tf#592`, tf 25.53.0; pdi wysyła ją w `#402`). Reguła może przepuścić tylko B1, B2 i design-review, po oknie weta; B3–B5 zostają u człowieka. Inaczej niż w pierwotnym opisie: politykę zmienia decyzja w Skrzynce zamiast PR (rejestr nie ma przepływu PR), a `tf risk` nie liczy jeszcze złożoności, zasięgu zależności ani historii (otwarte w planie).
+
 Kolejność rekomendowana: **DV4 → DV1 → DV2** (pierwsze dwa na danych, które już są; DV2 domyka AN7), potem DV3,
 DV7, DV6, DV5; DV8 po decyzji o DI Quality.
 
@@ -607,7 +609,7 @@ Odpowiedzi na 1–4 są potrzebne przed etapem 2; pozostałe przed krokiem, któ
 | 9 | D-P4: kto zatwierdza bramki B1–B5 i w jakim SLA | **rozstrzygnięte 2026-11-22 (OM1)**: właściciel, bez zastępcy, terminy ze szkicu ([16-operating-model.md](16-operating-model.md)) | — |
 | 10 | Nazwy repo: czy stare się zmieniają; czy nowe dostają prefiks `di-` (lista w §2) | **stare zostają; nowe z prefiksem `di-`** | zakładanie repo |
 | 11 | Kolejność wobec planu programu: fala 1 tamtego planu to Model Gateway i AI Registry; ten plan stawia przed nimi kontrakt, tożsamość, „Now” i kanał | **najpierw to, co łączy istniejące aplikacje** (ten plan), potem bramka modeli; do potwierdzenia, bo zmienia to kolejność fal | §7 |
-| 12 | Autonomia procesu (§3c, AN7): kiedy cała zmiana może przejść bez bramek B1–B3; mapowanie poziomów L0–L5 z opisu AI Native IT na poziomy 3→0 (DA1) | **częściowo 2026-12-07**: mapowanie L0–L5 ↔ DA1 w [16-operating-model.md §13](16-operating-model.md) (L3 = poziom 2 albo 1 dla typu decyzji, L4 = polityka całej zmiany, L5 poza zakresem); kiedy cała zmiana przechodzi bez bramek, rozstrzyga DV2 część 2 po danych; do tego czasu każda zmiana przechodzi przez bramki | DV2 część 2 |
+| 12 | Autonomia procesu (§3c, AN7): kiedy cała zmiana może przejść bez bramek B1–B3; mapowanie poziomów L0–L5 z opisu AI Native IT na poziomy 3→0 (DA1) | **rozstrzygnięte 2027-01-01**: mapowanie L0–L5 ↔ DA1 w [16-operating-model.md §13](16-operating-model.md) (2026-12-07); DV2 część 2: B1, B2 i design-review zmiany, którą opisuje włączona reguła polityki bramek, przechodzą po oknie weta (poziom 2); B3 nigdy bez człowieka | DV2 część 2 |
 | 13 | Zakres suity: tylko delivery czy całe IT (§3c) | **rozstrzygnięte 2026-11-23 (DS1): tylko delivery**; opcja całego IT zapisana w §3c do rozważenia po zakończeniu planu | — |
 
 ## 7. Różnice wobec planu programu
@@ -813,7 +815,7 @@ zewnętrzne) **[serwer]**; (c) wdrożenie na test po merge'u i prod po zatwierdz
   sekret klienta z `suite-secrets.sh` (`dbqm45/di-deploy#12`). Token dla osoby w tf bez skryptu zrobiony 2026-12-08
   (`tf login`, S4, niżej). Suita działa na serwerze od 2026-12-08 (8.1); zostaje połączenie z tf tam (8.1, punkt 2). Bez `PDI_URL` tf dalej czyta lokalnie `pdi-records inbox`
   (`dbqm45/pdi#269`, `dbqm45/tf#491`).
-- AN2 incydenty (CFR, MTTR; G8 rozstrzygnięte, DO7), AN3 baseline wartości (zrobione 2026-12-19), AN8 zmęczenie zatwierdzaniem (zrobione 2026-12-21), AN9 analiza błędów na przebiegach (zrobione 2026-12-22), AN10 pytania, których agent nie zadał (zrobione 2026-12-29), AN11 jakość wyszukiwania decyzji (zrobione 2026-12-30), AN12 źródła i odrzucone decyzje w DI Definition (zrobione 2026-12-30); DV2 część 2 (polityka bramek wg ryzyka, po danych);
+- AN2 incydenty (CFR, MTTR; G8 rozstrzygnięte, DO7), AN3 baseline wartości (zrobione 2026-12-19), AN8 zmęczenie zatwierdzaniem (zrobione 2026-12-21), AN9 analiza błędów na przebiegach (zrobione 2026-12-22), AN10 pytania, których agent nie zadał (zrobione 2026-12-29), AN11 jakość wyszukiwania decyzji (zrobione 2026-12-30), AN12 źródła i odrzucone decyzje w DI Definition (zrobione 2026-12-30); DV2 część 2 (polityka bramek wg ryzyka, zrobione 2027-01-01);
   DV8 (wyniki testów z DI Quality są od 2026-12-01: `tests.completed`, `dbqm45/pdi#243`); blokowanie bramki złym wynikiem testów — po zebraniu danych **[decyzja]**. AN5 zamknięte
   2026-12-06 (procedura, treść z zewnątrz jako dane w promptach, przypadek C2 z fałszywym źródłem-decyzją,
   `dbqm45/ci_for_sdlc#167`). AN4 w pdi zrobione 2026-12-06 (`#261`): katalog usług organizacji w

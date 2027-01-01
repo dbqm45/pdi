@@ -1224,18 +1224,31 @@ zapadło, ile zatwierdzeń, próśb o zmiany i odrzuceń, ile zatwierdzeń było
 kategorie ryzyka padały najczęściej. Prośby bez oceny (starsze albo spoza fabryki) mają „no assessment”. Pod tabelą
 jest rozkład miesiąc po miesiącu: decyzje i zatrzymania na każdy poziom.
 
-Kolumna „Rule” mówi, czy bramkę przy tym poziomie ryzyka można by kiedyś oddać regule: „thresholds met”, gdy
-ostatnie 30 decyzji to co najmniej 95% zatwierdzeń i żadnego odrzucenia, „not yet” w przeciwnym razie. Dotyczy to
-tylko B1, B2 i design-review; pozostałe bramki mają „always a person”. Na razie to tylko dane: każda zmiana dalej
-przechodzi przez wszystkie bramki, a o tym, czy jakaś reguła powstanie, zdecydujesz w Skrzynce, gdy pdi dostanie
-politykę bramek. Liczby są per bramka, nigdy per osoba. Te same dane są w `pdi-stats` i w narzędziu
-`risk_outcomes_report`.
+Kolumna „Rule” mówi, czy bramkę przy tym poziomie ryzyka można oddać regule: „thresholds met”, gdy ostatnie 30
+decyzji to co najmniej 95% zatwierdzeń i żadnego odrzucenia, „not yet” w przeciwnym razie. Dotyczy to tylko B1, B2
+i design-review; pozostałe bramki mają „always a person”. Sama tabela niczego nie zmienia: regułę zapisujesz
+w polityce bramek (niżej) i włączasz osobną decyzją. Liczby są per bramka, nigdy per osoba. Te same dane są
+w `pdi-stats` i w narzędziu `risk_outcomes_report`.
 
 ### Polityka bramek
 
 Polityka bramek to plik z regułami w stylu: „B1 i B2 przy niskim ryzyku mogą przejść same po czterech godzinach,
 jeśli nikt ich nie zatrzyma”. Reguła może objąć tylko B1, B2 i design-review. B3, approve-for-implementation, B4
 i B5 zawsze czekają na człowieka.
+
+Bramki nie przepuszcza agent. Przepuszcza ją reguła, którą przyjąłeś decyzją w Skrzynce, a do końca okna weta możesz
+ją zatrzymać. Bez polityki, i dopóki żadna reguła nie jest włączona, każda bramka czeka na Ciebie jak dotąd.
+
+**Od czego zacząć:**
+
+1. Sekcja „Risk and gate outcome” na stronie Flow (wyżej): przy których bramkach i poziomach ryzyka i tak
+   zatwierdzasz prawie wszystko.
+2. Plik polityki z regułą w trybie `shadow`: `gate-policy.yaml` w rejestrze (przykład tej treści w JSON:
+   `contract/examples/gate-policy.json`). Sprawdzasz go poleceniem `pdi-records gate-policy check PLIK`, zgłaszasz
+   poleceniem `pdi-records gate-policy propose PLIK` i zatwierdzasz w Skrzynce.
+3. Cień: reguła tylko zapisuje, co by zrobiła, aż zbierze co najmniej 30 próśb, które by przepuściła.
+4. Włączenie z propozycji pdi, gdy pomiar cienia spełni progi.
+5. Po włączeniu: weto, gdy reguła przepuściłaby coś, czego nie powinna; zawieszona reguła wraca Twoją decyzją.
 
 **Bez wyjątku do człowieka** idzie prośba:
 
@@ -1272,6 +1285,8 @@ i B5 zawsze czekają na człowieka.
     w tym repozytorium.
 - Gdy nikt nie zdecyduje, po końcu okna pdi sprawdza regułę jeszcze raz i zapisuje zatwierdzenie z
   `authority: policy`: w rejestrze widać regułę i wersję polityki, a fabryka dostaje `gate.decided` z tą regułą.
+  Fabryka (tf od 25.53.0) zapisuje ją we wpisie bramki w `changes/CHG-n/decisions.md` (`authority: policy`, reguła,
+  wersja polityki, koniec okna weta), więc w repozytorium widać, że bramkę przepuściła reguła, a nie człowiek.
   Jeśli w oknie polityka się zmieniła albo reguła już nie przepuszcza prośby, bramka zostaje u Ciebie, a strona
   bramki mówi dlaczego.
 - Regułę zawiesza też notatka „agent powinien był zapytać” z przeglądu przebiegów (AN10) przy tej bramce.
@@ -1280,8 +1295,7 @@ i B5 zawsze czekają na człowieka.
 - Sekcja „Gate policy” na stronie Flow pokazuje przy każdej regule, ile bramek przepuściła, ile było wet, ile bramek
   jest w oknie weta i czy reguła jest zawieszona.
 
-Przejście bramki po oknie weta przez włączoną regułę przyjdzie w następnym kroku. Te same dane są w `pdi-stats`
-i w narzędziu `gate_policy_report`.
+Te same dane są w `pdi-stats` i w narzędziu `gate_policy_report`.
 
 ### Inwentarz AI
 
