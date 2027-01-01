@@ -33,6 +33,8 @@ _REF = re.compile(r"^[A-Za-z0-9_./-]{1,200}$")
 Z1_INPUTS = ("decision_text", "answers", "decisions")
 # Kontrakt 0.21.0: skrót zatwierdzonej wersji artefaktu — tf nie zaczyna następnej fazy na zmienionym artefakcie.
 PIN_INPUTS = ("artifact_sha256",)
+# Kontrakt 0.48.0 (krok 5 DV2): reguła polityki bramek, która przepuściła bramkę — tf zapisuje ją w decisions.md.
+POLICY_INPUTS = ("policy",)
 # Górna granica długości jednego wejścia z JSON-em (łączny limit wejść workflow_dispatch jest większy, §4 planu Z1).
 INPUT_MAX = 20_000
 
@@ -107,6 +109,7 @@ def dispatch_phase(
     answers: list[dict[str, str]] | None = None,
     decisions: list[dict[str, Any]] | None = None,
     artifact_sha256: str | None = None,
+    policy: dict[str, str] | None = None,
     runs_dir: Path | None = None,
     spawn: dispatch_local.Spawn | None = None,
     run: dispatch_local.Run | None = None,
@@ -115,7 +118,9 @@ def dispatch_phase(
 
     `source` (PRB) i `problem` (JSON zgłoszenia) idą tylko przy przyjęciu do budowy (F3, faza `intent`); szablon fazy
     bez tych wejść ich nie dostaje. `decision_text`, `answers` (odpowiedzi na pytania bramki) i `decisions` (decyzje
-    zmiany z rejestru) idą tylko, gdy są (Z1); szablon sprzed Z1 dostaje fazę bez nich, z ostrzeżeniem. W trybie
+    zmiany z rejestru) idą tylko, gdy są (Z1); szablon sprzed Z1 dostaje fazę bez nich, z ostrzeżeniem. `policy`
+    (`{rule, version, veto_until}`, jak `gate.decided.policy`) idzie tylko po przejściu bramki regułą polityki bramek
+    (kontrakt 0.48.0); szablon sprzed 0.48.0 dostaje fazę bez niego, z ostrzeżeniem. W trybie
     lokalnym wynik ma `mode: local` i `status: running | failed`, a log przebiegu trafia do `runs_dir`
     (`$PDI_REGISTRY_PATH/runs`).
     """
@@ -143,6 +148,7 @@ def dispatch_phase(
             answers=answers,
             decisions=decisions,
             artifact_sha256=artifact_sha256,
+            policy=policy,
             run=run,
             spawn=spawn,
         )
@@ -183,6 +189,8 @@ def dispatch_phase(
         inputs["decisions"] = _capped(decisions)
     if artifact_sha256:
         inputs["artifact_sha256"] = artifact_sha256
+    if policy:
+        inputs["policy"] = json.dumps(policy, separators=(",", ":"))
     url = f"{API}/repos/{config.repo}/actions/workflows/{config.workflow}/dispatches"
 
     def send(body: dict[str, str]) -> int:
@@ -193,17 +201,24 @@ def dispatch_phase(
 
     try:
         status = send(inputs)
-        # Starszy szablon odrzuca nieznane wejścia (422): najpierw bez skrótu artefaktu (szablon sprzed 0.21.0), potem
-        # bez wejść Z1 (szablon sprzed Z1) — faza rusza, a ostrzeżenie mówi, czego zabrakło.
+        # Starszy szablon odrzuca nieznane wejścia (422): najpierw bez reguły polityki (szablon sprzed 0.48.0), potem
+        # bez skrótu artefaktu (sprzed 0.21.0), potem bez wejść Z1 (sprzed Z1) — faza rusza, a ostrzeżenie mówi,
+        # czego zabrakło.
         dropped: tuple[str, ...] = ()
-        for stage in (PIN_INPUTS, PIN_INPUTS + Z1_INPUTS):
+        for stage in (POLICY_INPUTS, POLICY_INPUTS + PIN_INPUTS, POLICY_INPUTS + PIN_INPUTS + Z1_INPUTS):
             if status != 422 or not set(stage) & set(inputs) or set(stage) <= set(dropped):
                 continue
             dropped = stage
             status = send({k: v for k, v in inputs.items() if k not in stage})
         if dropped and 200 <= status < 300:
             missing = [k for k in dropped if k in inputs]
-            what = "bez decyzji zmiany" if set(Z1_INPUTS) & set(missing) else "bez skrótu zatwierdzonego artefaktu"
+            what = (
+                "bez decyzji zmiany"
+                if set(Z1_INPUTS) & set(missing)
+                else "bez skrótu zatwierdzonego artefaktu"
+                if set(PIN_INPUTS) & set(missing)
+                else "bez reguły polityki bramek"
+            )
             return {
                 **result,
                 "status": "sent",

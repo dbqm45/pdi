@@ -258,3 +258,37 @@ def test_a_template_without_the_hash_input_gets_the_phase_with_a_warning() -> No
     assert len(github.calls) == 2 and "artifact_sha256" not in github.calls[1][2]["inputs"]
     assert github.calls[1][2]["inputs"]["decision_text"] == "x"  # wejścia Z1 zostają
     assert result["status"] == "sent" and "artifact_sha256" in result["warning"]
+
+
+POLICY = {"rule": "low-risk-intent", "version": "cd" * 32, "veto_until": "2026-10-23T13:30:00Z"}
+
+
+def test_a_gate_passed_by_a_policy_rule_sends_the_rule_as_an_input() -> None:
+    """Kontrakt 0.48.0: tf zapisuje w decisions.md regułę i wersję polityki, która przepuściła bramkę (krok 5 DV2)."""
+    github = FakeGitHub()
+
+    result = run(config(), github, policy=POLICY)
+
+    assert json.loads(github.calls[0][2]["inputs"]["policy"]) == POLICY
+    assert result["status"] == "sent" and "warning" not in result
+    run(config(), github)
+    assert "policy" not in github.calls[1][2]["inputs"]
+
+
+class TemplateWithoutPolicy(FakeGitHub):
+    """Szablon sdlc-phase.yml sprzed 0.48.0: zna skrót artefaktu i Z1, nie zna policy."""
+
+    def __call__(self, url: str, headers: dict[str, str], body: bytes) -> int:
+        super().__call__(url, headers, body)
+        return 422 if "policy" in json.loads(body)["inputs"] else 204
+
+
+def test_a_template_without_the_policy_input_gets_the_phase_with_a_warning() -> None:
+    github = TemplateWithoutPolicy()
+
+    result = run(config(), github, artifact_sha256="ab" * 32, decision_text="x", policy=POLICY)
+
+    assert len(github.calls) == 2 and "policy" not in github.calls[1][2]["inputs"]
+    assert github.calls[1][2]["inputs"]["artifact_sha256"] == "ab" * 32  # skrót i Z1 zostają
+    assert github.calls[1][2]["inputs"]["decision_text"] == "x"
+    assert result["status"] == "sent" and "policy" in result["warning"]

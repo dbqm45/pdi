@@ -1700,6 +1700,7 @@ class Inbox:
             answers=self._answers(decision),
             decisions=phase_decisions.linked(self.registry, change, exclude=decision),
             artifact_sha256=artifact_sha256 if outcome == "approved" else None,
+            policy=self._policy(decision) if outcome == "approved" else None,
             runs_dir=self.registry.root / "runs",
             spawn=self._local_spawn,
             run=self._local_run,
@@ -1707,6 +1708,21 @@ class Inbox:
         kept = ("source",) if self._dispatch.local else ("source", "problem")
         extra = {k: run[k] for k in kept if run.get(k)}
         return {**result, "gate": gate, "outcome": outcome, "decision": decision, **extra}
+
+    def _policy(self, decision: str) -> dict[str, str] | None:
+        """Reguła polityki bramek, która przepuściła bramkę (`authority: policy`), w kształcie `gate.decided.policy`.
+
+        Idzie do tf (wejście `policy`), żeby `decisions.md` mówił, która reguła i która wersja polityki zdecydowała
+        (kontrakt 0.48.0, krok 5 DV2); decyzja człowieka nie ma reguły.
+        """
+        try:
+            d = self.registry.get(decision)
+        except DecisionNotFound:
+            return None
+        auto = d.get("automation") or {}
+        if d.get("authority") != "policy" or not all(auto.get(k) for k in ("rule", "policy_version", "veto_until")):
+            return None
+        return {"rule": auto["rule"], "version": auto["policy_version"], "veto_until": auto["veto_until"]}
 
     def _decision_text(self, decision: str) -> str | None:
         """Ustalenie i uzasadnienie decyzji z rejestru — dla `decisions.md` w repo produktu (PRB-3)."""
