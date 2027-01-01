@@ -1,9 +1,9 @@
 # Usunięcie organizacji z suity: plan
 
-Stan: 2027-01-01, decyzje 1–6 przyjęte tego dnia z rekomendacjami; krok 0 (ten dokument) w PR, kroki 1–10 do
-zrobienia. Źródło: etap 2, punkt 3 planu pilota ([`plan-pilot-uzytkownikow.md`](plan-pilot-uzytkownikow.md)):
-„dane organizacji usuwane w każdej aplikacji (trasa administracyjna albo skrypt), z potwierdzeniem; organizacja
-w DI Identity i przestrzeń w DI Release też”.
+Stan: 2027-01-01, decyzje 1–6 przyjęte tego dnia z rekomendacjami (decyzja 2 z odblokowaniem aliasu); krok 0
+(ten dokument) w PR, kroki 1–10 do zrobienia. Źródło: etap 2, punkt 3 planu pilota
+([`plan-pilot-uzytkownikow.md`](plan-pilot-uzytkownikow.md)): „dane organizacji usuwane w każdej aplikacji (trasa
+administracyjna albo skrypt), z potwierdzeniem; organizacja w DI Identity i przestrzeń w DI Release też”.
 
 ## Po co
 
@@ -45,14 +45,19 @@ zainstalowana u firmy, zgoda Atlassiana (Jira), aplikacja Slack w przestrzeni fi
    organizacji; administrator firmy sam jej nie usuwa (może wrócić jako osobna decyzja po pilocie).
 2. **Najpierw blokada w DI Identity, potem aplikacje, na końcu DI Identity.** Kolejność:
    - *zamrożenie* (`org freeze`): DI Identity zdejmuje wszystkich członków i ich role w tej organizacji, wyłącza jej
-     agentów i zapisuje alias jako usunięty na zawsze (własna tabela); `org create` tego aliasu odmawia. Od tej
-     chwili żaden nowy token nie niesie tej organizacji, więc żadna aplikacja jej nie założy. Aplikacje nie prowadzą
-     własnych list usuniętych aliasów;
+     agentów i zapisuje alias jako zablokowany (własna tabela); `org create` tego aliasu odmawia. Od tej chwili
+     żaden nowy token nie niesie tej organizacji, więc żadna aplikacja jej nie założy. Aplikacje nie prowadzą
+     własnych list zablokowanych aliasów;
    - *usunięcie w aplikacjach*: każda usuwa dane i sesje organizacji (sesje żyją do 12 godzin niezależnie od tokenu);
    - *usunięcie w DI Identity* (`org delete`): organizacja w Keycloak z grupami, domenami, dostawcą firmy, zakresem
      modelu i klientami agentów, wiersze we własnych tabelach.
 
-   Alias usuniętej organizacji nie wraca (decyzja jednokierunkowa); firma, która wróci, dostaje nowy alias.
+   Alias usuniętej organizacji zostaje zablokowany, dopóki operator świadomie go nie odblokuje
+   (`org unblock <alias> --confirm <alias>`, dopisane 2027-01-01 na prośbę właściciela: firma z pilota może wrócić
+   w abonamencie pod tą samą nazwą). Odblokować można tylko alias organizacji usuniętej do końca (`org delete`
+   zakończone), nigdy zamrożonej w trakcie usuwania; każde odblokowanie trafia do śladu z datą i operatorem. Po
+   odblokowaniu `org create` zakłada organizację od zera: żadne dane, sesje ani tokeny z poprzedniego okresu nie
+   wracają, bo zostały usunięte. Firma może też wrócić pod nowym aliasem bez odblokowania.
 3. **Osoby**: konto w Keycloak i konta w aplikacjach (DI Release `users`, DI Definition, Sprintdeck `auth.users`)
    usuwane tylko wtedy, gdy osoba nie należy do żadnej innej organizacji; pozostałe tracą tylko członkostwo.
 4. **Organizacji domyślnej nie da się usunąć** (`SUITE_ORGANIZATION` i jej odpowiedniki, organizacja domowa
@@ -68,8 +73,9 @@ zainstalowana u firmy, zgoda Atlassiana (Jira), aplikacja Slack w przestrzeni fi
 ## Kroki (każdy to osobny PR po sygnale właściciela)
 
 0. **Plan** (ten dokument).
-1. **DI Identity**: tabela usuniętych aliasów (migracja), `org freeze <alias>` i `org delete <alias>` w CLI obok
-   `org create`, odmowa `org create` dla usuniętego aliasu i dla organizacji domyślnej; usuwanie własnych wierszy
+1. **DI Identity**: tabela zablokowanych aliasów (migracja), `org freeze <alias>`, `org delete <alias>` i
+   `org unblock <alias>` w CLI obok `org create`, odmowa `org create` dla zablokowanego aliasu i dla organizacji
+   domyślnej, odmowa `org unblock` dla organizacji nieusuniętej do końca; usuwanie własnych wierszy
    (zdarzenia, zaproszenia, wyłączone aplikacje, połączenie z modelem, domeny, uprawnienia agentów, sesje) i kont
    osób bez innej organizacji; testy na Keycloaku. Wydanie i wdrożenie.
 2. **DI Release**: `server/scripts/delete-organization.js`: przestrzeń po `suite_organization`, zdjęcie webhooków
@@ -91,7 +97,8 @@ zainstalowana u firmy, zgoda Atlassiana (Jira), aplikacja Slack w przestrzeni fi
    test pgTAP. Uruchamia ją właściciel w edytorze SQL Supabase, bo serwer nie ma `service_role`.
 9. **di-deploy**: `scripts/delete-organization.sh <alias> [--dry-run | --confirm <alias>]` w kolejności z decyzji 2
    (zamrożenie, kroki 2–7, przypomnienie o kroku 8, `org delete`), z podsumowaniem liczb i listą kroków firmy;
-   opis w README i próba na lokalnym Dockerze z organizacją testową.
+   opis w README (także powrót firmy: `org unblock`, potem `org create` i nowe zaproszenie; tokeny z CI firmy
+   z poprzedniego okresu nie działają) i próba na lokalnym Dockerze z organizacją testową, razem z odblokowaniem.
 10. **Zamknięcie**: wpis w `suite.yaml`, etap 2, punkt 3 planu pilota oznaczony jako zrobiony, terminy kopii
     zapasowych przekazane do polityki prywatności.
 
