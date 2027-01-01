@@ -111,7 +111,8 @@ izolacji, wdrożenie przez di-deploy), po sygnale właściciela.
 2. **Polityka prywatności i zasady pilota** (angielski): kto przetwarza jakie dane, gdzie (Hetzner, Supabase Frankfurt,
    UE), jak długo, jak usunąć organizację; umowa powierzenia, gdy firma jej zażąda **[właściciel: treść prawna]**.
 3. **Usunięcie organizacji**: dane organizacji usuwane w każdej aplikacji (trasa administracyjna albo skrypt),
-   z potwierdzeniem; organizacja w DI Identity i przestrzeń w DI Release też.
+   z potwierdzeniem; organizacja w DI Identity i przestrzeń w DI Release też. Plan krok po kroku:
+   [`plan-usuwanie-organizacji.md`](plan-usuwanie-organizacji.md) (decyzje przyjęte 2027-01-01).
 4. **Uwagi testerów**: zgłoszenia PRB do DI Decision w organizacji właściciela (formularz albo DI Channels), więc suita
    zbiera uwagi o sobie samej.
 5. **Baseline AN3** zamrożony przed pierwszą firmą (DW5); sprawdzenia wymagane w ochronie gałęzi (AN17) i kwartalny
