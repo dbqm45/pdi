@@ -6,7 +6,9 @@
   decyduje według operating modelu (N1);
 - `decided` — pozycje zamknięte decyzją od znacznika, z decyzją w kształcie, który przyjmuje
   `decision_record.py decision import` w tf (`id`, `statement`, `why`, `decided_at`, `decided_by`, `kind`,
-  `source_kind`, `drafted_by`, `answers`), żeby wróciła do `changes/CHG-n/decisions.md` bez ręcznego importu.
+  `source_kind`, `drafted_by`, `answers`), żeby wróciła do `changes/CHG-n/decisions.md` bez ręcznego importu;
+  bramka przepuszczona regułą polityki bramek ma też `authority: policy` i `automation` (reguła, wersja polityki,
+  koniec okna weta; kontrakt 0.48.0), które tf zapisuje we wpisie bramki.
 
 `next` to znacznik na następne wywołanie. Tylko odczyt; do czasu pdi jako usługi (DA4) tf woła to polecenie lokalnie,
 jak `pdi-records changes` (D7). Nie zwraca treści zdarzeń ani pól spoza listy niżej.
@@ -80,6 +82,8 @@ def _decision(registry: Registry, decision_id: str) -> dict[str, Any] | None:
     for key in ("authority", "decision_type"):
         if d.get(key):
             out[key] = d[key]
+    if d.get("authority") == "policy" and d.get("automation"):
+        out["automation"] = dict(d["automation"])
     return out
 
 

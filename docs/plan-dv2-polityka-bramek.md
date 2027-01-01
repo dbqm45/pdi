@@ -1,7 +1,7 @@
 # DV2 część 2: polityka „jaka zmiana, jakie bramki”: plan
 
 Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki 1–3 zrobione 2026-12-31, krok 4 2027-01-01,
-następny krok 5.
+krok 5 2027-01-01, następny krok 6.
 Źródło: wiersz DV2 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) (§3d) i akapit „DV2 część 2 — polityka jako plik”, decyzja DV2
 w [`decyzje.md`](decyzje.md) („każda zmiana dalej przechodzi przez wszystkie bramki; polityka, gdy będzie rozkład
@@ -154,6 +154,13 @@ Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`
    decyzje automatu); AN8 (pieczątki) nie jest bezpiecznikiem, bo przy przejściu regułą nikt nie czyta artefaktu.
 5. **tf:** pin 0.48.0; `decision_record.py` zapisuje w `decisions.md` bramkę przepuszczoną przez regułę (reguła,
    wersja polityki); wydanie.
+   **Zrobione 2027-01-01:** dbqm45/tf#592, wydanie tf 25.53.0: pin 0.48.0, `decision gate --policy` (JSON
+   `{rule, version, veto_until}` jak `gate.decided.policy`, tylko `approved` na B1, B2 i design-review) zapisuje
+   `authority: policy`, `policy_rule`, `policy_version` i `veto_until`; `check` i `export` je znają. Ponad plan, bo
+   inaczej tf nie dostałby reguły: szablon `sdlc-phase.yml` ma wejście `policy`, `inbox_sync.py` czyta `automation`,
+   a pdi wysyła regułę przy uruchomieniu następnej fazy (wejście `policy`, także w trybie lokalnym i przy ponowieniu;
+   starszy szablon dostaje fazę bez niego, z ostrzeżeniem) i podaje `automation` w skrzynce sesji
+   (`pdi-records inbox`, `GET /api/v1/inbox`).
 6. **Dokumentacja:** instrukcja użytkownika pdi (polityka, cień, weto), `16-operating-model.md` §13 (L4), wiersz
    DV2, decyzja DV2 z dopiskiem (decyzja 3), ten plan.
 

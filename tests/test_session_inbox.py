@@ -69,7 +69,7 @@ def test_si02_a_decision_comes_back_in_the_shape_tf_imports_and_only_once_per_cu
     assert (decision["decided_at"], decision["decided_by"], decision["kind"]) == ("2026-11-09", "Ola Test", "gate")
     assert (decision["source_kind"], decision["drafted_by"], decision["answers"]) == ("console", "human", ANSWERS)
     assert set(decision) <= {"id", "statement", "why", "decided_at", "decided_by", "kind", "source_kind",
-                             "drafted_by", "answers", "authority", "decision_type"}  # fmt: skip
+                             "drafted_by", "answers", "authority", "decision_type", "automation"}  # fmt: skip
     clock.at = clock.at.replace(hour=13)
     assert run(registry, "2026-11-09T12:30:00Z")["decided"] == []
 

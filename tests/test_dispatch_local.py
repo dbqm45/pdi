@@ -1475,3 +1475,25 @@ def test_the_approved_hash_is_left_out_for_older_tf(checkout: Path, tmp_path: Pa
 
     (call,) = decision_calls(run)
     assert "--artifact-sha256" not in call
+
+
+POLICY = {"rule": "low-risk-intent", "version": "cd" * 32, "veto_until": "2026-10-23T13:30:00Z"}
+
+
+def test_the_policy_rule_goes_to_tf_that_knows_it(checkout: Path, tmp_path: Path) -> None:
+    run = FakeRun({HELP: (0, "usage: ... [--why WHY] [--policy POLICY]\n")})
+
+    result, _ = execute(spec(checkout, tmp_path, policy=POLICY), run)
+
+    assert result["status"] == "done"
+    (call,) = decision_calls(run)
+    assert call[-2] == "--policy" and json.loads(Path(call[-1]).read_text(encoding="utf-8")) == POLICY
+
+
+def test_the_policy_rule_is_left_out_for_older_tf(checkout: Path, tmp_path: Path) -> None:
+    run = FakeRun({HELP: (0, "usage: ... [--why WHY]\n")})
+
+    execute(spec(checkout, tmp_path, policy=POLICY), run)
+
+    (call,) = decision_calls(run)
+    assert "--policy" not in call

@@ -10,12 +10,13 @@ from typing import Any
 import pytest
 import yaml
 
-from pdi import contract, gate_policy, receiver, records
+from pdi import contract, gate_policy, receiver, records, session_inbox
+from pdi.dispatch import DispatchConfig
 from pdi.inbox import Inbox
 from pdi.registry import InvalidDecision, Registry
 from pdi.runs import RunStore
 
-from .test_inbox import gate_event
+from .test_inbox import FakeGitHub, gate_event
 
 Draft = Callable[..., dict[str, Any]]
 LOW = {"level": "low", "items": [], "files": 2, "base": "origin/main"}
@@ -455,3 +456,38 @@ def test_gp_21_the_receiver_settles_every_organization(live: Registry, clock: Cl
     [done] = receiver.settle_policy_passes(Orgs())  # type: ignore[arg-type]
 
     assert done["rule"] == "low-risk-intent" and done["decision"].startswith("DEC-")
+
+
+def test_gp_22_the_next_phase_and_the_session_inbox_carry_the_rule_to_tf(live: Registry, clock: Clock) -> None:
+    """Krok 5 DV2: tf zapisuje w decisions.md regułę i wersję polityki (wejście `policy`, `automation` w skrzynce)."""
+    version = write_policy(live, [active_rule()])
+    github = FakeGitHub(status=500)
+    cfg = DispatchConfig(repo="dbqm45/sklep", token="ghs_t")  # noqa: S106 — token testowy
+    inbox = Inbox(live, dispatch=cfg, post=github)
+    inbox.receive(gate_event(risk=LOW))
+    clock.now = datetime(2026, 10, 23, 13, 31, tzinfo=UTC)
+
+    [done] = inbox.settle_policy_passes()
+
+    policy = {"rule": "low-risk-intent", "version": version, "veto_until": "2026-10-23T13:30:00Z"}
+    assert json.loads(github.calls[0]["inputs"]["policy"]) == policy
+    github.status = 204
+    inbox.retry_dispatch("CHG-12")
+    assert json.loads(github.calls[-1]["inputs"]["policy"]) == policy  # ponowienie niesie regułę
+    [entry] = session_inbox.read(live)["decided"]
+    assert entry["decision"]["id"] == done["decision"] and entry["decision"]["authority"] == "policy"
+    assert entry["decision"]["automation"] == {"level": 2, "rule": "low-risk-intent", "policy_version": version,
+                                               "veto_until": "2026-10-23T13:30:00Z"}  # fmt: skip
+
+
+def test_gp_23_a_person_s_decision_sends_no_rule(live: Registry, make_draft: Draft) -> None:
+    write_policy(live, [active_rule()])
+    github = FakeGitHub()
+    cfg = DispatchConfig(repo="dbqm45/sklep", token="ghs_t")  # noqa: S106 — token testowy
+    inbox = Inbox(live, dispatch=cfg, post=github)
+    item = inbox.receive(gate_event(risk=LOW))["item"]
+
+    inbox.decide(item["id"], make_draft(), outcome="approved")  # człowiek w oknie weta
+
+    assert "policy" not in github.calls[0]["inputs"]
+    assert "automation" not in session_inbox.read(live)["decided"][0]["decision"]

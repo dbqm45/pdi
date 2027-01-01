@@ -224,6 +224,7 @@ def start(
     answers: list[dict[str, str]] | None = None,
     artifact_sha256: str | None = None,
     decisions: list[dict[str, Any]] | None = None,
+    policy: dict[str, str] | None = None,
     run: Run | None = None,
     spawn: Spawn | None = None,
     environ: Mapping[str, str] | None = None,
@@ -269,6 +270,8 @@ def start(
             "answers": answers or None,
             "artifact_sha256": artifact_sha256 or None,
             "decisions": decisions or None,
+            # Kontrakt 0.48.0: reguła polityki bramek, która przepuściła bramkę (krok 5 DV2).
+            "policy": policy or None,
             "rework": rework,
             "budget_usd": budget_usd,
             "source": source,
@@ -576,9 +579,10 @@ def execute(
                 step("decision", script("decision_record.py", "decision", "import", change, "--json", str(path)))
         if spec.get("decision"):
             gate_args = ["--gate", spec["gate"], "--outcome", spec["outcome"], "--id", spec["decision"]]
-            if spec.get("decision_text") or spec.get("answers") or spec.get("artifact_sha256"):
-                # Treść decyzji (PRB-3), odpowiedzi na pytania (Z1) i skrót zatwierdzonego artefaktu (0.21.0) idą tylko
-                # do tf, który zna `--why` / `--answers` / `--artifact-sha256`.
+            if spec.get("decision_text") or spec.get("answers") or spec.get("artifact_sha256") or spec.get("policy"):
+                # Treść decyzji (PRB-3), odpowiedzi na pytania (Z1), skrót zatwierdzonego artefaktu (0.21.0) i reguła
+                # polityki bramek (0.48.0) idą tylko do tf, który zna `--why` / `--answers` / `--artifact-sha256` /
+                # `--policy`.
                 code, usage = step(
                     "decision", script("decision_record.py", "decision", "gate", "--help"), ok=(0, 2), quiet=True
                 )
@@ -588,6 +592,8 @@ def execute(
                     gate_args += ["--answers", str(_data_file(spec, "answers", spec["answers"]))]
                 if code == 0 and spec.get("artifact_sha256") and "--artifact-sha256" in usage:
                     gate_args += ["--artifact-sha256", spec["artifact_sha256"]]
+                if code == 0 and spec.get("policy") and "--policy" in usage:
+                    gate_args += ["--policy", str(_data_file(spec, "policy", spec["policy"]))]
             step("decision", script("decision_record.py", "decision", "gate", change, *gate_args))
 
         if phase == "delivery":
