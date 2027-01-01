@@ -1,6 +1,7 @@
 # DV2 część 2: polityka „jaka zmiana, jakie bramki”: plan
 
-Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki 1–3 zrobione 2026-12-31, następny krok 4.
+Stan: decyzje 1–7 przyjęte 2026-12-31 z rekomendacjami; kroki 1–3 zrobione 2026-12-31, krok 4 2027-01-01,
+następny krok 5.
 Źródło: wiersz DV2 w
 [`plan-budowy-suity.md`](plan-budowy-suity.md) (§3d) i akapit „DV2 część 2 — polityka jako plik”, decyzja DV2
 w [`decyzje.md`](decyzje.md) („każda zmiana dalej przechodzi przez wszystkie bramki; polityka, gdy będzie rozkład
@@ -134,10 +135,23 @@ Przy każdej rekomendacja pierwsza; w nawiasie, jak trudno ją cofnąć (`local`
    stronie Flow, wiersze w `pdi-stats`, narzędzia MCP `gate_policy_report` i `propose_gate_policy_activations`.
    Odstępstwa: włączona reguła też działa w cieniu do kroku 4; zastąpienie pliku nie może włączyć reguły (tylko
    propozycja z pomiaru cienia); `gate.requested` nie niesie repozytorium, więc reguła z `repos` na razie nigdy nie
-   przepuszcza.
+   przepuszcza (od kroku 4 repozytorium pochodzi z przebiegów zmiany).
 4. **pdi, reguły aktywne:** przejście bramki z `authority: policy` po oknie weta, pozycja z wetem dla decydenta,
    cofnięcie, `gate.decided` z `policy`, bezpieczniki AN8 i AN10 (decyzja 4), wiersz w `pdi-stats` i `value_report`,
    narzędzie MCP. Wdrożenie.
+   **Zrobione 2027-01-01:** `policy_pass` przy prośbie, gdy włączona, niezawieszona reguła przepuszcza, a prośba nie
+   ma pytań; bramka zostaje otwarta do `veto_until`, a decyzja człowieka w oknie wygrywa („changes requested” albo
+   „rejected” = weto, `policy_veto`). Po oknie `Inbox.settle_policy_passes` (wątek `pdi-receiver` co minutę,
+   `pdi-records gate-policy settle`) sprawdza regułę jeszcze raz i zapisuje decyzję z `authority: policy`
+   i `automation`, a `gate.decided` dostaje `policy`; gdy reguła już nie przepuszcza, `policy_pass.dropped` z powodem.
+   Bezpieczniki liczone z pozycji i rund przeglądu przebiegów (`gate_policy.suspensions`), wznowienie decyzją
+   `policy.gates` bez zmiany pliku (`propose-resume`, narzędzie MCP `propose_gate_policy_resume`). Raport, Flow,
+   strona bramki i `pdi-stats` pokazują przejścia, weta, okna weta, odwołania i zawieszenia. Odstępstwa: przejście
+   następuje dopiero po oknie weta (do jego końca bramka czeka, więc weto to zwykła decyzja człowieka i jedyne
+   `gate.decided`; kontrakt mówi o „nowym `gate.decided`” po wecie, co pasuje do modelu „przejście od razu, cofnięcie
+   wetem” — do doprecyzowania w 0.48.x); prośba z pytaniami nigdy nie przechodzi regułą; repozytorium z przebiegów
+   zmiany, bo `gate.requested` go nie niesie; `value_report` bez osobnego wiersza (M1 liczy decyzje reguły jako
+   decyzje automatu); AN8 (pieczątki) nie jest bezpiecznikiem, bo przy przejściu regułą nikt nie czyta artefaktu.
 5. **tf:** pin 0.48.0; `decision_record.py` zapisuje w `decisions.md` bramkę przepuszczoną przez regułę (reguła,
    wersja polityki); wydanie.
 6. **Dokumentacja:** instrukcja użytkownika pdi (polityka, cień, weto), `16-operating-model.md` §13 (L4), wiersz

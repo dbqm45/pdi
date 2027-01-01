@@ -470,10 +470,10 @@ design-review; reszta ma „always a person”. To dane do decyzji o polityce, n
 przez wszystkie bramki. Per bramka, poziom i miesiąc, nigdy per osoba. Plan:
 [`docs/plan-dv2-polityka-bramek.md`](docs/plan-dv2-polityka-bramek.md).
 
-### Polityka bramek w cieniu (DV2 część 2, krok 3)
+### Polityka bramek (DV2 część 2, kroki 3–4)
 
 `pdi.gate_policy` czyta politykę bramek organizacji, `gate-policy.yaml` w rejestrze (kontrakt 0.48.0,
-`contract/gate-policy.schema.json`). Każda reguła może kiedyś przepuścić tylko B1, B2 albo design-review po oknie
+`contract/gate-policy.schema.json`). Reguła może przepuścić tylko B1, B2 albo design-review po oknie
 weta. B3, approve-for-implementation, B4 i B5 zawsze czekają na człowieka.
 
 - **Kto zmienia plik:** tylko człowiek, decyzją typu chronionego `policy.gates` w Skrzynce.
@@ -492,12 +492,29 @@ weta. B3, approve-for-implementation, B4 i B5 zawsze czekają na człowieka.
 - **Sprawdzenie reguł:** każda reguła musi zostawić u człowieka swoje przykłady `must_stay_human` i stały zestaw suity
   (`SUITE_MUST_STAY_HUMAN`).
 - **Cień:** przy każdym `gate.requested` skrzynka zapisuje werdykt każdej reguły w pozycji (`policy_shadow`), bez wpływu
-  na bramkę. Dotyczy to także reguł włączonych, bo przejście po oknie weta przychodzi w kroku 4. Werdykt widać na
-  stronie bramki i karcie Skrzynki.
+  na bramkę. Werdykt widać na stronie bramki i karcie Skrzynki. Repozytorium zmiany pochodzi z jej przebiegów
+  (`run.started`); gdy nie ma dokładnie jednego, reguła z `repos` nie przepuszcza.
 - **Pomiar i włączenie:** strona **Flow** (sekcja „Gate policy”), `pdi-stats` i narzędzie MCP `gate_policy_report`
   pokazują, ile próśb reguła przepuściłaby i jak zdecydował człowiek. Gdy ostatnie 30 rozstrzygniętych takich bramek
   to co najmniej 95% zatwierdzeń bez żadnego odrzucenia (progi `autonomy.lower_when`), pdi proponuje włączenie reguły
   (`pdi-records gate-policy propose-activations`, narzędzie `propose_gate_policy_activations`).
+- **Reguła włączona (krok 4, model „przejście po oknie weta”):** gdy pierwsza niezawieszona reguła `active` daje
+  werdykt „przepuść”, a prośba nie ma pytań do człowieka, pozycja dostaje `policy_pass` (reguła, wersja, `veto_until`
+  = chwila prośby + `veto_window`). Bramka zostaje otwarta:
+  - decyzja człowieka w oknie wygrywa; „changes requested” albo „rejected” to weto (`policy_veto` w pozycji);
+  - po końcu okna `Inbox.settle_policy_passes` sprawdza regułę jeszcze raz (ta sama wersja polityki, reguła dalej
+    włączona, ten sam werdykt, brak zawieszenia i eskalacji) i zapisuje zatwierdzenie z `authority: policy`,
+    `automation {level: 2, rule, policy_version, veto_until}` i `gate.decided` z `policy`; inaczej
+    `policy_pass.dropped` z powodem i bramka zostaje u człowieka;
+  - rozlicza odbiornik (`pdi-receiver`, wątek co minutę, wszystkie organizacje, zapisy po kolei z żądaniami) albo
+    `pdi-records gate-policy settle` z crona.
+- **Bezpieczniki (decyzja 4):** weto i notatka „agent powinien był zapytać” z przeglądu przebiegów (AN10) po włączeniu
+  albo ostatnim wznowieniu reguły zawieszają ją dla tej bramki i repozytorium (nieznane repozytorium = zawieszona).
+  Wznowienie to decyzja człowieka (`pdi-records gate-policy propose-resume REGUŁA`, narzędzie
+  `propose_gate_policy_resume`): plik się nie zmienia, historia dostaje wpis `resume`, od którego bezpieczniki liczą
+  się od nowa. Raport (Flow, `pdi-stats`, `gate_policy_report`) pokazuje przejścia, weta, bramki w oknie weta,
+  odwołane przejścia i zawieszenia; decyzje reguły nie wchodzą do pomiaru cienia, a M1 na stronie Value liczy je jako
+  decyzje automatu.
 
 ### Przegląd przebiegów (AN9)
 

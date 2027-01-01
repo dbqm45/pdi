@@ -87,6 +87,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
         "risk_outcomes_report",
         "gate_policy_report",
         "propose_gate_policy_activations",
+        "propose_gate_policy_resume",
         "propose_process_changes",
         "value_report",
         "propose_value_baseline",
@@ -109,6 +110,7 @@ async def test_exposes_task_oriented_tools(server: Any) -> None:
     assert tools["risk_outcomes_report"].annotations.read_only_hint is True
     assert tools["gate_policy_report"].annotations.read_only_hint is True
     assert tools["propose_gate_policy_activations"].annotations.read_only_hint is False
+    assert tools["propose_gate_policy_resume"].annotations.read_only_hint is False
     assert tools["propose_process_changes"].annotations.read_only_hint is False
     assert tools["value_report"].annotations.read_only_hint is True
     assert tools["propose_value_baseline"].annotations.read_only_hint is False
@@ -205,7 +207,7 @@ async def test_stdio_end_to_end(tmp_path: Path, make_draft: Draft) -> None:
         DecisionDrafts(Registry(tmp_path / "rejestr")).approve(shown["draft_id"], shown["sha256"], by={"name": "Ola"})
         result = await session.call_tool("record_decision", {"draft_id": shown["draft_id"], "sha256": shown["sha256"]})
 
-    assert len(listed.tools) == 50
+    assert len(listed.tools) == 51
     assert json.loads(result.content[0].text)["id"] == "DEC-0001"
     assert (tmp_path / "rejestr" / "decisions" / "_ogolne" / "DEC-0001.md").is_file()
 
@@ -517,6 +519,8 @@ async def test_process_tools_without_history(server: Any) -> None:
     policy = await call(server, "gate_policy_report", {})
     assert policy["version"] is None and policy["rules"] == [] and policy["window"] == 30
     assert await call(server, "propose_gate_policy_activations", {}) == {"items": []}
+    with pytest.raises(ToolError, match="Nie ma polityki"):
+        await call(server, "propose_gate_policy_resume", {"rule": "low-risk-intent"})
 
 
 async def test_value_tools_report_the_weeks_and_open_one_baseline_item(server: Any) -> None:

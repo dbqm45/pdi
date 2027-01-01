@@ -3068,31 +3068,65 @@ def _risk_html(item: dict[str, Any]) -> str:
     )
 
 
+def _policy_pass_html(item: dict[str, Any]) -> str:
+    """DV2 część 2, krok 4: przejście włączonej reguły po oknie weta — czeka, przeszło, zatrzymane albo odwołane."""
+    passed, veto, plan = item.get("policy_passed"), item.get("policy_veto"), item.get("policy_pass")
+    if isinstance(passed, dict):
+        return (
+            f"<p>{_pill('ok', 'passed by gate policy')} <small>Rule <code>{_escape(passed.get('rule'))}</code> "
+            f"approved this gate when its veto window ended ({_escape(_stamp(passed.get('veto_until')))}); "
+            "nobody stopped it. The decision has <code>authority: policy</code>.</small></p>"
+        )
+    if isinstance(veto, dict):
+        return (
+            f"<p>{_pill('waiting', 'veto')} <small>A person stopped rule <code>{_escape(veto.get('rule'))}</code> "
+            "in its veto window. The rule no longer passes this gate in this repository until a person resumes it "
+            "(<code>pdi-records gate-policy propose-resume RULE</code>).</small></p>"
+        )
+    if not isinstance(plan, dict):
+        return ""
+    if isinstance(plan.get("dropped"), dict):
+        return (
+            f"<p>{_pill('neutral', 'stays with a person')} <small>Rule <code>{_escape(plan.get('rule'))}</code> was "
+            f"going to pass this gate, but at the end of the veto window: {_escape(plan['dropped'].get('reason'))}."
+            "</small></p>"
+        )
+    if item.get("status") != "open":
+        return ""
+    return (
+        f"<p>{_pill('progress', 'passes by gate policy')} <small>Rule <code>{_escape(plan.get('rule'))}</code> "
+        f"approves this gate at {_escape(_stamp(plan.get('veto_until')))} (veto window "
+        f"{_escape(plan.get('veto_window'))}) unless you decide first. Approving decides it now; requesting "
+        "changes or rejecting is a veto and suspends the rule for this gate and repository.</small></p>"
+    )
+
+
 def _policy_shadow_html(item: dict[str, Any]) -> str:
-    """DV2 część 2, krok 3: werdykt reguł polityki bramek w cieniu — bez wpływu na bramkę."""
+    """DV2 część 2: przejście włączonej reguły (krok 4) i werdykt każdej reguły przy prośbie (krok 3)."""
     shadow = item.get("policy_shadow")
     if not isinstance(shadow, dict):
-        return ""
+        return _policy_pass_html(item)
     if shadow.get("error"):
         return (
             "<p><small>Gate policy: the file was invalid when the request came, so no rule was checked "
             "(<code>pdi-records gate-policy check</code>).</small></p>"
         )
+    plan = _policy_pass_html(item)
     rows = []
     for r in shadow.get("rules") or []:
         if not isinstance(r, dict):
             continue
-        mode = "shadow" if r.get("mode") == "shadow" else "on, still in shadow until pass-through ships"
+        mode = "shadow" if r.get("mode") == "shadow" else "on"
         if r.get("verdict") == gate_policy.PASS:
             verdict = f"{_pill('ok', 'would pass')} after a veto window of {_escape(r.get('veto_window'))}"
         else:
             verdict = _pill("neutral", "keeps it with a person")
         rows.append(f"<li><code>{_escape(r.get('rule'))}</code> ({_escape(mode)}): {verdict}</li>")
     if not rows:
-        return ""
-    return (
-        "<p><small>Gate policy, in shadow: what each rule would do with this request. "
-        "Nothing changes here; a person decides the gate.</small></p>"
+        return plan
+    return plan + (
+        "<p><small>Gate policy: what each rule says about this request. A rule in shadow only records it; a rule "
+        "that is on lets the gate pass after its veto window.</small></p>"
         f"<ul>{''.join(rows)}</ul>"
     )
 
@@ -3112,11 +3146,24 @@ def _gate_policy_item_html(item: dict[str, Any]) -> str:
         )
     body = "".join(rows) or "<tr><td colspan=6><small>no rules: every gate goes to a person</small></td></tr>"
     text = yaml.safe_dump(item["policy"], sort_keys=False, allow_unicode=True)
+    if item.get("action") == "resume":
+        why = "".join(
+            f"<li>{_escape(s.get('gate'))} in {_escape(s.get('repo') or 'any repository')}: "
+            f"{'a veto' if s.get('reason') == 'veto' else 'an agent should have asked'} at "
+            f"{_escape(s.get('change'))}, {_escape(_stamp(s.get('at')))}</li>"
+            for s in item.get("suspensions") or []
+        )
+        return (
+            f"<p><small>Approving resumes rule <code>{_escape(item.get('rule'))}</code> (decision type "
+            "<code>policy.gates</code>, always a person): it may pass gates again, and its fuses count from this "
+            "decision. The policy file does not change.</small></p>"
+            f"<p><small>Suspended because of:</small></p><ul>{why}</ul>"
+        )
     action = "turns one rule on" if item.get("action") == "activate" else "replaces the policy file"
     return (
         f"<p><small>Approving {action} (decision type <code>policy.gates</code>, always a person). A rule that is "
-        "on lets B1, B2 or design-review pass after its veto window once pass-through ships (DV2 step 4); until "
-        "then every rule only records what it would do.</small></p>"
+        "on lets B1, B2 or design-review pass after its veto window unless a person stops it; a rule in shadow "
+        "only records what it would do.</small></p>"
         "<table><thead><tr><th>Rule</th><th>Gates</th><th>Risk</th><th>Repositories</th><th>Veto window</th>"
         f"<th>Mode</th></tr></thead><tbody>{body}</tbody></table>"
         f"<details><summary>The file after approval</summary><pre>{_escape(text)}</pre></details>"
@@ -3124,14 +3171,16 @@ def _gate_policy_item_html(item: dict[str, Any]) -> str:
 
 
 def _gate_policy_html(deps: Deps, items: Sequence[dict[str, Any]]) -> str:
-    """DV2 część 2, krok 3: reguły polityki bramek i ich pomiar w cieniu (decyzja 5: progi włączenia)."""
-    r = gate_policy.report(deps.registry, list(items))
+    """DV2 część 2: reguły polityki bramek, pomiar w cieniu (decyzja 5) i działanie reguł włączonych (krok 4)."""
+    r = gate_policy.report(deps.registry, list(items), run_review.RunReviewStore(deps.registry).all())
     intro = (
         "<h2>Gate policy</h2>"
         f"<p><small>Rules in <code>{_escape(r['file'])}</code> that may let B1, B2 or design-review pass after a "
         "veto window; B3, approve-for-implementation, B4 and B5 always wait for a person. A rule is changed and "
-        "turned on only by a person's decision (<code>policy.gates</code>). For now every rule runs in shadow: it "
-        "records what it would do at each request and changes nothing. pdi proposes turning a rule on when the latest "
+        "turned on only by a person's decision (<code>policy.gates</code>). A rule in shadow records what it would do "
+        "at each request; a rule that is on approves the gate when its veto window ends, unless a person decides "
+        "first. A veto, or a run review note that an agent should have asked, suspends the rule for that gate and "
+        "repository until a person resumes it. pdi proposes turning a rule on when the latest "
         f"{r['window']} decided gates it would have passed were at least {_share(r['min_share'])} approved and none "
         "rejected.</small></p>"
     )
@@ -3144,7 +3193,9 @@ def _gate_policy_html(deps: Deps, items: Sequence[dict[str, Any]]) -> str:
         )
     rows = []
     for row in r["rules"]:
-        if row["mode"] == "active":
+        if row["mode"] == "active" and row["suspensions"]:
+            state = _pill("waiting", f"on, suspended ×{len(row['suspensions'])}")
+        elif row["mode"] == "active":
             state = _pill("ok", "on")
         elif row["ready_to_activate"]:
             state = _pill("waiting", "ready to turn on")
@@ -3159,14 +3210,16 @@ def _gate_policy_html(deps: Deps, items: Sequence[dict[str, Any]]) -> str:
         rows.append(
             f"<tr><td><code>{_escape(row['id'])}</code></td><td>{_escape(', '.join(row['gates']))}</td>"
             f"<td>{_escape(', '.join(row['levels']))}</td><td>{row['shadow_passes']}</td>"
-            f"<td>{_escape(decided)}</td><td>{row['open']}</td><td>{state}</td></tr>"
+            f"<td>{_escape(decided)}</td><td>{row['open']}</td><td>{row['passed']}</td><td>{row['vetoed']}</td>"
+            f"<td>{len(row['pending'])}</td><td>{state}</td></tr>"
         )
-    body = "".join(rows) or "<tr><td colspan=7><small>no rules: every gate goes to a person</small></td></tr>"
+    body = "".join(rows) or "<tr><td colspan=10><small>no rules: every gate goes to a person</small></td></tr>"
     return (
         intro + f"<p><small>Version <code>{_escape(r['version'][:12])}</code>, decision {_escape(r['decision'])}, "
         f"{_escape(_stamp(r['updated_at']))}.</small></p>"
         "<table><thead><tr><th>Rule</th><th>Gates</th><th>Risk</th><th>Would pass</th><th>Decided (latest)</th>"
-        f"<th>Open</th><th>State</th></tr></thead><tbody>{body}</tbody></table>"
+        "<th>Open</th><th>Passed by policy</th><th>Vetoed</th><th>In veto window</th>"
+        f"<th>State</th></tr></thead><tbody>{body}</tbody></table>"
     )
 
 

@@ -21,7 +21,9 @@
   schemat, przykłady `must_stay_human` i stały zestaw suity; kod 0 — poprawna, 1 — problemy na stderr, 2 — brak pliku;
   `gate-policy show` — polityka i pomiar cienia każdej reguły jako JSON; `gate-policy propose PLIK` — otwiera
   w skrzynce propozycję nowej wersji (decyduje człowiek, typ `policy.gates`); `gate-policy propose-activations` —
-  propozycje włączenia reguł, które w cieniu spełniają progi decyzji 5 (`pdi.gate_policy`);
+  propozycje włączenia reguł, które w cieniu spełniają progi decyzji 5 (`pdi.gate_policy`); `gate-policy settle` —
+  rozlicza okna weta (bramki, którym minęło okno, przechodzą regułą z `authority: policy`; odbiornik robi to sam co
+  minutę); `gate-policy propose-resume REGUŁA` — propozycja wznowienia reguły zawieszonej przez bezpiecznik;
 - `incident open --title T --severity sevN --by NAZWA [--service S …] [--environment E] [--change CHG] [--url U]
   [--source-id ID] [--opened-at CHWILA] [--detected-at CHWILA] [--deployment USŁUGA@WERSJA]` — zapisuje incydent
   zgłoszony przez osobę (AN2, `incidents/INC-n.json`); `incident resolve INC-n [--resolved-at CHWILA]` — rozwiązuje
@@ -104,9 +106,12 @@ def main(argv: list[str] | None = None) -> None:
     audit.add_argument("--limit", type=int, default=agent_audit.SHOW_LIMIT)
     om = sub.add_parser("operating-model", help="kto decyduje przy typie decyzji (N1): check, show")
     om.add_argument("action", choices=["check", "show"])
-    gp = sub.add_parser("gate-policy", help="polityka bramek (DV2): check, show, propose, propose-activations")
-    gp.add_argument("action", choices=["check", "show", "propose", "propose-activations"])
-    gp.add_argument("file", nargs="?", type=Path, help="check, propose: plik YAML polityki")
+    gp = sub.add_parser(
+        "gate-policy",
+        help="polityka bramek (DV2): check, show, propose, propose-activations, settle, propose-resume",
+    )
+    gp.add_argument("action", choices=["check", "show", "propose", "propose-activations", "settle", "propose-resume"])
+    gp.add_argument("file", nargs="?", help="check, propose: plik YAML polityki; propose-resume: id reguły")
     incident = sub.add_parser("incident", help="incydenty (AN2): open, resolve, list")
     incident.add_argument("action", choices=["open", "resolve", "list"])
     incident.add_argument("id", nargs="?", help="resolve: numer INC-n")
@@ -460,9 +465,20 @@ def _operating_model(parser: argparse.ArgumentParser, registry: Registry, action
     print(f"✓ {path.name}: decydent {model['decider']['name']}, zastępca {deputy}, wyjątków dla typów: {types}")
 
 
-def _gate_policy(parser: argparse.ArgumentParser, registry: Registry, action: str, file: Path | None) -> None:
-    if action == "propose" and file is None:
-        parser.exit(2, "✗ propose wymaga pliku polityki\n")
+def _gate_policy(parser: argparse.ArgumentParser, registry: Registry, action: str, arg: str | None) -> None:
+    if action in ("propose", "propose-resume") and arg is None:
+        parser.exit(2, f"✗ {action} wymaga {'pliku polityki' if action == 'propose' else 'id reguły'}\n")
+    if action == "settle":
+        print(json.dumps({"settled": Inbox(registry).settle_policy_passes()}, ensure_ascii=False))
+        return
+    if action == "propose-resume":
+        try:
+            item = Inbox(registry).propose_gate_policy_resume(str(arg))
+        except InvalidDecision as e:
+            parser.exit(1, f"✗ {e}\n")
+        print(json.dumps({"item": item["id"]}, ensure_ascii=False))
+        return
+    file = Path(arg) if arg else None
     if action == "show":
         print(json.dumps(Inbox(registry).gate_policy_report(), ensure_ascii=False))
         return
