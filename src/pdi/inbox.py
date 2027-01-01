@@ -53,6 +53,7 @@ from pdi import (
     process,
     quality,
     reading,
+    run_review,
     runs,
     value,
     value_store,
@@ -294,12 +295,23 @@ class Inbox:
         ):  # 0.19.0 (N2), risk: 0.20.0 (DV2, doradcza ocena ryzyka zmiany)
             if key in payload:
                 item[key] = payload[key]
-        try:  # DV2 część 2, krok 3: werdykt reguł w cieniu, bez wpływu na bramkę
-            shadow = gate_policy.shadow(gate_policy.load(self.registry), gate, payload.get("risk"), payload.get("repo"))
+        repo = self._change_repo(change)
+        if repo:
+            item["repo"] = repo  # z przebiegów zmiany (run.started); reguły z `repos` i bezpieczniki go potrzebują
+        try:  # DV2 część 2: werdykt każdej reguły (cień) i przejście włączonej reguły po oknie weta (krok 4)
+            loaded = gate_policy.load(self.registry)
+            shadow = gate_policy.shadow(loaded, gate, payload.get("risk"), repo)
+            planned = gate_policy.pending_pass(loaded, item, self._policy_suspensions(loaded), self.registry.now())
         except gate_policy.InvalidPolicy as e:
-            shadow = {"error": str(e)}
+            shadow, planned = {"error": str(e)}, None
         if shadow is not None:
             item["policy_shadow"] = shadow
+        if planned is not None:
+            item["policy_pass"] = planned
+            item["summary"] += (
+                f" (przejdzie regułą {planned['rule']} polityki bramek o {planned['veto_until']}, "
+                "chyba że zdecydujesz wcześniej)"
+            )
         if missing:
             item["summary"] += f" (poza kolejnością: brak {', '.join(missing)})"
         # Sygnał dla człowieka na „approve-for-implementation” (Z7b-1a, DZ7): cele się zmieniły od B3.
@@ -920,8 +932,9 @@ class Inbox:
     # --- polityka bramek (DV2 część 2) ---
 
     def gate_policy_report(self) -> dict[str, Any]:
-        """Polityka bramek i pomiar cienia każdej reguły (`pdi.gate_policy.report`)."""
-        return gate_policy.report(self.registry, self.items(status=None))
+        """Polityka bramek, pomiar cienia i działanie reguł włączonych (`pdi.gate_policy.report`)."""
+        rounds = run_review.RunReviewStore(self.registry).all()
+        return gate_policy.report(self.registry, self.items(status=None), rounds)
 
     def propose_gate_policy(self, text: str) -> Item:
         """Pozycja „przyjąć nową wersję polityki bramek?” z tekstu YAML; decyduje człowiek (`policy.gates`)."""
@@ -945,6 +958,16 @@ class Inbox:
             except InvalidDecision:
                 break  # najwyżej jedna otwarta propozycja polityki naraz: każda zmienia ten sam plik
         return created
+
+    def propose_gate_policy_resume(self, rule: str) -> Item:
+        """Pozycja „wznowić regułę X?” po zawieszeniu przez bezpiecznik (weto, pytanie, którego agent nie zadał)."""
+        try:
+            proposal = gate_policy.resume_proposal(
+                self.registry, self.items(status=None), run_review.RunReviewStore(self.registry).all(), rule
+            )
+        except gate_policy.InvalidPolicy as e:
+            raise InvalidDecision(str(e)) from e
+        return self._open_gate_policy(proposal, f"gate-policy-resume-{rule}-{{day}}")
 
     def _open_gate_policy(self, proposal: dict[str, Any], pattern: str) -> Item:
         waiting_item = next((i for i in self.items() if i["kind"] == gate_policy.KIND), None)
@@ -1047,8 +1070,8 @@ class Inbox:
         Dla każdej pozycji bierze najświeższy osiągnięty etap, którego jeszcze nie zapisała (`deadline_notices`), i
         wysyła go do DI Channels (gdy `PDI_CHANNELS_URL`); wcześniejsze pominięte etapy zapisuje jako `superseded`,
         żeby nie zasypać zatwierdzającego po przerwie. „paused” wstrzymuje zmianę (nowa faza się nie uruchomi, dopóki
-        pozycja nie dostanie decyzji), „review” stawia pozycję na liście do przeglądu. Bramka nigdy nie zatwierdza się
-        sama.
+        pozycja nie dostanie decyzji), „review” stawia pozycję na liście do przeglądu. Bramka nie zatwierdza się sama
+        z powodu terminu; przepuścić ją może tylko włączona reguła polityki bramek (`settle_policy_passes`).
         """
         moment = (now or self.registry.now()).astimezone(UTC)
         at = _iso(moment)
@@ -1081,6 +1104,71 @@ class Inbox:
             self._write(item, overwrite=True)
             self.registry.commit(touched, f"inbox {item['id']}: termin — {stage}")
             done.append({"item": item["id"], "change": item.get("change"), "stage": stage, "notice": notices[stage]})
+        return done
+
+    # --- polityka bramek: przejście po oknie weta (DV2 część 2, krok 4) ---
+
+    def _change_repo(self, change: str) -> str | None:
+        """Repozytorium zmiany z jej przebiegów, gdy jest jedno; inaczej None (reguła z `repos` = człowiek)."""
+        repos = {str(r["repo"]) for r in self.runs.list() if r.get("change") == change and r.get("repo")}
+        return repos.pop() if len(repos) == 1 else None
+
+    def _policy_suspensions(self, loaded: dict[str, Any] | None) -> list[dict[str, Any]]:
+        if loaded is None:
+            return []
+        rounds = run_review.RunReviewStore(self.registry).all()
+        return gate_policy.suspensions(self.registry, self.items(status=None), rounds, loaded)
+
+    def policy_suspensions(self) -> list[dict[str, Any]]:
+        """Zawieszenia włączonych reguł polityki bramek (weto, pytanie, którego agent nie zadał)."""
+        try:
+            return self._policy_suspensions(gate_policy.load(self.registry))
+        except gate_policy.InvalidPolicy:
+            return []
+
+    def settle_policy_passes(self, *, now: datetime | None = None) -> list[dict[str, Any]]:
+        """Bramki, którym minęło okno weta: reguła sprawdzona jeszcze raz przepuszcza je decyzją z `authority: policy`
+        (i `gate.decided` z `policy`); gdy reguła już nie przepuszcza, pozycja zostaje u człowieka z powodem
+        (`policy_pass.dropped`). Uruchamiane często: wątek odbiornika co minutę, `pdi-records gate-policy settle`."""
+        moment = (now or self.registry.now()).astimezone(UTC)
+        at = _iso(moment)
+        due = [
+            i
+            for i in self.items(status="open")
+            if i.get("kind") == "gate"
+            and isinstance(i.get("policy_pass"), dict)
+            and not i["policy_pass"].get("dropped")
+            and str(i["policy_pass"].get("veto_until") or "9999") <= at
+        ]
+        if not due:
+            return []
+        error: str | None = None
+        try:
+            loaded = gate_policy.load(self.registry)
+        except gate_policy.InvalidPolicy as e:
+            loaded, error = None, f"plik polityki niepoprawny: {e}"
+        found = self._policy_suspensions(loaded)
+        escalations = escalate.Escalations(self.registry.root, now=self.registry.now)
+        done: list[dict[str, Any]] = []
+        for item in due:
+            reason = error or gate_policy.drop_reason(loaded, item, found)
+            if reason is None and escalations.holder(item["id"]) is not None:
+                reason = "pozycja eskalowana"
+            if reason is None:
+                try:
+                    result = self.decide(item["id"], gate_policy.pass_draft(item), outcome="approved", by_policy=True)
+                except (InvalidDecision, ItemClosed) as e:
+                    reason = f"decyzja odrzucona: {e}"
+                else:
+                    done.append(
+                        {"item": item["id"], "change": item.get("change"), "gate": item.get("gate"),
+                         "rule": item["policy_pass"]["rule"], "decision": result["decision"]["id"]}
+                    )  # fmt: skip
+                    continue
+            item = {**item, "policy_pass": {**item["policy_pass"], "dropped": {"at": at, "reason": reason}}}
+            self._write(item, overwrite=True)
+            self.registry.commit([self._path(item["id"])], f"inbox {item['id']}: polityka bramek — bez przejścia")
+            done.append({"item": item["id"], "change": item.get("change"), "gate": item.get("gate"), "dropped": reason})
         return done
 
     def _pause_change(self, change: str, item_id: str, at: str) -> Path | None:
@@ -1143,6 +1231,7 @@ class Inbox:
         outcome: str | None = None,
         accuracy: str | None = None,
         read: dict[str, int] | None = None,
+        by_policy: bool = False,
     ) -> dict[str, Any]:
         """Zamyka pozycję decyzją zapisaną w rejestrze; rodzaj i `links.chg` nadaje skrzynka.
 
@@ -1153,6 +1242,10 @@ class Inbox:
 
         `read` (AN8): czas od pierwszego pokazania formularza decyzji do zapisu i słowa artefaktu; trafia do pozycji
         i do wpisu `gate.decided` w historii zmiany, nigdy do rejestru decyzji ani do zdarzenia.
+
+        `by_policy` (DV2 część 2, krok 4) tylko z `settle_policy_passes`: bramkę przepuszcza reguła polityki po oknie
+        weta, szkic z `gate_policy.pass_draft` ma `authority: policy`, a `gate.decided` dostaje `policy`. Decyzja
+        człowieka „changes requested” albo „rejected” przed końcem okna to weto (`policy_veto` w pozycji).
         """
         try:
             read = reading.checked(read)
@@ -1164,8 +1257,13 @@ class Inbox:
         if item["status"] != "open":
             raise ItemClosed(f"Pozycja {item_id} jest już zamknięta decyzją {item.get('decision')}.")
         # T7 / OM2: sprawa eskalowana — decyduje tylko adresat; decyzja niesie `escalation` (kontrakt 0.27.0).
+        policy_pass = item.get("policy_pass") if item["kind"] == "gate" else None
+        if by_policy and not (isinstance(policy_pass, dict) and not policy_pass.get("dropped")):
+            raise InvalidDecision(f"Pozycja {item_id} nie ma przejścia regułą polityki bramek.")
         escalations = escalate.Escalations(self.registry.root, now=self.registry.now)
         holder = escalations.holder(item_id)
+        if by_policy and holder is not None:
+            raise ItemClosed(f"Pozycja {item_id} jest eskalowana — reguła polityki jej nie przepuszcza.")
         if holder is not None and draft.get("decided_by_id") != holder:
             to = (escalations.view(item_id) or {}).get("to", {}).get("name", holder)
             raise ItemClosed(f"This item was escalated to {to}; only they decide (OM2).")
@@ -1175,9 +1273,13 @@ class Inbox:
         # N1: operating model — decyduje decydent typu, zastępca (nieobecność, po terminie) albo właściciel usługi;
         # decyzja niesie `authority` (kontrakt 0.34.0). Bez pliku jak dotąd.
         try:
-            draft = operating_model.check(self.registry, item, draft)
+            draft = draft if by_policy else operating_model.check(self.registry, item, draft)
         except operating_model.InvalidModel as e:
             raise InvalidDecision(f"{e} — popraw plik (pdi-records operating-model check).") from e
+        if by_policy and outcome != "approved":
+            raise InvalidDecision("Reguła polityki bramek tylko przepuszcza bramkę (outcome approved).")
+        if not by_policy and draft.get("authority") == "policy":
+            raise InvalidDecision("authority: policy nadaje tylko reguła polityki bramek po oknie weta.")
         if item["kind"] == "gate" and outcome not in GATE_OUTCOMES:
             raise InvalidDecision(f"Bramka wymaga outcome: jednego z {', '.join(GATE_OUTCOMES)}.")
         if item["kind"] == "impact_review" and outcome not in IMPACT_OUTCOMES:
@@ -1235,7 +1337,13 @@ class Inbox:
             checked = _checked_answers(item, draft["answers"])
             draft = {k: v for k, v in draft.items() if k != "answers"} | ({"answers": checked} if checked else {})
         new_policy = None
-        if item["kind"] == gate_policy.KIND and outcome == "approved":
+        if item["kind"] == gate_policy.KIND and outcome == "approved" and item.get("action") == "resume":
+            loaded = gate_policy.load(self.registry)
+            if (loaded["version"] if loaded else None) != item.get("base_version"):
+                raise InvalidDecision(
+                    "Polityka bramek zmieniła się od tej propozycji — odrzuć ją i zaproponuj wznowienie od nowa."
+                )
+        elif item["kind"] == gate_policy.KIND and outcome == "approved":
             try:  # najpierw sprawdzenie (wersja bazowa, schemat, przykłady), żeby nie zapisać decyzji bez polityki
                 gate_policy.policy_after(self.registry, item, decision="DEC-0", at=_iso(self.registry.now()))
             except gate_policy.InvalidPolicy as e:
@@ -1264,6 +1372,8 @@ class Inbox:
         pr_warning = self._check_pr(item) if item["kind"] == "gate" and outcome == "approved" else None
         tags = list(draft.get("tags") or [])
         tags += [t for t in _tags(item, gate, outcome) if t not in tags]
+        if by_policy and policy_pass:
+            tags += [t for t in ("gate-policy:pass", f"regula:{policy_pass['rule']}") if t not in tags]
         extra: dict[str, Any] = {}
         if item["kind"] == "impact_review":
             extra = _impact_fields(item, draft)
@@ -1316,8 +1426,11 @@ class Inbox:
             state, run = flow.gate_decided(
                 state, gate, outcome, decision["id"], at=at, targets=item.get("targets"), read=read
             )
+            policy = None
+            if by_policy and policy_pass:
+                policy = {k: policy_pass[k] for k in ("rule", "version", "veto_until")}
             event = _gate_decided_event(
-                item_id, item["change"], gate, outcome, decision["id"], at, item.get("artifact_sha256")
+                item_id, item["change"], gate, outcome, decision["id"], at, item.get("artifact_sha256"), policy
             )
             touched.append(self._write_outbox(event))
             result["event"] = event
@@ -1361,7 +1474,14 @@ class Inbox:
             _, incident_path = self.incidents.set_response(item["incident"], outcome, decision["id"])
             touched.append(incident_path)
             result["incident"] = item["incident"]
-        if item["kind"] == gate_policy.KIND and outcome == "approved":
+        if item["kind"] == gate_policy.KIND and outcome == "approved" and item.get("action") == "resume":
+            touched.append(
+                gate_policy.record_resume(
+                    self.registry, item, decision=decision["id"], at=at, by=str(draft.get("decided_by") or "")
+                )
+            )
+            result["gate_policy"] = {"resumed": item["rule"]}
+        elif item["kind"] == gate_policy.KIND and outcome == "approved":
             loaded = gate_policy.load(self.registry)
             document, text = gate_policy.policy_after(self.registry, item, decision=decision["id"], at=at)
             touched += gate_policy.write_policy(
@@ -1386,6 +1506,17 @@ class Inbox:
         if item["kind"] == guardian.KIND:
             item = {**item, "reviewed_decision": item["decision"]}  # `decision` dostaje niżej id przeglądu
         item = {**item, "status": "decided", "decision": decision["id"], "decided_at": at}
+        if by_policy and policy_pass:
+            item["policy_passed"] = {k: policy_pass[k] for k in ("rule", "version", "veto_until")}
+        elif (
+            isinstance(policy_pass, dict)
+            and not policy_pass.get("dropped")
+            and outcome in gate_policy.VETO_OUTCOMES
+            and at < str(policy_pass.get("veto_until") or "")
+        ):  # weto decydenta w oknie weta: bezpiecznik reguły (decyzja 4)
+            item["policy_veto"] = {
+                "rule": policy_pass["rule"], "version": policy_pass["version"], "at": at, "outcome": outcome
+            }  # fmt: skip
         if outcome is not None:
             item["outcome"] = outcome
         if accuracy is not None:
@@ -1784,7 +1915,14 @@ def _tags(item: Item, gate: str, outcome: str | None) -> list[str]:
 
 
 def _gate_decided_event(
-    item_id: str, change: str, gate: str, outcome: str, decision: str, at: str, artifact_sha256: str | None = None
+    item_id: str,
+    change: str,
+    gate: str,
+    outcome: str,
+    decision: str,
+    at: str,
+    artifact_sha256: str | None = None,
+    policy: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     event = {
         "id": f"gate.decided-{item_id}",
@@ -1798,6 +1936,7 @@ def _gate_decided_event(
             "outcome": outcome,
             "decision": decision,
             **({"artifact_sha256": artifact_sha256} if artifact_sha256 else {}),  # 0.21.0: zatwierdzona wersja
+            **({"policy": policy} if policy else {}),  # 0.48.0: bramkę przepuściła reguła polityki, nie człowiek
         },
     }
     errors = contract.errors("event", event)

@@ -1010,15 +1010,21 @@ def build_server(
 
     @server.tool(annotations=_READ)
     def gate_policy_report() -> dict[str, Any]:
-        """Polityka bramek organizacji (DV2 część 2, krok 3; gate-policy.yaml, kontrakt 0.48.0) i pomiar jej reguł
-        w cieniu. version — SHA-256 pliku (null bez pliku: każda bramka idzie do człowieka), decision i updated_at —
-        decyzja człowieka typu policy.gates, która ustaliła tę wersję, error — gdy plik jest niepoprawny. window
+        """Polityka bramek organizacji (DV2 część 2; gate-policy.yaml, kontrakt 0.48.0), pomiar jej reguł w cieniu
+        i działanie reguł włączonych. version — SHA-256 pliku (null bez pliku: każda bramka idzie do człowieka),
+        decision i updated_at — decyzja człowieka typu policy.gates, która ustaliła tę wersję, error — gdy plik jest
+        niepoprawny. window
         i min_share — progi włączenia reguły (autonomy.lower_when). rules — dla każdej reguły id, gates (tylko B1, B2,
         design-review), levels, repos, mode (shadow albo active), activated, veto_window, shadow_passes (prośby, które
         przepuściłaby), open, measured (ostatnie rozstrzygnięte z nich, najwyżej window), approved,
         changes_requested, rejected, approved_share i ready_to_activate (shadow, pełne okno, co najmniej min_share
-        zatwierdzonych, żadna odrzucona). Na razie każda reguła tylko zapisuje werdykt; bramkę zawsze rozstrzyga
-        człowiek. Tylko odczyt; propozycje włączenia tworzy propose_gate_policy_activations."""
+        zatwierdzonych, żadna odrzucona; measured liczy tylko decyzje ludzi). Reguła włączona (mode active) przepuszcza
+        bramkę po oknie weta, jeśli decydent jej nie zatrzyma (authority: policy): passed (przepuszczone), vetoed
+        (zatrzymane w oknie weta: changes_requested albo rejected), pending (otwarte bramki z końcem okna veto_until),
+        dropped (przejścia odwołane, bo reguła już nie przepuszczała) i suspensions (bezpieczniki: weto albo notatka
+        „agent powinien był zapytać” z przeglądu przebiegów; reguła nie przepuszcza tej bramki w tym repozytorium do
+        wznowienia decyzją człowieka, propose_gate_policy_resume). Tylko odczyt; propozycje włączenia tworzy
+        propose_gate_policy_activations."""
         return open_inbox().gate_policy_report()
 
     @server.tool(annotations=_WRITE)
@@ -1325,6 +1331,17 @@ def build_server(
         przyciskiem w konsoli (approved albo rejected, typ chroniony policy.gates)."""
         try:
             return {"items": open_inbox().propose_gate_policy_activations()}
+        except InvalidDecision as e:
+            raise ToolError(str(e)) from e
+
+    @server.tool(annotations=_WRITE)
+    def propose_gate_policy_resume(rule: str) -> dict[str, Any]:
+        """Otwiera w skrzynce pozycję kind gate_policy „wznowić regułę X?” dla włączonej reguły z suspensions
+        w gate_policy_report (zawieszonej przez weto albo notatkę „agent powinien był zapytać”). Wznowienie to decyzja
+        człowieka przyciskiem w konsoli (typ chroniony policy.gates); plik polityki się nie zmienia, a bezpieczniki
+        liczą się od tej decyzji."""
+        try:
+            return {"item": open_inbox().propose_gate_policy_resume(rule)}
         except InvalidDecision as e:
             raise ToolError(str(e)) from e
 

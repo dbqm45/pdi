@@ -1,17 +1,19 @@
-"""DV2 część 2, krok 3: polityka bramek w cieniu (docs/plan-dv2-polityka-bramek.md, kontrakt 0.48.0)."""
+"""DV2 część 2: polityka bramek w cieniu (krok 3) i reguły włączone z oknem weta (krok 4); kontrakt 0.48.0."""
 
 import copy
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
-from pdi import contract, gate_policy, records
+from pdi import contract, gate_policy, receiver, records
 from pdi.inbox import Inbox
 from pdi.registry import InvalidDecision, Registry
+from pdi.runs import RunStore
 
 from .test_inbox import gate_event
 
@@ -244,3 +246,212 @@ def test_gp_12_records_check_and_propose(
     with pytest.raises(SystemExit) as bad:
         records.main(["gate-policy", "check", str(file)])
     assert bad.value.code == 1
+
+
+# --- krok 4: reguła włączona przepuszcza bramkę po oknie weta ---
+
+ON = {"decision": "DEC-1", "at": "2026-10-01T00:00:00Z"}
+
+
+class Clock:
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock(datetime(2026, 10, 23, 9, 30, tzinfo=UTC))
+
+
+@pytest.fixture
+def live(tmp_path: Path, clock: Clock) -> Registry:
+    return Registry(tmp_path / "rejestr-zegar", clock=clock)
+
+
+def active_rule(**changes: Any) -> dict[str, Any]:
+    return shadow_rule(mode="active", activated=ON, **changes)
+
+
+def finished_run(registry: Registry, change: str, repo: str) -> None:
+    store = RunStore(registry)
+    store.apply({"id": f"s-{change}", "type": "run.started", "source": "tf", "occurred_at": "2026-10-20T09:00:00Z",
+                 "payload": {"run": f"run-{change}", "change": change, "repo": repo}})  # fmt: skip
+    store.apply({"id": f"e-{change}", "type": "run.finished", "source": "tf", "occurred_at": "2026-10-20T10:00:00Z",
+                 "payload": {"run": f"run-{change}", "change": change, "outcome": "done"}})  # fmt: skip
+
+
+def test_gp_13_an_active_rule_plans_a_pass_after_the_veto_window(live: Registry) -> None:
+    version = write_policy(live, [active_rule()])
+    inbox = Inbox(live)
+
+    item = inbox.receive(gate_event(risk=LOW))["item"]
+    asked = inbox.receive(gate_event("evt-gate-2", change="CHG-13", risk=LOW, questions=["Który wariant?"]))["item"]
+    high = inbox.receive(gate_event("evt-gate-3", change="CHG-14", risk={**LOW, "level": "high"}))["item"]
+
+    assert item["policy_pass"] == {"rule": "low-risk-intent", "version": version, "veto_window": "PT4H",
+                                   "veto_until": "2026-10-23T13:30:00Z"}  # fmt: skip
+    assert item["status"] == "open" and "13:30:00Z" in item["summary"]
+    assert "policy_pass" not in asked and "policy_pass" not in high  # pytania i wysokie ryzyko idą do człowieka
+    write_policy(live, [shadow_rule()])
+    assert "policy_pass" not in inbox.receive(gate_event("evt-gate-4", change="CHG-15", risk=LOW))["item"]
+
+
+def test_gp_14_after_the_window_the_gate_passes_with_authority_policy(live: Registry, clock: Clock) -> None:
+    version = write_policy(live, [active_rule()])
+    inbox = Inbox(live)
+    item = inbox.receive(gate_event(risk=LOW))["item"]
+
+    clock.now = datetime(2026, 10, 23, 13, 29, tzinfo=UTC)
+    assert inbox.settle_policy_passes() == []
+    clock.now = datetime(2026, 10, 23, 13, 31, tzinfo=UTC)
+    [done] = inbox.settle_policy_passes()
+
+    decision = live.get(done["decision"])
+    assert decision["authority"] == "policy" and "decided_by_id" not in decision
+    assert decision["automation"] == {"level": 2, "rule": "low-risk-intent", "policy_version": version,
+                                      "veto_until": "2026-10-23T13:30:00Z"}  # fmt: skip
+    assert "gate-policy:pass" in decision["tags"] and item["id"] in decision["statement"]
+    event = json.loads((live.root / "outbox" / f"gate.decided-{item['id']}.json").read_text("utf-8"))
+    assert event["payload"]["outcome"] == "approved"
+    assert event["payload"]["policy"] == {"rule": "low-risk-intent", "version": version,
+                                          "veto_until": "2026-10-23T13:30:00Z"}  # fmt: skip
+    assert contract.errors("event", event) == []
+    closed = inbox.get(item["id"])
+    assert closed["status"] == "decided" and closed["policy_passed"]["rule"] == "low-risk-intent"
+    [row] = inbox.gate_policy_report()["rules"]
+    assert (row["passed"], row["vetoed"], row["pending"], row["measured"]) == (1, 0, [], 0)
+    assert inbox.settle_policy_passes() == []
+
+
+def test_gp_15_a_person_may_decide_in_the_window_and_a_stop_is_a_veto(
+    live: Registry, clock: Clock, make_draft: Draft
+) -> None:
+    write_policy(live, [active_rule()])
+    inbox = Inbox(live)
+    approved = inbox.receive(gate_event(risk=LOW))["item"]
+    stopped = inbox.receive(gate_event("evt-gate-2", change="CHG-13", risk=LOW))["item"]
+
+    with pytest.raises(InvalidDecision, match="authority: policy"):
+        inbox.decide(approved["id"], make_draft(authority="policy"), outcome="approved")
+    first = inbox.decide(approved["id"], make_draft(statement="Zatwierdzam sam."), outcome="approved")
+    inbox.decide(stopped["id"], make_draft(statement="Jednak nie."), outcome="changes_requested")
+
+    assert "automation" not in first["decision"] and "policy_passed" not in inbox.get(approved["id"])
+    veto = inbox.get(stopped["id"])["policy_veto"]
+    assert veto == {"rule": "low-risk-intent", "version": veto["version"], "at": "2026-10-23T09:30:00Z",
+                    "outcome": "changes_requested"}  # fmt: skip
+    clock.now = datetime(2026, 10, 23, 14, 0, tzinfo=UTC)
+    assert inbox.settle_policy_passes() == []
+    [row] = inbox.gate_policy_report()["rules"]
+    assert row["vetoed"] == 1 and row["suspensions"][0]["reason"] == "veto"
+
+
+def test_gp_16_a_veto_suspends_the_rule_until_a_person_resumes_it(
+    live: Registry, clock: Clock, make_draft: Draft
+) -> None:
+    write_policy(live, [active_rule()])
+    inbox = Inbox(live)
+    with pytest.raises(InvalidDecision, match="nie jest zawieszona"):
+        inbox.propose_gate_policy_resume("low-risk-intent")
+    stopped = inbox.receive(gate_event(risk=LOW))["item"]
+    inbox.decide(stopped["id"], make_draft(statement="Nie."), outcome="rejected")
+
+    clock.now = datetime(2026, 10, 23, 10, 0, tzinfo=UTC)
+    blocked = inbox.receive(gate_event("evt-gate-2", change="CHG-13", risk=LOW))["item"]
+    assert "policy_pass" not in blocked and blocked["policy_shadow"]["rules"][0]["verdict"] == "pass"
+
+    item = inbox.propose_gate_policy_resume("low-risk-intent")
+    assert item["action"] == "resume" and item["suspensions"][0]["change"] == "CHG-12"
+    clock.now = datetime(2026, 10, 23, 10, 5, tzinfo=UTC)
+    result = inbox.decide(item["id"], make_draft(statement="Wznawiam regułę."), outcome="approved")
+
+    assert result["gate_policy"] == {"resumed": "low-risk-intent"}
+    entry = gate_policy.history(live)[-1]
+    assert entry["action"] == "resume" and entry["before"] == entry["after"]
+    assert inbox.gate_policy_report()["rules"][0]["suspensions"] == []
+    clock.now = datetime(2026, 10, 23, 10, 10, tzinfo=UTC)
+    assert "policy_pass" in inbox.receive(gate_event("evt-gate-3", change="CHG-14", risk=LOW))["item"]
+
+
+def test_gp_17_a_pass_is_dropped_when_the_policy_changed_in_the_window(live: Registry, clock: Clock) -> None:
+    write_policy(live, [active_rule()])
+    inbox = Inbox(live)
+    item = inbox.receive(gate_event(risk=LOW))["item"]
+    write_policy(live, [active_rule(description="Zmieniony opis.")])
+
+    clock.now = datetime(2026, 10, 23, 14, 0, tzinfo=UTC)
+    [done] = inbox.settle_policy_passes()
+
+    assert "zmieniła się" in done["dropped"]
+    kept = inbox.get(item["id"])
+    assert kept["status"] == "open" and kept["policy_pass"]["dropped"]["at"] == "2026-10-23T14:00:00Z"
+    assert inbox.settle_policy_passes() == []
+    assert inbox.gate_policy_report()["rules"][0]["dropped"] == 1
+
+
+def test_gp_18_a_missed_question_note_suspends_the_rule_for_its_gate_and_repo(live: Registry) -> None:
+    write_policy(live, [active_rule()])
+    loaded = gate_policy.load(live)
+
+    def round_with(at: str, repos: list[str]) -> dict[str, Any]:
+        facts = {"repos": repos, "stopped_gates": [{"gate": "B1", "asked": False}]}
+        note = {"what": "x", "first_step": "B1", "category": "c", "missed_question": True, "at": at}
+        return {"month": "2026-10", "changes": [{"change": "CHG-9", "facts": facts, "note": note}]}
+
+    old = gate_policy.suspensions(live, [], [round_with("2026-09-30T00:00:00Z", ["a/b"])], loaded)
+    found = gate_policy.suspensions(live, [], [round_with("2026-10-10T00:00:00Z", ["a/b"])], loaded)
+
+    assert old == []  # sprzed włączenia reguły
+    assert found[0]["reason"] == "missed_question" and found[0]["repo"] == "a/b"
+    assert gate_policy.suspended(found, "low-risk-intent", "B1", "A/B") is not None
+    assert gate_policy.suspended(found, "low-risk-intent", "B1", "c/d") is None
+    assert gate_policy.suspended(found, "low-risk-intent", "B1", None) is not None  # nieznane repo = zawieszona
+    assert gate_policy.suspended(found, "low-risk-intent", "B2", "a/b") is None
+
+
+def test_gp_19_the_repo_comes_from_the_change_runs(live: Registry) -> None:
+    write_policy(live, [active_rule(when={"levels": ["low"], "repos": ["dbqm45/sklep"]})])
+    finished_run(live, "CHG-12", "dbqm45/sklep")
+    finished_run(live, "CHG-13", "dbqm45/inne")
+    inbox = Inbox(live)
+
+    ours = inbox.receive(gate_event(risk=LOW))["item"]
+    other = inbox.receive(gate_event("evt-gate-2", change="CHG-13", risk=LOW))["item"]
+    unknown = inbox.receive(gate_event("evt-gate-3", change="CHG-14", risk=LOW))["item"]
+
+    assert ours["repo"] == "dbqm45/sklep" and "policy_pass" in ours
+    assert "policy_pass" not in other and "policy_pass" not in unknown
+
+
+def test_gp_20_records_settle_and_propose_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("PDI_REGISTRY_PATH", str(tmp_path / "registry"))
+    records.main(["gate-policy", "settle"])
+    assert json.loads(capsys.readouterr().out) == {"settled": []}
+    with pytest.raises(SystemExit) as missing:
+        records.main(["gate-policy", "propose-resume"])
+    assert missing.value.code == 2
+    with pytest.raises(SystemExit) as refused:
+        records.main(["gate-policy", "propose-resume", "low-risk-intent"])
+    assert refused.value.code == 1
+
+
+def test_gp_21_the_receiver_settles_every_organization(live: Registry, clock: Clock) -> None:
+    write_policy(live, [active_rule()])
+    inbox = Inbox(live)
+    inbox.receive(gate_event(risk=LOW))
+
+    class Orgs:
+        default_inbox = inbox
+
+        def others(self) -> list[Registry]:
+            return []
+
+    clock.now = datetime(2026, 10, 23, 14, 0, tzinfo=UTC)
+    [done] = receiver.settle_policy_passes(Orgs())  # type: ignore[arg-type]
+
+    assert done["rule"] == "low-risk-intent" and done["decision"].startswith("DEC-")

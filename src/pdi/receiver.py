@@ -70,6 +70,8 @@ MAX_AUDIT_BODY = 512 * 1024  # paczka do agent_audit.MAX_BATCH wpisów
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 SHIPSCOPE_CHECK_SECONDS = 24 * 3600
+WRITE_LOCK = threading.Lock()  # jeden zapis do rejestru naraz: żądania i wątek okien weta
+GATE_POLICY_SECONDS = 60  # okna weta polityki bramek: rozliczenie co minutę (DV2 część 2, krok 4)
 
 
 # Nadawcy, których sekret trzyma aplikacja suity (decyzja 5): jeden sekret, organizację podaje podpisane pole
@@ -233,11 +235,19 @@ def make_server(
         timeout = TIMEOUT_SECONDS
 
         def do_PUT(self) -> None:  # noqa: N802
+            with WRITE_LOCK:
+                self._put()
+
+        def do_POST(self) -> None:  # noqa: N802 — nazwa wymagana przez http.server
+            with WRITE_LOCK:  # zapisy z żądań i z wątku okien weta polityki bramek po kolei
+                self._post()
+
+        def _put(self) -> None:
             if urlsplit(self.path).path == suite_operating_model.MODEL_PATH:
                 return self._operating_model("PUT")
             return self._answer(405, {"error": "PUT tylko na " + suite_operating_model.MODEL_PATH + "."})
 
-        def do_POST(self) -> None:  # noqa: N802 — nazwa wymagana przez http.server
+        def _post(self) -> None:
             if self.path == "/problems":
                 return self._form_post()
             if self.path == AUDIT_PATH:
@@ -548,6 +558,42 @@ def watch_shipscope(config: ShipScopeConfig) -> None:
     threading.Thread(target=check, name="shipscope-connection", daemon=True).start()
 
 
+def settle_policy_passes(organizations: Organizations) -> list[dict[str, Any]]:
+    """Jedno rozliczenie okien weta polityki bramek (DV2 część 2, krok 4) w organizacji domyślnej i pozostałych.
+    Błąd jednej organizacji nie zatrzymuje innych; do dziennika idzie tylko jego rodzaj, bez treści pozycji."""
+    done: list[dict[str, Any]] = []
+    inboxes = [organizations.default_inbox]
+    for registry in organizations.others():
+        try:
+            inboxes.append(organizations.inbox(registry.organization))
+        except Refused:
+            continue
+    for inbox in inboxes:
+        try:
+            with WRITE_LOCK:
+                found = inbox.settle_policy_passes()
+        except Exception as e:  # noqa: BLE001 — wątek w tle nie może zatrzymać odbiornika
+            sys.stderr.write(f"pdi-receiver: polityka bramek — rozliczenie nieudane ({e.__class__.__name__})\n")
+            continue
+        for entry in found:
+            what = f"przepuszczona ({entry['decision']})" if "decision" in entry else "zostaje u człowieka"
+            sys.stderr.write(f"pdi-receiver: polityka bramek — {entry['item']}: {what}\n")
+        done += found
+    return done
+
+
+def watch_gate_policy(organizations: Organizations, interval: float = GATE_POLICY_SECONDS) -> threading.Event:
+    """Co `interval` sekund rozlicza okna weta polityki bramek, w wątku w tle (nie blokuje odbiornika)."""
+
+    def loop() -> None:
+        while not stop.wait(interval):
+            settle_policy_passes(organizations)
+
+    stop = threading.Event()
+    threading.Thread(target=loop, name="gate-policy-veto-windows", daemon=True).start()
+    return stop
+
+
 def main() -> None:
     secrets = {sender: os.environ[var] for sender, (var, _) in SENDERS.items() if os.environ.get(var)}
     form_token = os.environ.get("PDI_FORM_TOKEN") or None
@@ -594,6 +640,7 @@ def main() -> None:
     shipscope = links.shipscope
     if shipscope.url:
         watch_shipscope(shipscope)
+    watch_gate_policy(organizations)
     paths = ", ".join([
         *(PREFIX + s for s in secrets),
         *([AUDIT_PATH, suite_model.ROUTE] if "tf" in secrets else []),

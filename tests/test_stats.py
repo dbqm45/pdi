@@ -138,10 +138,13 @@ def test_gate_policy_lines_per_rule() -> None:
     ]
     row = {"id": "low-risk-intent", "gates": ["B1", "B2"], "levels": ["low"], "mode": "shadow", "shadow_passes": 31,
            "measured": 30, "approved": 30, "rejected": 0, "ready_to_activate": True}  # fmt: skip
-    report = {"version": "c" * 64, "decision": "DEC-57", "rules": [row, {**row, "id": "on", "mode": "active"}]}
+    on = {**row, "id": "on", "mode": "active", "passed": 4, "vetoed": 1, "pending": [{"item": "x"}], "dropped": 0,
+          "suspensions": [{"rule": "on"}]}  # fmt: skip
+    report = {"version": "c" * 64, "decision": "DEC-57", "rules": [row, on]}
     assert _gate_policy_lines(report) == [
-        f"Polityka bramek (DV2, wersja {'c' * 12}, DEC-57; reguły w cieniu):",
+        f"Polityka bramek (DV2, wersja {'c' * 12}, DEC-57):",
         "  low-risk-intent (B1, B2; low): przepuściłaby 31, z ostatnich 30 rozstrzygniętych zatwierdzono 30, "
         "odrzucono 0 — gotowa do włączenia",
         "  on (B1, B2; low): przepuściłaby 31, z ostatnich 30 rozstrzygniętych zatwierdzono 30, odrzucono 0 — włączona",
+        "    przepuściła 4, weta 1, w oknie weta 1, odwołane 0, zawieszenia 1",
     ]

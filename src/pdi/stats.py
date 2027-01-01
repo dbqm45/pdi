@@ -62,7 +62,7 @@ def summarize(
         "run_review": run_review.summary(run_review.RunReviewStore(registry).all()),
         # DV2 część 2, krok 1: ryzyko zmiany a wynik bramki, z pozycji bramek skrzynki
         "risk_outcomes": risk_outcomes.report(Inbox(registry).items(status=None)),
-        # DV2 część 2, krok 3: polityka bramek i werdykty reguł w cieniu
+        # DV2 część 2: polityka bramek, werdykty w cieniu i przejścia reguł włączonych
         "gate_policy": Inbox(registry).gate_policy_report(),
         "agent_permissions": None
         if permissions is None
@@ -250,12 +250,12 @@ def _risk_outcome_lines(r: dict[str, Any]) -> list[str]:
 
 
 def _gate_policy_lines(r: dict[str, Any]) -> list[str]:
-    """DV2 część 2, krok 3: reguły polityki bramek i ich pomiar w cieniu; nic tu nie zmienia bramek."""
+    """DV2 część 2: reguły polityki bramek, pomiar w cieniu (krok 3) i przejścia reguł włączonych (krok 4)."""
     if r.get("error"):
         return [f"Polityka bramek (DV2): plik niepoprawny — {r['error']}"]
     if r["version"] is None:
         return ["Polityka bramek (DV2): brak pliku, każda bramka idzie do człowieka"]
-    lines = [f"Polityka bramek (DV2, wersja {r['version'][:12]}, {r['decision']}; reguły w cieniu):"]
+    lines = [f"Polityka bramek (DV2, wersja {r['version'][:12]}, {r['decision']}):"]
     for row in r["rules"]:
         state = "włączona" if row["mode"] == "active" else "gotowa do włączenia" if row["ready_to_activate"] else "cień"
         lines.append(
@@ -263,6 +263,11 @@ def _gate_policy_lines(r: dict[str, Any]) -> list[str]:
             f"{row['shadow_passes']}, z ostatnich {row['measured']} rozstrzygniętych zatwierdzono {row['approved']}, "
             f"odrzucono {row['rejected']} — {state}"
         )
+        if row["mode"] == "active":
+            lines.append(
+                f"    przepuściła {row['passed']}, weta {row['vetoed']}, w oknie weta {len(row['pending'])}, "
+                f"odwołane {row['dropped']}, zawieszenia {len(row['suspensions'])}"
+            )
     return lines
 
 

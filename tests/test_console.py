@@ -1208,7 +1208,7 @@ def test_flow_page_shows_the_gate_policy_rules_in_shadow(registry: Registry) -> 
     section = page.split("<h2>Gate policy</h2>", 1)[1].split("<h2>", 1)[0]
     row = section.split("<code>low-risk-intent</code>", 1)[1].split("</tr>", 1)[0]
     assert "<td>B1, B2</td>" in row and "<td>1</td>" in row and "1: 1 approved" in row and "shadow" in row
-    assert "decision DEC-57" in section
+    assert "decision DEC-57" in section and "Passed by policy" in section and "In veto window" in section
 
 
 def test_gate_page_shows_what_each_rule_would_do(registry: Registry) -> None:
@@ -1223,9 +1223,72 @@ def test_gate_page_shows_what_each_rule_would_do(registry: Registry) -> None:
 
     status, page, _ = _gate_page(registry, f"/gate/evt-1?t={TOKEN}")
 
-    assert status == 200 and "Gate policy, in shadow" in page
+    assert status == 200 and "Gate policy: what each rule says" in page
     assert "would pass" in page and "after a veto window of PT4H" in page and "keeps it with a person" in page
-    assert "on, still in shadow until pass-through ships" in page
+    assert "(on)" in page and "passes by gate policy" not in page
+
+
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        pytest.param(
+            {
+                "policy_pass": {
+                    "rule": "low-risk-intent",
+                    "version": "b" * 64,
+                    "veto_window": "PT4H",
+                    "veto_until": "2026-10-23T13:30:00Z",
+                }
+            },  # fmt: skip
+            "unless you decide first",
+            id="w-oknie-weta",
+        ),
+        pytest.param(
+            {
+                "policy_pass": {
+                    "rule": "low-risk-intent",
+                    "version": "b" * 64,
+                    "veto_window": "PT4H",
+                    "veto_until": "2026-10-23T13:30:00Z",
+                    "dropped": {"at": "2026-10-23T13:31:00Z", "reason": "reguła wyłączona"},
+                }
+            },
+            "reguła wyłączona",
+            id="odwolane",
+        ),
+        pytest.param(
+            {
+                "status": "decided",
+                "policy_passed": {"rule": "low-risk-intent", "version": "b" * 64, "veto_until": "2026-10-23T13:30:00Z"},
+            },  # fmt: skip
+            "authority: policy",
+            id="przeszla",
+        ),
+        pytest.param(
+            {
+                "status": "decided",
+                "policy_veto": {
+                    "rule": "low-risk-intent",
+                    "version": "b" * 64,
+                    "at": "2026-10-23T10:00:00Z",
+                    "outcome": "rejected",
+                },
+            },
+            "propose-resume",
+            id="weto",
+        ),
+    ],
+)
+def test_gate_page_shows_the_pass_by_an_active_rule(registry: Registry, fields: dict[str, Any], expected: str) -> None:
+    """DV2 część 2, krok 4: przejście włączonej reguły po oknie weta na stronie bramki."""
+    _write_change(registry, "CHG-1", waiting=["B2"])
+    item = _write_inbox_gate(registry)
+    item.update(fields)
+    (registry.root / "inbox" / "evt-1.yaml").write_text(json.dumps(item), encoding="utf-8")
+
+    status, page, _ = _gate_page(registry, f"/gate/evt-1?t={TOKEN}")
+
+    assert status == 200 and expected in page
 
 
 def test_gate_policy_proposal_shows_the_rules_and_the_file(registry: Registry) -> None:
